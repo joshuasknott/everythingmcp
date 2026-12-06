@@ -1,9 +1,9 @@
 import json,tempfile,threading,unittest,urllib.request,urllib.error
 from pathlib import Path
 from cryptography.fernet import Fernet
-from http.server import ThreadingHTTPServer
+from http_fixture import LiveServer
 from everythingmcp.store import Store,Denied
-from everythingmcp.server import handler
+
 
 class BrokerTest(unittest.TestCase):
     def setUp(self):
@@ -11,10 +11,9 @@ class BrokerTest(unittest.TestCase):
         self.work=self.s.create_grant('work',['demo-work-gmail','demo-github','demo-outlook','demo-offline'],['search','read','reply','comment'])
         self.personal=self.s.create_grant('personal',['demo-personal-gmail'],['search','read','reply'])
         self.owner='test-owner-not-a-real-secret'
-        self.http=ThreadingHTTPServer(('127.0.0.1',0),None); self.base='http://127.0.0.1:'+str(self.http.server_port); self.http.RequestHandlerClass=handler(self.s,self.owner,self.base)
-        self.thread=threading.Thread(target=self.http.serve_forever,daemon=True); self.thread.start()
+        self.http=LiveServer(self.s,self.owner);self.base=self.http.base
     def tearDown(self):
-        self.http.shutdown(); self.http.server_close(); self.tmp.cleanup()
+        self.http.close();self.tmp.cleanup()
     def req(self,path,body,token):
         req=urllib.request.Request(self.base+path,data=json.dumps(body).encode(),headers={'Content-Type':'application/json','Authorization':'Bearer '+token})
         try:

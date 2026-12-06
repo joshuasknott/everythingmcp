@@ -8,7 +8,11 @@ def uid(): return secrets.token_urlsafe(18)
 class Store:
     def __init__(self,path,key):
         self.path=path; self.crypto=Fernet(key); self.refresh_lock=threading.Lock()
-        with self.db() as c: c.executescript(pathlib.Path(__file__).with_name('schema.sql').read_text())
+        with self.db() as c:
+            version=c.execute('PRAGMA user_version').fetchone()[0]
+            if version>2: raise RuntimeError('Database schema is newer than this server')
+            c.executescript(pathlib.Path(__file__).with_name('schema.sql').read_text())
+            if version<2: c.executescript((pathlib.Path(__file__).parent/'migrations'/'002_mcp_oauth.sql').read_text())
     @contextlib.contextmanager
     def db(self):
         c=sqlite3.connect(self.path,timeout=10); c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON')
@@ -21,7 +25,13 @@ class Store:
                 c.execute('INSERT OR IGNORE INTO accounts VALUES(?,?,?,?,?,?,NULL)',(id,provider,label,identity,'demo',json.dumps(CAPABILITIES[provider])))
     def accounts(self,g=None):
         with self.db() as c: rows=c.execute('SELECT id,provider,label,identity,mode,capabilities FROM accounts ORDER BY label').fetchall()
-        return [{**dict(r),'capabilities':json.loads(r['capabilities'])} for r in rows if g is None or r['id'] in g['accounts']]
+        result=[]
+        for r in rows:
+            if g is not None and r['id'] not in g['accounts']: continue
+            caps=json.loads(r['capabilities']); item={**dict(r),'capabilities':caps}
+            if g is not None: item['allowed_operations']=[cap for cap in caps if cap in g['permissions']]
+            result.append(item)
+        return result
     def connect(self,provider,label,token,write=False,oauth=None,caps=None):
         if provider not in ADAPTERS: raise ValueError('Unsupported connector')
         if not isinstance(label,str) or not label.strip() or len(label)>100: raise ValueError('Invalid account label')
@@ -31,7 +41,7 @@ class Store:
         return id
     def create_grant(self,name,accounts,permissions):
         valid={a['id'] for a in self.accounts()}
-        if not isinstance(name,str) or not name.strip() or len(name)>100 or not isinstance(accounts,list) or not isinstance(permissions,list) or not accounts or not set(accounts)<=valid or not set(permissions)<= {'search','read','reply','comment'}: raise ValueError('Invalid grant')
+        if not isinstance(name,str) or not name.strip() or len(name)>100 or not isinstance(accounts,list) or not isinstance(permissions,list) or not accounts or not set(accounts)<=valid or not permissions or not set(permissions)<= {'search','read','reply','comment'}: raise ValueError('Invalid grant')
         token='emcp_'+secrets.token_urlsafe(32); id=uid()
         with self.db() as c: c.execute('INSERT INTO grants VALUES(?,?,?,?,?,0)',(id,name,digest(token),json.dumps(accounts),json.dumps(permissions)))
         return {'id':id,'token':token}

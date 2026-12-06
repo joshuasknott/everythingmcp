@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize MCP client · EverythingMCP</title><link rel="stylesheet" href="/style.css"></head>
+<body><header><a class="brand" href="/">◈ <strong>everything<span>mcp</span></strong></a><div class="endpoint">● CLIENT AUTHORIZATION</div></header>
+<section class="consent-page"><div class="eyebrow">NEW APP CONNECTION</div><h1>Choose what to share<span>.</span></h1><p>This app is requesting access to your EverythingMCP endpoint. Only select accounts and operations you intend it to access. No provider credentials are shared.</p>
+<div class="card"><span class="badge">UNVERIFIED CLIENT NAME</span><h2>{{CLIENT_NAME}}</h2><dl><dt>Client ID</dt><dd>{{CLIENT_ID}}</dd><dt>Return address</dt><dd>{{REDIRECT}}</dd><dt>Resource</dt><dd>{{RESOURCE}}</dd></dl></div>
+<form method="post" action="/consent" class="card">
+<input type="hidden" name="request" value="{{HANDLE}}"><input type="hidden" name="csrf" value="{{CSRF}}">
+{{FORM}}</form>
+</section><footer>EverythingMCP / You can revoke this app in the owner console.</footer></body></html>
