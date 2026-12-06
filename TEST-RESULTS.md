@@ -1,12 +1,14 @@
-# Verified on the isolated cloud build
+# Verified on local Windows build
 
-- Python 3.12; MCP Python SDK 1.29.0; Uvicorn 0.52.1; Starlette 1.6.0.
-- `python -m unittest discover -s tests -v`: 16 tests discovered, 15 passed, 1 skipped.
-- `node --check static/app.js`: passed.
-- MCP Python SDK OAuth client registered, discovered the authorization server, completed owner-selective consent and S256 PKCE, exchanged its code, initialized the 2025-11-25 protocol and called search over the actual HTTP MCP endpoint.
-- Raw HTTP tests verified 2026-07-28 stateless discovery and tools/list/tools/call, modern metadata and required header matching, unsupported version responses, origin rejection, partial account outages, independent work/personal grants and duplicate native ID isolation.
-- OAuth tests verified resource/audience mismatches, wrong redirect and PKCE verifier, wrong client, code reuse, confidential Basic auth, refresh rotation/replay, RFC 7009 revocation, owner revocation, explicit denial, pre-login account identity non-disclosure, simulated HTTPS configuration with Secure and HttpOnly consent cookies, and database migration.
-- UI-facing HTTP API tests verified work/personal isolation, partial availability and action approval gating. Browser test source is included. No actual browser execution: no installed Chromium binary, the earlier approved browser installation returned HTTP 403, and the managed Chrome surface could not reach the isolated loopback server (connection refused).
-- No upstream provider logins, registered provider applications, real message sends, public deployment, or commercial third-party MCP host tests were attempted. All exercised data was synthetic.
+- Python 3.13.15 (`.venv`); MCP Python SDK 1.29.0; Uvicorn 0.52.1; Starlette 1.6.0; Playwright 1.65.3 (Chromium); Node.js 22.23.4.
+- `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`: **30 tests discovered, 30 passed, 0 skipped** (without `-X utf8`).
+- `node --check static/app.js`: **passed**.
+- `.\.venv\Scripts\python.exe -m pip install --no-deps .`: **passed**; verified `everythingmcp.exe --help` and packaged `static/` resolution from outside the repository directory.
+- **MCP Python SDK interoperability (DCR + CIMD):** Verified `OAuthClientProvider` discovery, DCR and URL-based CIMD (`client_id_metadata_document_supported: true` with IP-pinned HTTPS fetching), owner-selective consent, S256 PKCE, code exchange, `initialize`, `tools/list`, and `tools/call` over Streamable HTTP.
+- **Protocol & OAuth security:** Verified 2026-07-28 stateless discovery/tool calls, required header matching, unsupported version responses, origin/host rejection, partial outages, work/personal duplicate native-ID isolation, resource/audience mismatch, wrong redirect/PKCE/client, code reuse, confidential Basic auth, refresh rotation/replay revocation, RFC 7009 revocation, owner revocation, explicit denial, pre-login non-disclosure, simulated HTTPS `Secure`/`HttpOnly` cookies, schema migration preservation, and rate limits (`429` + `Retry-After`).
+- **Safeguards & operations:** Verified isolated `--demo` storage and live-connection blocking, read-only beta live-write blocking (`--enable-live-writes` opt-in), narrowed GitHub `read:user` OAuth scope, Outlook `Reply-To` destination matching and pre-dispatch write hold-back (`target_changed` / `target_unverified`), account disconnect + credential deletion + grant updates, proposal rejection, audit log queries, expired-data purging (`--purge-expired` and `/api/owner/purge`), `/healthz`, and checksum-verified SQLite/Fernet backup and restore.
+- **Google Workspace MCP bridge:** Verified Streamable HTTP MCP bridge (`google_mcp.py`) against a local Streamable HTTP MCP test server, `Gmail` (`search_threads`, `get_message`, `send_message`), `GoogleDrive` (`search_files`, `get_file_metadata`, `read_file_content`), `GoogleCalendar` (`search_events`, `list_events`, `get_event`), `EMCP_GOOGLE_MCP_MODE=self`, and OAuth scope checks.
+- **Browser acceptance test:** `test_browser.Browser.test_inbox_and_isolation` ran in headless Chromium (desktop + 390px mobile overflow check) and passed.
+- **Not yet tested here:** Live upstream provider OAuth logins (`gmailmcp`/`drivemcp`/`calendarmcp.googleapis.com`, Microsoft Graph, GitHub), real public HTTPS deployment, commercial third-party MCP hosts (Claude/ChatGPT), and an independent security review. All exercised data was synthetic or mocked.
 
 A successful suite is evidence for the specific tested behaviors, not a security certification or claim of full protocol-extension conformance.

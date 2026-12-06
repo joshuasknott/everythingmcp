@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Accounts · everythingmcp</title>
+  <link rel="icon" href="/ui/icons/brand.png">
+  <link rel="stylesheet" href="/ui/accounts.css">
+  <script src="/ui/accounts.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="/ui/icons/brand.png" alt="">everythingmcp</div>
+    <div class="endpoint"><div><span>MCP endpoint</span><code id="endpoint"></code></div>
+      <button id="copy"><img src="/ui/icons/copy.png" alt=""> <span aria-live="polite">Copy</span></button>
+    </div>
+  </header>
+  <main>
+    <div class="title-row"><h1>Accounts</h1><button id="connect" class="primary">+ Connect</button></div>
+    <div id="directory" class="directory"></div>
+  </main>
+  <footer><span id="mode"></span><nav><a href="/console">Unified inbox &amp; owner console</a></nav></footer>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head"><h2 id="dialog-title"></h2><button id="close" aria-label="Close">×</button></div>
+    <form id="form"></form><p id="message" role="status"></p>
+  </dialog>
+</body>
+</html>

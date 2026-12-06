@@ -27,7 +27,7 @@ class Browser(unittest.TestCase):
                 with sync_playwright() as p:
                     browser=p.chromium.launch(headless=True,executable_path=executable)
                     page=browser.new_page(viewport={'width':1280,'height':850})
-                    page.goto(base);page.locator('#token').fill(work);page.locator('#connect').click()
+                    page.goto(base+'/console');page.locator('#token').fill(work);page.locator('#connect').click()
                     page.get_by_text('Q4 roadmap review').wait_for();page.get_by_text('Simulated provider outage',exact=False).wait_for()
                     self.assertEqual(page.get_by_text('Weekend plans').count(),0)
                     page.get_by_text('Open item').first.click();page.locator('#detail textarea').fill('Demo only reply')

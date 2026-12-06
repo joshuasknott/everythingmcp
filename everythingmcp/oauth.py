@@ -4,9 +4,11 @@ from urllib.parse import urlencode
 from urllib.request import Request,build_opener,HTTPRedirectHandler
 from .adapters import ProviderError
 CONFIG={
- 'gmail':('GOOGLE','https://accounts.google.com/o/oauth2/v2/auth','https://oauth2.googleapis.com/token',['https://www.googleapis.com/auth/gmail.readonly'],'https://www.googleapis.com/auth/gmail.send'),
+ 'gmail':('GOOGLE','https://accounts.google.com/o/oauth2/v2/auth','https://oauth2.googleapis.com/token',['openid','email','https://www.googleapis.com/auth/gmail.readonly'],'https://www.googleapis.com/auth/gmail.send'),
+ 'gdrive':('GOOGLE','https://accounts.google.com/o/oauth2/v2/auth','https://oauth2.googleapis.com/token',['openid','email','https://www.googleapis.com/auth/drive.readonly'],None),
+ 'gcalendar':('GOOGLE','https://accounts.google.com/o/oauth2/v2/auth','https://oauth2.googleapis.com/token',['openid','email','https://www.googleapis.com/auth/calendar.events.readonly'],None),
  'outlook':('MICROSOFT','https://login.microsoftonline.com/common/oauth2/v2.0/authorize','https://login.microsoftonline.com/common/oauth2/v2.0/token',['offline_access','User.Read','Mail.Read'],'Mail.Send'),
- 'github':('GITHUB','https://github.com/login/oauth/authorize','https://github.com/login/oauth/access_token',['read:user','public_repo'],None)
+ 'github':('GITHUB','https://github.com/login/oauth/authorize','https://github.com/login/oauth/access_token',['read:user'],'public_repo')
 }
 def config(provider):
     prefix,auth,token,scopes,write=CONFIG[provider]
@@ -26,11 +28,18 @@ def exchange(provider,params):
 def scopes(provider,d,requested):
     raw=d.get('scope')
     actual=set(raw.replace(',',' ').split()) if isinstance(raw,str) else set(requested)
-    # GitHub public_repo is also a broad write scope, but broker stays read-only unless requested.
+    if provider=='github':
+        if 'read:user' not in actual: raise ProviderError('Read consent not granted')
+        return ['search','read']+(['comment'] if 'public_repo' in actual and 'public_repo' in requested and 'comment' in requested else [])
+    if provider=='gdrive':
+        if 'https://www.googleapis.com/auth/drive.readonly' not in actual: raise ProviderError('Read consent not granted')
+        return ['search','read']
+    if provider=='gcalendar':
+        if 'https://www.googleapis.com/auth/calendar.events.readonly' not in actual: raise ProviderError('Read consent not granted')
+        return ['search','read']
     if provider=='gmail': read='https://www.googleapis.com/auth/gmail.readonly'; write='https://www.googleapis.com/auth/gmail.send'
-    elif provider=='outlook':
+    else:
         actual={x.split('/')[-1].lower() for x in actual}; read='mail.read'; write='mail.send'
-    else: return ['read','search']+(['comment'] if 'public_repo' in actual and 'comment' in requested else [])
     if read not in actual: raise ProviderError('Read consent not granted')
     return ['search','read']+(['reply'] if write in actual and write in {x.lower() if provider=='outlook' else x for x in requested} else [])
 def credential(d,old=None):
@@ -38,7 +47,10 @@ def credential(d,old=None):
 class OAuth:
     def __init__(self,store,origin): self.store=store; self.origin=origin; self.states={}; self.lock=threading.Lock()
     def start(self,provider,label,write):
+        if self.store.demo: raise ProviderError('Live account connections are disabled in demo mode')
+        if write and not self.store.live_writes: raise ProviderError('Live writes are disabled in read-only mode')
         if provider not in CONFIG: raise ProviderError('Unknown provider')
+        if not isinstance(label,str) or not label.strip() or len(label)>100: raise ValueError('Invalid account label')
         cid,_,auth,_,base,extra=config(provider)
         requested=base+([extra] if write and extra else [])
         verifier=secrets.token_urlsafe(48); state=secrets.token_urlsafe(32)
@@ -49,14 +61,16 @@ class OAuth:
             if len(self.states)>=100: raise ProviderError('Too many pending connections')
             self.states[state]=(time.time()+600,provider,label,write,verifier,requested,callback)
         args={'client_id':cid,'redirect_uri':callback,'response_type':'code','state':state,'code_challenge':challenge,'code_challenge_method':'S256','scope':' '.join(requested)}
-        if provider=='gmail': args.update(access_type='offline',prompt='consent select_account')
+        if provider in ('gmail','gdrive','gcalendar'): args.update(access_type='offline',prompt='consent select_account')
         if provider=='outlook': args.update(prompt='select_account')
         if provider=='github': args.update(prompt='select_account')
         return auth+'?'+urlencode(args)
     def finish(self,provider,state,code):
+        if self.store.demo: raise ProviderError('Live account connections are disabled in demo mode')
         with self.lock: entry=self.states.pop(state,None)
         if not entry or entry[0]<time.time() or entry[1]!=provider or not code: raise ProviderError('Connection expired or invalid')
         _,_,label,write,verifier,requested,callback=entry
+        if write and not self.store.live_writes: raise ProviderError('Live writes are disabled in read-only mode')
         d=exchange(provider,{'grant_type':'authorization_code','code':code,'redirect_uri':callback,'code_verifier':verifier})
         caps=scopes(provider,d,requested+(['comment'] if write else []))
         return self.store.connect(provider,label,d['access_token'],write,credential(d),caps)

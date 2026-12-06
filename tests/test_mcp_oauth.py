@@ -1,5 +1,6 @@
 """OAuth flow tests exercise real HTTP endpoints, plus MCP Python SDK interoperability."""
 import asyncio,base64,hashlib,json,re,secrets,tempfile,unittest
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs
 import httpx
@@ -87,6 +88,7 @@ class OAuthTests(unittest.TestCase):
         asm=self.client.get('/.well-known/oauth-authorization-server').json()
         self.assertEqual(asm['issuer'],self.issuer);self.assertEqual(asm['code_challenge_methods_supported'],['S256'])
         self.assertTrue(asm['authorization_response_iss_parameter_supported'])
+        self.assertTrue(asm['client_id_metadata_document_supported'])
         work,_=self.exchange(self.register('Work client'),WORK,['search','read','reply'])
         personal,_=self.exchange(self.register('Personal client'),PERSONAL,['search','read'])
         w,p=work['access_token'],personal['access_token']
@@ -193,8 +195,8 @@ class OAuthTests(unittest.TestCase):
     def test_migration_preserves_existing_grant(self):
         import sqlite3
         path=Path(self.tmp.name)/'migration.sqlite';key=Fernet.generate_key()
-        with sqlite3.connect(path) as db:
-            db.executescript((Path(__file__).parents[1]/'everythingmcp'/'schema.sql').read_text());db.execute('PRAGMA user_version=1')
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript((Path(__file__).parents[1]/'everythingmcp'/'schema.sql').read_text(encoding='utf-8'));db.execute('PRAGMA user_version=1')
             db.execute("INSERT INTO grants VALUES('legacy','Legacy client',?, ?, ?,0)",(hashlib.sha256(b'legacy-token').hexdigest(),json.dumps(PERSONAL),json.dumps(['search'])))
         migrated=Store(str(path),key)
         self.assertEqual(migrated.auth('legacy-token')['accounts'],PERSONAL)

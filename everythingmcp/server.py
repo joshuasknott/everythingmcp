@@ -19,14 +19,15 @@ def dispatch(s,g,name,a):
 
 from html import escape
 from urllib.parse import urlsplit, parse_qsl, urlencode, urlunsplit, unquote
-import base64, secrets, logging
+import base64, secrets, logging, threading, time
 import uvicorn
 from pydantic import AnyHttpUrl
 from jsonschema import validate as validate_schema, ValidationError
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, HTMLResponse, RedirectResponse
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
 from starlette.middleware.cors import CORSMiddleware
@@ -38,8 +39,9 @@ from mcp.server.auth.handlers.revoke import RevocationHandler
 from mcp.server.auth.middleware.client_auth import ClientAuthenticator
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.server.auth.routes import build_metadata, create_protected_resource_routes
-from .mcp_auth import BrokerAuth,SCOPE
+from .mcp_auth import BrokerAuth, SCOPE, is_cimd_client_id
 from .oauth import OAuth
+from .backup import backup_installation, restore_installation, verify_backup
 
 MODERN='2026-07-28'
 LEGACY=('2025-11-25','2025-06-18','2025-03-26')
@@ -48,7 +50,27 @@ INFO={'name':'EverythingMCP','version':'1.1.0'}
 MAX_BODY=1_000_000
 BASE_CSP="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 PREFIX='io.modelcontextprotocol/'
-STATIC=pathlib.Path(__file__).parents[1]/'static'
+_PKG_STATIC=pathlib.Path(__file__).with_name('static')
+_REPO_STATIC=pathlib.Path(__file__).parents[1]/'static'
+STATIC=_PKG_STATIC if _PKG_STATIC.is_dir() else _REPO_STATIC
+
+class RateLimiter:
+    def __init__(self,limit,window=60):
+        self.limit=limit; self.window=window; self.hits={}; self.lock=threading.Lock()
+    def allow(self,key,record=True):
+        now_ts=time.monotonic(); cutoff=now_ts-self.window
+        with self.lock:
+            if len(self.hits)>4096:
+                self.hits={k:[t for t in v if t>cutoff] for k,v in self.hits.items()}
+                self.hits={k:v for k,v in self.hits.items() if v}
+            bucket=[t for t in self.hits.get(key,()) if t>cutoff]
+            if len(bucket)>=self.limit:
+                self.hits[key]=bucket
+                retry=max(1,int(self.window-(now_ts-bucket[0]))+1)
+                return False,retry
+            if record: bucket.append(now_ts)
+            self.hits[key]=bucket
+            return True,0
 
 def bearer(request):
     value=request.headers.get('Authorization','')
@@ -126,8 +148,8 @@ def mcp_response(request,store,grant,body):
     else: return rpc_error(ident,-32601,'Method not found',404 if modern else 200)
     return JSONResponse({'jsonrpc':'2.0','id':ident,'result':message_result(result,modern)})
 
-def create_app(store,admin,origin,allowed_origins=()):
-    auth=BrokerAuth(store,origin)
+def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
+    auth=BrokerAuth(store,origin,cimd_fetcher=cimd_fetcher)
     provider_oauth=OAuth(store,origin)
     issuer=AnyHttpUrl(auth.issuer)
     options=ClientRegistrationOptions(enabled=True,valid_scopes=[SCOPE],default_scopes=[SCOPE])
@@ -135,14 +157,28 @@ def create_app(store,admin,origin,allowed_origins=()):
     metadata['token_endpoint_auth_methods_supported']=['none','client_secret_basic','client_secret_post']
     metadata['revocation_endpoint_auth_methods_supported']=['none','client_secret_basic','client_secret_post']
     metadata['authorization_response_iss_parameter_supported']=True
+    metadata['client_id_metadata_document_supported']=True
     client_auth=ClientAuthenticator(auth)
     sdk_auth=AuthorizationHandler(auth)
     sdk_token=TokenHandler(auth,client_auth)
     sdk_register=RegistrationHandler(auth,options)
     sdk_revoke=RevocationHandler(auth,client_auth)
     remote=urlsplit(origin).scheme=='https'
+    owner_fail_limiter=RateLimiter(10,60)
+    register_limiter=RateLimiter(20,60)
+    oauth_limiter=RateLimiter(120,60)
+    api_limiter=RateLimiter(240,60)
+    class TooManyRequests(Exception):
+        def __init__(self,retry): self.retry=retry
+    def client_key(request):
+        return request.client.host if request.client else 'unknown'
     def owner(request):
-        if not admin or not hmac.compare_digest(bearer(request).encode(),admin.encode()): raise Denied('Owner authentication required')
+        key=client_key(request)
+        allowed,retry=owner_fail_limiter.allow(key,record=False)
+        if not allowed: raise TooManyRequests(retry)
+        if not admin or not hmac.compare_digest(bearer(request).encode(),admin.encode()):
+            owner_fail_limiter.allow(key,record=True)
+            raise Denied('Owner authentication required')
     def unauthorized():
         return JSONResponse({'error':'invalid_token'},401,headers={'WWW-Authenticate':f'Bearer resource_metadata="{origin}/.well-known/oauth-protected-resource/mcp", scope="{SCOPE}"'})
     def auth_error(error='invalid_request',message='Invalid request'):
@@ -217,7 +253,12 @@ def create_app(store,admin,origin,allowed_origins=()):
                     return auth_error(message='Invalid consent session')
                 decision=fields.get('decision')
                 if decision=='unlock':
+                    key=client_key(request)
+                    allowed,retry=owner_fail_limiter.allow(key,record=False)
+                    if not allowed:
+                        return HTMLResponse('<h1>Too many attempts</h1><p>Try again shortly.</p>',429,headers={'Retry-After':str(retry)})
                     if not admin or not hmac.compare_digest(str(fields.get('owner_token','')).encode(),admin.encode()):
+                        owner_fail_limiter.allow(key,record=True)
                         return HTMLResponse('<h1>Owner authentication failed</h1><p>Go back and try again.</p>',401)
                     unlocked=True
                 elif decision in ('approve','deny'):
@@ -238,11 +279,13 @@ def create_app(store,admin,origin,allowed_origins=()):
             if unlocked:
                 checks=''.join(f'<label class="consent-choice"><input name="account" type="checkbox" value="{escape(a["id"],quote=True)}"> {escape(a["label"])} · {escape(a["identity"])} <small>{escape(a["mode"])}</small></label>' for a in store.accounts())
                 perms=''.join(f'<label class="consent-choice"><input name="permission" type="checkbox" value="{p}"'+(' checked' if p in ('search','read') else '')+f'> {p}</label>' for p in ('search','read','reply','comment'))
-                form=f'<h2>Accounts</h2>{checks}<h2>Operations</h2>{perms}<p>Reply and comment permissions only allow proposals. An owner must still approve each consequential write.</p><div class="row"><button name="decision" value="deny">Deny access</button><button class="primary" name="decision" value="approve">Authorize selected access</button></div>'
+                note='Live writes are disabled in read-only mode.' if not store.live_writes else 'Reply and comment permissions only allow proposals. An owner must still approve each consequential write.'
+                form=f'<h2>Accounts</h2>{checks}<h2>Operations</h2>{perms}<p>{escape(note)}</p><div class="row"><button name="decision" value="deny">Deny access</button><button class="primary" name="decision" value="approve">Authorize selected access</button></div>'
             else:
                 form='<p>Unlock as the deployment owner before account identities or permissions are displayed.</p><label>Owner token<input type="password" name="owner_token" autocomplete="off" required></label><button class="primary" name="decision" value="unlock">Unlock consent</button>'
-            template=(STATIC/'consent.html').read_text()
-            replacements={'CLIENT_NAME':escape(client.client_name or 'Unnamed client'),'CLIENT_ID':escape(client_id),'REDIRECT':escape(str(params.redirect_uri)),'RESOURCE':escape(auth.resource),'HANDLE':escape(handle,quote=True),'CSRF':csrf,'FORM':form}
+            template=(STATIC/'consent.html').read_text(encoding='utf-8')
+            badge='HTTPS METADATA CLIENT (CIMD)' if is_cimd_client_id(client_id) else 'UNVERIFIED CLIENT NAME (DCR)'
+            replacements={'CLIENT_BADGE':badge,'CLIENT_NAME':escape(client.client_name or 'Unnamed client'),'CLIENT_ID':escape(client_id),'REDIRECT':escape(str(params.redirect_uri)),'RESOURCE':escape(auth.resource),'HANDLE':escape(handle,quote=True),'CSRF':csrf,'FORM':form}
             import re
             html=re.sub(r'\{\{([A-Z_]+)\}\}',lambda m:replacements[m.group(1)],template)
             callback=urlsplit(str(params.redirect_uri)); callback_origin=f'{callback.scheme}://{callback.netloc}'
@@ -273,18 +316,24 @@ def create_app(store,admin,origin,allowed_origins=()):
             owner(request)
             a=await json_input(request)
             op=request.path_params['op']
-            if op=='accounts': data=store.accounts()
+            if op=='status': data={'demo':store.demo,'live_writes':store.live_writes}
+            elif op=='accounts': data=store.accounts()
             elif op=='grants': data=store.grants()
             elif op=='oauth_start': data={'url':provider_oauth.start(a['provider'],a['label'],a.get('write',False))}
             elif op=='connect': data={'id':await run_in_threadpool(store.connect,a['provider'],a['label'],a['token'],a.get('write',False))}
+            elif op=='disconnect': data=await run_in_threadpool(store.disconnect,a['id'])
             elif op=='grant': data=store.create_grant(a['name'],a['accounts'],a['permissions'])
             elif op=='revoke': store.revoke(a['id']); data={'ok':True}
             elif op=='pending': data=store.pending()
             elif op=='approve': data=await run_in_threadpool(store.approve,a['id'])
+            elif op=='reject': data=await run_in_threadpool(store.reject,a['id'])
+            elif op=='audit': data=store.audit_log(a.get('limit',50))
+            elif op=='purge': data=await run_in_threadpool(store.purge_expired,True)
             else: return JSONResponse({'error':'Not found'},404)
             return JSONResponse(data)
+        except TooManyRequests as e: return JSONResponse({'error':'Too many failed owner authentication attempts'},429,headers={'Retry-After':str(e.retry)})
         except Denied as e: return JSONResponse({'error':str(e)},401)
-        except (ValueError,KeyError,TypeError,ProviderError) as e: return JSONResponse({'error':str(e) if isinstance(e,ProviderError) else 'Invalid request or unavailable item'},400)
+        except (ValueError,KeyError,TypeError,ProviderError) as e: return JSONResponse({'error':str(e) if isinstance(e,(ProviderError,ValueError)) else 'Invalid request or unavailable item'},400)
         except Exception: return JSONResponse({'error':'Internal operation failed'},500)
     async def api(request):
         try:
@@ -295,15 +344,21 @@ def create_app(store,admin,origin,allowed_origins=()):
         except (ValueError,KeyError,TypeError,ProviderError) as e: return JSONResponse({'error':str(e) if isinstance(e,ProviderError) else 'Invalid request or unavailable item'},400)
         except Exception: return JSONResponse({'error':'Internal operation failed'},500)
     async def callback(request):
+        if store.demo:
+            return JSONResponse({'error':'Live account connections are disabled in demo mode'},403)
         try:
             await run_in_threadpool(provider_oauth.finish,request.path_params['provider'],request.query_params.get('state',''),request.query_params.get('code',''))
             return Response('Account connected. Close this tab and refresh the owner console.',media_type='text/plain')
         except Exception: return JSONResponse({'error':'Provider connection failed or expired; retry from owner console'},400)
+    async def healthz(request):
+        return JSONResponse({'status':'ok'})
     async def static_file(request):
-        file={'/':'index.html','/app.js':'app.js','/style.css':'style.css'}[request.url.path]
-        return Response((STATIC/file).read_bytes(),media_type={'/':'text/html','/app.js':'text/javascript','/style.css':'text/css'}[request.url.path])
+        file={'/':'accounts.html','/preview':'accounts.html','/console':'index.html','/app.js':'app.js','/style.css':'style.css'}[request.url.path]
+        media_type={'.html':'text/html','.js':'text/javascript','.css':'text/css'}[pathlib.Path(file).suffix]
+        return Response((STATIC/file).read_bytes(),media_type=media_type)
 
     routes=[
+        Route('/healthz',healthz,methods=['GET']),
         Route('/.well-known/oauth-authorization-server',metadata_route),
         *create_protected_resource_routes(AnyHttpUrl(auth.resource),[issuer],[SCOPE],resource_name='EverythingMCP'),
         Route('/authorize',authorize,methods=['GET','POST']),
@@ -315,9 +370,11 @@ def create_app(store,admin,origin,allowed_origins=()):
         Route('/api/owner/{op}',owner_api,methods=['POST']),
         Route('/api/{op}',api,methods=['POST']),
         Route('/oauth/callback/{provider}',callback),
-        *[Route(path,static_file) for path in ('/','/app.js','/style.css')]
+        Mount('/ui',app=StaticFiles(directory=STATIC/'ui')),
+        *[Route(path,static_file) for path in ('/','/preview','/console','/app.js','/style.css')]
     ]
     app=Starlette(routes=routes)
+    app.state.auth=auth
     # Never trust a forwarded host supplied by a client; enforce configured public host.
     async def guard(request,call_next):
         try:
@@ -328,18 +385,27 @@ def create_app(store,admin,origin,allowed_origins=()):
             origins={origin} if strict else {origin,*allowed_origins}
             if request.headers.get('host')!=expected or (incoming is not None and incoming not in origins):
                 response=JSONResponse({'error':'Host or origin denied'},403)
-            elif request.method in ('POST','PUT','PATCH'):
-                # A bounded body protects SDK form and JSON parsing, including chunked requests.
-                size=0; chunks=[]
-                async for chunk in request.stream():
-                    size+=len(chunk)
-                    if size>MAX_BODY: break
-                    chunks.append(chunk)
-                if size>MAX_BODY: response=JSONResponse({'error':'Request too large'},413)
-                else:
-                    request._body=b''.join(chunks)
-                    response=await call_next(request)
-            else: response=await call_next(request)
+            else:
+                key=client_key(request)
+                limiter=None
+                if path=='/register' and request.method=='POST': limiter=register_limiter
+                elif path in ('/authorize','/token','/revoke','/consent'): limiter=oauth_limiter
+                elif path=='/mcp' or path.startswith('/api/'): limiter=api_limiter
+                allowed,retry=limiter.allow(key) if limiter else (True,0)
+                if not allowed:
+                    response=JSONResponse({'error':'rate_limit_exceeded','error_description':'Too many requests'},429,headers={'Retry-After':str(retry)})
+                elif request.method in ('POST','PUT','PATCH'):
+                    # A bounded body protects SDK form and JSON parsing, including chunked requests.
+                    size=0; chunks=[]
+                    async for chunk in request.stream():
+                        size+=len(chunk)
+                        if size>MAX_BODY: break
+                        chunks.append(chunk)
+                    if size>MAX_BODY: response=JSONResponse({'error':'Request too large'},413)
+                    else:
+                        request._body=b''.join(chunks)
+                        response=await call_next(request)
+                else: response=await call_next(request)
         except Exception:
             response=JSONResponse({'error':'Internal operation failed'},500)
         response.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY'})
@@ -355,19 +421,53 @@ def create_app(store,admin,origin,allowed_origins=()):
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument('--db',default='everythingmcp.sqlite')
-    p.add_argument('--key',default='broker.key')
+    p.add_argument('--db',default=None,help='SQLite database path (defaults: everythingmcp.sqlite, or everythingmcp-demo.sqlite in --demo)')
+    p.add_argument('--key',default=None,help='Fernet key path (defaults: broker.key, or broker-demo.key in --demo)')
     p.add_argument('--port',type=int,default=8765)
     p.add_argument('--demo',action='store_true')
+    p.add_argument('--enable-live-writes',action='store_true',help='Opt in to live reply/comment proposals and approvals (disabled by default in beta)')
     p.add_argument('--public-origin',help='Exact HTTPS origin for a reviewed TLS reverse proxy; service remains bound to loopback')
     p.add_argument('--allow-mcp-origin',action='append',default=[],help='Explicit browser client origin (optional)')
+    p.add_argument('--backup',metavar='DIR',help='Write verified database and key backup to DIR and exit')
+    p.add_argument('--verify-backup',metavar='DIR',help='Verify backup checksums and decryption in DIR and exit')
+    p.add_argument('--restore',metavar='DIR',help='Restore database and key from backup DIR and exit')
+    p.add_argument('--purge-expired',action='store_true',help='Delete expired pending proposals, OAuth codes, consent rows, and expired/revoked tokens, then vacuum and exit')
+    p.add_argument('--force',action='store_true',help='Allow overwriting existing target files during --backup or --restore')
     args=p.parse_args()
-    key=pathlib.Path(args.key)
+    db_path=args.db or ('everythingmcp-demo.sqlite' if args.demo else 'everythingmcp.sqlite')
+    key_path=args.key or ('broker-demo.key' if args.demo else 'broker.key')
+    if args.backup:
+        manifest=backup_installation(db_path,key_path,args.backup,force=args.force)
+        print(f"Backup verified and written to {args.backup} (schema v{manifest['schema_version']})")
+        return
+    if args.verify_backup:
+        manifest=verify_backup(args.verify_backup)
+        print(f"Backup valid in {args.verify_backup} (schema v{manifest['schema_version']})")
+        return
+    if args.restore:
+        info=restore_installation(args.restore,db_path,key_path,force=args.force)
+        print(f"Restored {info['db']} and {info['key']} (schema v{info['schema_version']})")
+        return
+    if args.purge_expired:
+        key=pathlib.Path(key_path)
+        if not key.exists() or not pathlib.Path(db_path).exists():
+            raise SystemExit('Database or key not found')
+        store=Store(db_path,key.read_bytes(),demo=args.demo,live_writes=args.enable_live_writes)
+        counts=store.purge_expired(vacuum=True)
+        print(f"Purged expired records: {json.dumps(counts)}")
+        return
+    key=pathlib.Path(key_path)
     if not key.exists():
+        key.parent.mkdir(parents=True,exist_ok=True)
         fd=os.open(key,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,'wb') as f: f.write(Fernet.generate_key())
-    store=Store(args.db,key.read_bytes())
+    store=Store(db_path,key.read_bytes(),demo=args.demo,live_writes=args.enable_live_writes)
+    if args.demo and store.has_mode('live'):
+        raise SystemExit('Refusing to start demo mode against a database containing live accounts')
+    if not args.demo and store.has_mode('demo'):
+        raise SystemExit('Refusing to start live mode against a database containing demo accounts; pass --demo or use separate --db/--key')
     if args.demo: store.seed()
+    store.purge_expired(vacuum=False)
     admin=os.environ.get('EMCP_OWNER_TOKEN') or getpass.getpass('Owner access token (minimum 24 characters): ')
     if len(admin)<24: raise SystemExit('Owner token too short')
     origin=args.public_origin or 'http://127.0.0.1:'+str(args.port)
@@ -376,7 +476,8 @@ def main():
         raise SystemExit('--public-origin must be an exact HTTPS origin, no trailing slash or path')
     if args.public_origin and args.demo: raise SystemExit('Do not expose synthetic demo deployment remotely')
     logging.getLogger('mcp.server.auth').setLevel(logging.CRITICAL)
-    print('EverythingMCP at '+origin,flush=True)
+    mode_desc='demo mode; live connections disabled' if args.demo else ('live writes enabled' if args.enable_live_writes else 'live read-only beta')
+    print(f'EverythingMCP at {origin} ({mode_desc})',flush=True)
     uvicorn.run(create_app(store,admin,origin,args.allow_mcp_origin),host='127.0.0.1',port=args.port,access_log=False,proxy_headers=False)
 
 if __name__=='__main__': main()

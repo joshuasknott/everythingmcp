@@ -1,0 +1,37 @@
+# Example nginx reverse proxy for EverythingMCP behind public HTTPS.
+# Run EverythingMCP with:
+#   everythingmcp --db live.sqlite --key live.key --public-origin https://mcp.example.com
+#
+# Replace mcp.example.com and TLS certificate paths with your real values.
+
+limit_req_zone $binary_remote_addr zone=emcp_general:10m rate=120r/m;
+limit_req_zone $binary_remote_addr zone=emcp_owner:10m   rate=15r/m;
+
+# Redacted log format: omits query strings ($args) and Authorization/Cookie headers.
+log_format emcp_redacted '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent';
+
+server {
+    listen 443 ssl http2;
+    server_name mcp.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/mcp.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/mcp.example.com/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    client_max_body_size 1m;
+    access_log /var/log/nginx/everythingmcp_access.log emcp_redacted;
+
+    location ~ ^/(api/owner/|consent|register) {
+        limit_req zone=emcp_owner burst=10 nodelay;
+        proxy_pass http://127.0.0.1:8765;
+        proxy_set_header Host $host;
+        proxy_http_version 1.1;
+    }
+
+    location / {
+        limit_req zone=emcp_general burst=30 nodelay;
+        proxy_pass http://127.0.0.1:8765;
+        proxy_set_header Host $host;
+        proxy_http_version 1.1;
+    }
+}

@@ -1,0 +1,20 @@
+# Example Caddy reverse proxy for EverythingMCP behind public HTTPS.
+# Run EverythingMCP with:
+#   everythingmcp --db live.sqlite --key live.key --public-origin https://mcp.example.com
+#
+# Replace mcp.example.com with your real domain.
+# Note: Caddy's built-in access logs are disabled here so OAuth query parameters
+# (authorization codes, state) and Authorization/Cookie headers are never written to disk.
+
+mcp.example.com {
+    request_body {
+        max_size 1MB
+    }
+
+    reverse_proxy 127.0.0.1:8765 {
+        # Preserve the exact public Host expected by EverythingMCP.
+        header_up Host {http.request.host}
+        health_uri /healthz
+        health_interval 30s
+    }
+}

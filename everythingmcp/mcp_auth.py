@@ -3,7 +3,7 @@
 Uses the maintained MCP Python SDK OAuth handlers. OAuth client access and refresh
 tokens are opaque, hashed, audience-bound, and never contain provider credentials.
 """
-import json, secrets, time, re
+import asyncio, http.client, ipaddress, json, secrets, socket, ssl, threading, time, re
 from urllib.parse import urlsplit, parse_qsl
 from mcp.server.auth.provider import (
     AccessToken, AuthorizationCode, AuthorizationParams, RefreshToken, RegistrationError,
@@ -41,13 +41,149 @@ def valid_redirect(uri):
 def grant_dict(row):
     return {"id":row["grant_id"],"accounts":json.loads(row["accounts"]),"permissions":json.loads(row["permissions"])}
 
+CIMD_TTL = 300
+CIMD_MAX_BYTES = 65536
+
+def is_cimd_client_id(client_id):
+    if not isinstance(client_id, str) or len(client_id) > 2048:
+        return False
+    try:
+        p = urlsplit(client_id)
+        if p.scheme != "https" or not p.hostname or p.username or p.password or p.fragment:
+            return False
+        if p.path in ("", "/"):
+            return False
+        if not re.fullmatch(r'(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]+)?', p.netloc):
+            return False
+        return True
+    except ValueError:
+        return False
+
+def _is_public_ip(addr):
+    ip = ipaddress.ip_address(addr.split("%", 1)[0])
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    return ip.is_global and not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified)
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Connects directly to a pre-validated IP while verifying TLS against the original hostname."""
+    def __init__(self, host, port, pinned_ip, timeout=5):
+        self._pinned_ip = pinned_ip
+        self._sni_host = host
+        super().__init__(host, port=port, timeout=timeout, context=ssl.create_default_context())
+
+    def connect(self):
+        raw_sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+        try:
+            self.sock = self._context.wrap_socket(raw_sock, server_hostname=self._sni_host)
+        except Exception:
+            raw_sock.close()
+            raise
+
+def fetch_cimd_document(client_id):
+    if not is_cimd_client_id(client_id):
+        raise ValueError("Invalid CIMD client_id URL")
+    p = urlsplit(client_id)
+    try:
+        ipaddress.ip_address(p.hostname.strip("[]"))
+        raise ValueError("IP literal hostnames are not permitted for CIMD")
+    except ValueError as e:
+        if "IP literal" in str(e):
+            raise
+    port = p.port or 443
+    infos = socket.getaddrinfo(p.hostname, port, type=socket.SOCK_STREAM)
+    if not infos or not all(_is_public_ip(info[4][0]) for info in infos):
+        raise ValueError("CIMD host resolved to a non-public address")
+    pinned_ip = infos[0][4][0]
+    target_path = p.path + ("?" + p.query if p.query else "")
+    conn = _PinnedHTTPSConnection(p.hostname, port, pinned_ip, timeout=5)
+    try:
+        conn.request("GET", target_path, headers={"Host": p.netloc, "Accept": "application/json", "User-Agent": "EverythingMCP/1.1"})
+        r = conn.getresponse()
+        if r.status != 200:
+            raise ValueError(f"CIMD fetch returned HTTP {r.status}")
+        ctype = (r.getheader("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype not in ("application/json", "application/oauth-client-metadata+json"):
+            raise ValueError("Invalid CIMD content type")
+        raw = r.read(CIMD_MAX_BYTES + 1)
+        if len(raw) > CIMD_MAX_BYTES:
+            raise ValueError("CIMD document too large")
+        doc = json.loads(raw.decode("utf-8"))
+    finally:
+        conn.close()
+    if not isinstance(doc, dict):
+        raise ValueError("CIMD document must be a JSON object")
+    return doc
+
+def validate_cimd_document(client_id, doc):
+    if not isinstance(doc, dict) or doc.get("client_id") != client_id:
+        raise ValueError("CIMD client_id mismatch")
+    if "client_secret" in doc and doc["client_secret"] is not None:
+        raise ValueError("CIMD clients must not declare client_secret")
+    auth_method = doc.get("token_endpoint_auth_method", "none")
+    if auth_method != "none":
+        raise ValueError("CIMD clients must use token_endpoint_auth_method=none")
+    redirect_uris = doc.get("redirect_uris")
+    if not isinstance(redirect_uris, list) or not redirect_uris or len(redirect_uris) > 10 or not all(isinstance(u, str) and valid_redirect(u) for u in redirect_uris):
+        raise ValueError("Invalid CIMD redirect_uris")
+    grant_types = doc.get("grant_types", ["authorization_code", "refresh_token"])
+    if not isinstance(grant_types, list) or "authorization_code" not in grant_types or not set(grant_types) <= {"authorization_code", "refresh_token"}:
+        raise ValueError("Unsupported CIMD grant_types")
+    response_types = doc.get("response_types", ["code"])
+    if response_types != ["code"]:
+        raise ValueError("Unsupported CIMD response_types")
+    client_name = doc.get("client_name")
+    if client_name is not None and (not isinstance(client_name, str) or len(client_name) > 100):
+        raise ValueError("Invalid CIMD client_name")
+    scope = doc.get("scope")
+    if scope is not None:
+        if not isinstance(scope, str) or (scope.strip() and SCOPE not in scope.split()):
+            raise ValueError("Invalid CIMD scope")
+    return OAuthClientInformationFull(
+        client_id=client_id,
+        client_name=client_name,
+        redirect_uris=redirect_uris,
+        token_endpoint_auth_method="none",
+        grant_types=list(grant_types),
+        response_types=list(response_types),
+        scope=scope or SCOPE,
+    )
+
 class BrokerAuth:
-    def __init__(self, store, origin):
+    def __init__(self, store, origin, cimd_fetcher=None):
         self.store=store
         self.issuer=origin.rstrip("/")+"/"
         self.resource=origin.rstrip("/")+"/mcp"
+        self.cimd_fetcher=cimd_fetcher or fetch_cimd_document
+        self._cimd_cache={}
+        self._cimd_lock=threading.Lock()
 
     async def get_client(self, client_id):
+        if is_cimd_client_id(client_id):
+            with self._cimd_lock:
+                cached=self._cimd_cache.get(client_id)
+                if cached and cached[0]>now():
+                    return cached[1]
+            try:
+                doc=await asyncio.to_thread(self.cimd_fetcher,client_id)
+                client_info=validate_cimd_document(client_id,doc)
+            except Exception:
+                return None
+            with self.store.db() as c:
+                c.execute("BEGIN IMMEDIATE")
+                existing=c.execute("SELECT 1 FROM mcp_clients WHERE id=?",(client_id,)).fetchone()
+                if not existing and c.execute("SELECT count(*) FROM mcp_clients").fetchone()[0]>=1000:
+                    return None
+                enc=self.store.crypto.encrypt(client_info.model_dump_json().encode())
+                if existing:
+                    c.execute("UPDATE mcp_clients SET encrypted_metadata=?, created=? WHERE id=?",(enc,now(),client_id))
+                else:
+                    c.execute("INSERT INTO mcp_clients VALUES(?,?,?)",(client_id,enc,now()))
+            with self._cimd_lock:
+                if len(self._cimd_cache)>=200:
+                    self._cimd_cache.clear()
+                self._cimd_cache[client_id]=(now()+CIMD_TTL,client_info)
+            return client_info
         with self.store.db() as c:
             row=c.execute("SELECT encrypted_metadata FROM mcp_clients WHERE id=?",(client_id,)).fetchone()
         return OAuthClientInformationFull.model_validate_json(self.store.crypto.decrypt(row[0])) if row else None
