@@ -1,0 +1,62 @@
+"""Provider OAuth code exchanges; no provider secrets in MCP responses."""
+import os,time,secrets,hashlib,base64,json,threading
+from urllib.parse import urlencode
+from urllib.request import Request,build_opener,HTTPRedirectHandler
+from .adapters import ProviderError
+CONFIG={
+ 'gmail':('GOOGLE','https://accounts.google.com/o/oauth2/v2/auth','https://oauth2.googleapis.com/token',['https://www.googleapis.com/auth/gmail.readonly'],'https://www.googleapis.com/auth/gmail.send'),
+ 'outlook':('MICROSOFT','https://login.microsoftonline.com/common/oauth2/v2.0/authorize','https://login.microsoftonline.com/common/oauth2/v2.0/token',['offline_access','User.Read','Mail.Read'],'Mail.Send'),
+ 'github':('GITHUB','https://github.com/login/oauth/authorize','https://github.com/login/oauth/access_token',['read:user','public_repo'],None)
+}
+def config(provider):
+    prefix,auth,token,scopes,write=CONFIG[provider]
+    cid=os.environ.get('EMCP_'+prefix+'_CLIENT_ID'); secret=os.environ.get('EMCP_'+prefix+'_CLIENT_SECRET')
+    if not cid or not secret: raise ProviderError('Provider OAuth application is not configured')
+    return cid,secret,auth,token,scopes,write
+def exchange(provider,params):
+    cid,secret,_,endpoint,_,_=config(provider)
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs): return None
+    try:
+        req=Request(endpoint,data=urlencode({'client_id':cid,'client_secret':secret,**params}).encode(),headers={'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'})
+        with build_opener(NoRedirect).open(req,timeout=15) as r: d=json.loads(r.read(1000000))
+        if not d.get('access_token'): raise ValueError()
+        return d
+    except Exception: raise ProviderError('OAuth exchange failed; reconnect or check provider consent') from None
+def scopes(provider,d,requested):
+    raw=d.get('scope')
+    actual=set(raw.replace(',',' ').split()) if isinstance(raw,str) else set(requested)
+    # GitHub public_repo is also a broad write scope, but broker stays read-only unless requested.
+    if provider=='gmail': read='https://www.googleapis.com/auth/gmail.readonly'; write='https://www.googleapis.com/auth/gmail.send'
+    elif provider=='outlook':
+        actual={x.split('/')[-1].lower() for x in actual}; read='mail.read'; write='mail.send'
+    else: return ['read','search']+(['comment'] if 'public_repo' in actual and 'comment' in requested else [])
+    if read not in actual: raise ProviderError('Read consent not granted')
+    return ['search','read']+(['reply'] if write in actual and write in {x.lower() if provider=='outlook' else x for x in requested} else [])
+def credential(d,old=None):
+    return {'access_token':d['access_token'],'refresh_token':d.get('refresh_token') or (old or {}).get('refresh_token'),'expires':int(time.time())+int(d.get('expires_in',31536000))}
+class OAuth:
+    def __init__(self,store,origin): self.store=store; self.origin=origin; self.states={}; self.lock=threading.Lock()
+    def start(self,provider,label,write):
+        if provider not in CONFIG: raise ProviderError('Unknown provider')
+        cid,_,auth,_,base,extra=config(provider)
+        requested=base+([extra] if write and extra else [])
+        verifier=secrets.token_urlsafe(48); state=secrets.token_urlsafe(32)
+        challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+        callback=self.origin+'/oauth/callback/'+provider
+        with self.lock:
+            self.states={k:v for k,v in self.states.items() if v[0]>time.time()}
+            if len(self.states)>=100: raise ProviderError('Too many pending connections')
+            self.states[state]=(time.time()+600,provider,label,write,verifier,requested,callback)
+        args={'client_id':cid,'redirect_uri':callback,'response_type':'code','state':state,'code_challenge':challenge,'code_challenge_method':'S256','scope':' '.join(requested)}
+        if provider=='gmail': args.update(access_type='offline',prompt='consent select_account')
+        if provider=='outlook': args.update(prompt='select_account')
+        if provider=='github': args.update(prompt='select_account')
+        return auth+'?'+urlencode(args)
+    def finish(self,provider,state,code):
+        with self.lock: entry=self.states.pop(state,None)
+        if not entry or entry[0]<time.time() or entry[1]!=provider or not code: raise ProviderError('Connection expired or invalid')
+        _,_,label,write,verifier,requested,callback=entry
+        d=exchange(provider,{'grant_type':'authorization_code','code':code,'redirect_uri':callback,'code_verifier':verifier})
+        caps=scopes(provider,d,requested+(['comment'] if write else []))
+        return self.store.connect(provider,label,d['access_token'],write,credential(d),caps)

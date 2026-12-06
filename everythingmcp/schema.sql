@@ -1,0 +1,6 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, provider TEXT NOT NULL, label TEXT NOT NULL, identity TEXT NOT NULL, mode TEXT NOT NULL CHECK(mode IN ('demo','live')), capabilities TEXT NOT NULL, secret BLOB, UNIQUE(provider,identity,mode));
+CREATE TABLE IF NOT EXISTS grants(id TEXT PRIMARY KEY, name TEXT NOT NULL, digest TEXT UNIQUE NOT NULL, accounts TEXT NOT NULL, permissions TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS pending(id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, account_id TEXT NOT NULL, native_id TEXT NOT NULL, action TEXT NOT NULL, body TEXT NOT NULL, expires INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'pending', preview TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_TIMESTAMP, grant_id TEXT NOT NULL, account_id TEXT, event TEXT NOT NULL, outcome TEXT NOT NULL);
+PRAGMA user_version=1;
