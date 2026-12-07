@@ -24,28 +24,57 @@
         <a class="primary" href="/docs/#get-started">Get started <img src="/assets/arrow-right.svg" alt=""></a>
       </div>
     </section>
-    <figure class="map" aria-label="Gmail, GitHub and Outlook connect through one MCP endpoint to AI tools including Codex, Claude Code, Antigravity and T3 Code.">
-      <ul class="providers">
-        <li><span class="tile-icon"><img src="/assets/gmail.svg" alt=""></span>Gmail</li>
-        <li><span class="tile-icon"><img src="/assets/github.svg" alt=""></span>GitHub</li>
-        <li><span class="tile-icon"><img src="/assets/outlook.svg" alt=""></span>Outlook</li>
-      </ul>
+    <figure class="map" aria-label="Provider accounts connect to AI harnesses through one MCP endpoint">
+      <div class="map-group providers">
+        <h2 id="map-providers">Providers</h2>
+        <ul aria-labelledby="map-providers">
+          <li><img src="/assets/gmail.svg" alt="Gmail" title="Gmail"></li>
+          <li><img src="/assets/outlook.svg" alt="Outlook" title="Outlook"></li>
+          <li><img src="/assets/calendar.svg" alt="Google Calendar" title="Google Calendar"></li>
+          <li><img src="/assets/teams.svg" alt="Microsoft Teams" title="Microsoft Teams"></li>
+          <li><img src="/assets/zoom.svg" alt="Zoom" title="Zoom"></li>
+          <li><img src="/assets/drive.svg" alt="Google Drive" title="Google Drive"></li>
+          <li><img src="/assets/onedrive.svg" alt="OneDrive" title="OneDrive"></li>
+          <li><img src="/assets/dropbox.svg" alt="Dropbox" title="Dropbox"></li>
+          <li><img src="/assets/notion.svg" alt="Notion" title="Notion"></li>
+          <li><img src="/assets/confluence.svg" alt="Confluence" title="Confluence"></li>
+          <li><img src="/assets/slack.svg" alt="Slack" title="Slack"></li>
+          <li><img src="/assets/github.svg" alt="GitHub" title="GitHub"></li>
+          <li><img src="/assets/linear.svg" alt="Linear" title="Linear"></li>
+          <li><img src="/assets/jira.svg" alt="Jira" title="Jira"></li>
+          <li><img src="/assets/figma.svg" alt="Figma" title="Figma"></li>
+          <li><img src="/assets/asana.svg" alt="Asana" title="Asana"></li>
+          <li><img src="/assets/trello.svg" alt="Trello" title="Trello"></li>
+          <li><img src="/assets/airtable.svg" alt="Airtable" title="Airtable"></li>
+          <li><img src="/assets/salesforce.svg" alt="Salesforce" title="Salesforce"></li>
+          <li><img src="/assets/hubspot.svg" alt="HubSpot" title="HubSpot"></li>
+        </ul>
+      </div>
       <img class="wires inputs" src="/assets/inputs.svg" alt="">
-      <div class="hub"><img src="/assets/brand.svg" alt=""><b>MCP endpoint</b></div>
+      <div class="map-group hub">
+        <h2>MCP</h2>
+        <img src="/assets/mcp-hub.webp" alt="EverythingMCP endpoint" width="193" height="194">
+      </div>
       <img class="wires outputs" src="/assets/outputs.svg" alt="">
-      <ul class="clients">
-        <li><img src="/assets/codex.svg" alt="">Codex</li>
-        <li><img src="/assets/claude.svg" alt="">Claude Code</li>
-        <li><img src="/assets/antigravity.svg" alt="">Antigravity</li>
-        <li>T3 Code</li>
-      </ul>
+      <div class="map-group harnesses">
+        <h2 id="map-harnesses">Harnesses</h2>
+        <ul aria-labelledby="map-harnesses">
+          <li><img src="/assets/codex.svg" alt="Codex" title="Codex"></li>
+          <li><img src="/assets/claude.svg" alt="Claude Code" title="Claude Code"></li>
+          <li><img src="/assets/antigravity.svg" alt="Antigravity" title="Antigravity"></li>
+          <li><img src="/assets/t3-code.svg" alt="T3 Code" title="T3 Code"></li>
+          <li><img src="/assets/devin.svg" alt="Devin" title="Devin"></li>
+          <li><img src="/assets/grok.svg" alt="Grok Build" title="Grok Build"></li>
+          <li><img src="/assets/hermes-agent.svg" alt="Hermes Agent" title="Hermes Agent"></li>
+          <li><img src="/assets/cursor.svg" alt="Cursor" title="Cursor"></li>
+          <li><img src="/assets/github-copilot.svg" alt="GitHub Copilot" title="GitHub Copilot"></li>
+        </ul>
+      </div>
     </figure>
   </div>
   <section class="showcase" aria-label="Product preview with example accounts">
     <div class="screen">
-      <div class="screen-head"><div class="brand"><img src="/assets/brand.svg" alt="">everythingmcp</div>
-        <div class="endpoint"><div>MCP endpoint<code id="endpoint">http://127.0.0.1:8765/mcp</code></div><button id="copy" type="button"><img src="/assets/copy.svg" alt=""><span aria-live="polite">Copy</span></button></div>
-      </div>
+      <div class="brand"><img src="/assets/brand.svg" alt="">everythingmcp</div>
       <div class="screen-title"><h2>Accounts</h2><a class="primary" href="/docs/#connect">+ Connect</a></div>
       <div id="directory">
         <section class="service">
@@ -108,6 +137,10 @@
           <p><strong>alex@acme.co</strong><small>Studio</small></p>
           <p><strong>alex@north.co</strong><small>Freelance</small></p>
         </section>
+      </div>
+      <div class="endpoint">
+        <div>MCP endpoint<code id="endpoint">http://127.0.0.1:8765/mcp</code></div>
+        <button id="copy" type="button"><img src="/assets/copy.svg" alt=""><span aria-live="polite">Copy</span></button>
       </div>
     </div>
   </section>
