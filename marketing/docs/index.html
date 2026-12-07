@@ -4,43 +4,111 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Setup guide · EverythingMCP</title>
-  <meta name="description" content="Connect your AI tools to the Gmail, GitHub and Outlook accounts you choose through one MCP endpoint.">
+  <meta name="description" content="Start the local demo on Windows, macOS or Linux. Configure a harness, connect a provider and choose which accounts and operations to share.">
+  <link rel="canonical" href="https://everythingmcp.vercel.app/docs/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="EverythingMCP">
+  <meta property="og:title" content="Setup guide · EverythingMCP">
+  <meta property="og:description" content="Start the local demo on Windows, macOS or Linux. Configure a harness, connect a provider and choose which accounts and operations to share.">
+  <meta property="og:url" content="https://everythingmcp.vercel.app/docs/">
+  <meta property="og:image" content="https://everythingmcp.vercel.app/assets/social-card.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Gmail, GitHub and Outlook trains converge at the EverythingMCP signal box.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Setup guide · EverythingMCP">
+  <meta name="twitter:description" content="Start the local demo on Windows, macOS or Linux. Configure a harness, connect a provider and choose which accounts and operations to share.">
+  <meta name="twitter:image" content="https://everythingmcp.vercel.app/assets/social-card.jpg">
+  <meta name="twitter:image:alt" content="Gmail, GitHub and Outlook trains converge at the EverythingMCP signal box.">
   <link rel="icon" href="/assets/brand.png">
   <link rel="stylesheet" href="/site.css">
 </head>
 <body>
+<a class="skip" href="#guide" tabindex="0">Skip to setup guide</a>
 <header class="masthead shell">
   <a class="brand" href="/" aria-label="EverythingMCP home"><img src="/assets/brand.svg" alt="">everythingmcp</a>
   <nav aria-label="Main navigation">
-    <a class="docs-link" href="/docs/">Docs <img src="/assets/arrow-up-right.svg" alt=""></a>
-    <a class="star-link" href="https://github.com/joshuasknott/everythingmcp"><img src="/assets/github.svg" alt=""><span>Star on GitHub</span><img src="/assets/star.svg" alt=""></a>
+    <a href="/docs/" aria-current="page">Docs</a>
+    <a class="repo-link" href="https://github.com/joshuasknott/everythingmcp"><img src="/assets/github.svg" alt="">GitHub</a>
   </nav>
 </header>
-<main class="guide">
-  <a class="back" href="/">← EverythingMCP</a>
+<main class="guide" id="guide" tabindex="-1">
   <h1>Setup guide</h1>
-  <p class="lead">Run EverythingMCP on your computer, then give each AI tool access to the accounts you choose.</p>
-  <section id="connection-support"><h2>Connection support</h2>
-    <p>The current beta includes adapters for Gmail, GitHub, Outlook, Google Drive and Google Calendar. The homepage map shows the wider provider and harness ecosystem. To connect a harness, use its custom MCP server settings and check that it supports Streamable HTTP and OAuth.</p>
-  </section>
-  <section id="get-started"><h2>Start the local demo</h2>
-    <p>You’ll need Python 3.12 or later and access to the <a href="https://github.com/joshuasknott/everythingmcp">EverythingMCP repository</a>. From the repository folder in Windows PowerShell, run:</p>
-    <pre><code>py -3.12 -m venv .venv
+  <p class="lead">Run EverythingMCP locally. Connect an AI tool to the broker and choose which accounts it can use.</p>
+  <section id="get-started">
+    <h2>Start the local demo</h2>
+    <p>Install Git and Python 3.12 or later, then download the repository. The demo comes with synthetic accounts so you can try it before connecting a provider.</p>
+    <div class="snippet">
+      <div class="snippet-head"><h3>Clone the repository</h3><button type="button" class="copy-code" data-copy="clone" aria-label="Copy Clone the repository" hidden><span>Copy</span></button></div>
+      <pre><code id="clone">git clone https://github.com/joshuasknott/everythingmcp.git
+cd everythingmcp</code></pre>
+    </div>
+    <div class="snippet">
+      <div class="snippet-head"><h3>Windows · PowerShell</h3><button type="button" class="copy-code" data-copy="windows" aria-label="Copy Windows · PowerShell" hidden><span>Copy</span></button></div>
+      <pre><code id="windows">py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install .
 .\.venv\Scripts\everythingmcp.exe --demo</code></pre>
-    <p>Choose an owner token of at least 24 characters at the prompt. Open <code>http://127.0.0.1:8765</code> to explore the synthetic accounts.</p>
+    </div>
+    <div class="snippet">
+      <div class="snippet-head"><h3>macOS / Linux · Terminal</h3><button type="button" class="copy-code" data-copy="unix" aria-label="Copy macOS / Linux · Terminal" hidden><span>Copy</span></button></div>
+      <pre><code id="unix">python3 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/everythingmcp --demo</code></pre>
+    </div>
+    <p>Enter an owner token of at least 24 characters at the prompt. Keep the process running and open <a href="http://127.0.0.1:8765">the local Accounts page</a> on the same computer. Use your owner token to unlock it.</p>
   </section>
-  <section id="connect"><h2>Connect your accounts</h2>
-    <p>For real accounts, stop the demo and start a separate local database:</p>
-    <pre><code>.\.venv\Scripts\everythingmcp.exe --db live.sqlite --key live.key</code></pre>
-    <p>Open the local Accounts page, unlock it with your owner token and choose <strong>+ Connect</strong>. Follow the provider setup for the account you want to add. The homepage directory shows example accounts.</p>
+  <section id="add-harness">
+    <h2>Add your harness</h2>
+    <p>Use the instructions for the local client you run. Each client connects to the same URL and gets its own grant.</p>
+    <div class="snippet">
+      <div class="snippet-head"><h3>Codex CLI</h3><button type="button" class="copy-code" data-copy="codex-config" aria-label="Copy Codex CLI" hidden><span>Copy</span></button></div>
+      <pre><code id="codex-config">codex mcp add everythingmcp --url http://127.0.0.1:8765/mcp</code></pre>
+    </div>
+    <p>If Codex requests authentication, run <code>codex mcp login everythingmcp</code>. <a href="https://developers.openai.com/codex/mcp/">Codex MCP guide</a></p>
+    <div class="snippet">
+      <div class="snippet-head"><h3>Claude Code</h3><button type="button" class="copy-code" data-copy="claude-config" aria-label="Copy Claude Code" hidden><span>Copy</span></button></div>
+      <pre><code id="claude-config">claude mcp add --transport http everythingmcp http://127.0.0.1:8765/mcp</code></pre>
+    </div>
+    <p>Open <code>/mcp</code> in Claude Code, choose EverythingMCP and authenticate. <a href="https://code.claude.com/docs/en/mcp">Claude Code MCP guide</a></p>
+    <div class="snippet">
+      <div class="snippet-head"><h3>Cursor · .cursor/mcp.json</h3><button type="button" class="copy-code" data-copy="cursor-config" aria-label="Copy Cursor · .cursor/mcp.json" hidden><span>Copy</span></button></div>
+      <pre><code id="cursor-config">{
+  "mcpServers": {
+    "everythingmcp": {
+      "url": "http://127.0.0.1:8765/mcp"
+    }
+  }
+}</code></pre>
+    </div>
+    <p>Add the server to your project’s <code>.cursor/mcp.json</code>. If you already have servers, add the <code>everythingmcp</code> entry inside the existing <code>mcpServers</code> object. Open MCP settings and authenticate. <a href="https://cursor.com/docs/context/mcp">Cursor MCP guide</a></p>
+    <p>On the broker’s consent screen, verify the client and return address. Select the accounts and operations to share. Keep the owner token in the broker. You can review or revoke each grant in the owner console.</p>
   </section>
-  <section><h2>Add the endpoint to your AI tool</h2>
-    <p>In a local MCP client that supports Streamable HTTP and OAuth, add a custom server with this URL:</p>
-    <pre><code>http://127.0.0.1:8765/mcp</code></pre>
-    <p>When the consent screen opens, check the client and return address. Select the accounts and operations to share. You can review or revoke the grant in the owner console.</p>
-    <p>For T3 Code, configure MCP through the agent you use inside it. Cloud-hosted clients need a reachable HTTPS deployment. See the <a href="https://github.com/joshuasknott/everythingmcp#connect-an-mcp-app-one-endpoint">repository guide</a> for deployment and provider setup.</p>
+  <section id="connect">
+    <h2>Connect your accounts</h2>
+    <p>Stop the demo with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Configure the OAuth app for your provider, then start the broker with a separate database and encryption key. <a href="https://github.com/joshuasknott/everythingmcp#live-provider-setup">Provider setup and callback URLs</a></p>
+    <div class="snippet">
+      <div class="snippet-head"><h3>Live mode · Windows</h3><button type="button" class="copy-code" data-copy="live-windows" aria-label="Copy Live mode · Windows" hidden><span>Copy</span></button></div>
+      <pre><code id="live-windows">.\.venv\Scripts\everythingmcp.exe --db live.sqlite --key live.key</code></pre>
+    </div>
+    <div class="snippet">
+      <div class="snippet-head"><h3>Live mode · macOS / Linux</h3><button type="button" class="copy-code" data-copy="live-unix" aria-label="Copy Live mode · macOS / Linux" hidden><span>Copy</span></button></div>
+      <pre><code id="live-unix">.venv/bin/everythingmcp --db live.sqlite --key live.key</code></pre>
+    </div>
+    <p>On the local Accounts page, choose <strong>+ Connect</strong>, unlock with your owner token and follow the provider’s sign-in flow. Live connections are read-only by default. The broker encrypts stored provider tokens and gives each client its own scoped access.</p>
+  </section>
+  <section id="connection-support">
+    <h2>Connection support</h2>
+    <p>The beta includes adapters for Gmail, GitHub, Outlook, Google Drive and Google Calendar. Other providers in the homepage map have no adapter yet.</p>
+    <p>A harness needs Streamable HTTP and OAuth support. The map lets you explore permissions for each client. End-to-end compatibility with individual commercial clients is still being tested. For T3 Code, configure MCP in its underlying agent. Cloud-hosted clients need a reachable HTTPS deployment. <a href="https://github.com/joshuasknott/everythingmcp#connect-an-mcp-app-one-endpoint">Broker configuration guide</a></p>
   </section>
 </main>
+<footer class="landing-footer">
+  <div class="shell">
+    <div class="footer-setup"><h2>Explore account permissions.</h2><a href="/#access">Try the demo <img src="/assets/arrow-right.svg" alt=""></a></div>
+    <div class="footer-links"><a class="brand reversed" href="/" aria-label="EverythingMCP home"><img src="/assets/brand.svg" alt="" width="32" height="32">everythingmcp</a><a href="https://github.com/joshuasknott/everythingmcp">Star on GitHub <img src="/assets/arrow-up-right.svg" alt=""></a></div>
+  </div>
+</footer>
+<p id="copy-status" class="sr-only" role="status"></p>
+<script type="module" src="/copy.js"></script>
 </body>
 </html>
