@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Setup guide · EverythingMCP</title>
+  <meta name="description" content="Connect your AI tools to the Gmail, GitHub and Outlook accounts you choose through one MCP endpoint.">
+  <link rel="icon" href="/assets/brand.png">
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header class="masthead shell">
+  <a class="brand" href="/" aria-label="EverythingMCP home"><img src="/assets/brand.svg" alt="">everythingmcp</a>
+  <nav aria-label="Main navigation">
+    <a class="docs-link" href="/docs/">Docs <img src="/assets/arrow-up-right.svg" alt=""></a>
+    <a class="star-link" href="https://github.com/joshuasknott/everythingmcp"><img src="/assets/github.svg" alt=""><span>Star on GitHub</span><img src="/assets/star.svg" alt=""></a>
+  </nav>
+</header>
+<main class="guide">
+  <a class="back" href="/">← EverythingMCP</a>
+  <h1>Setup guide</h1>
+  <p class="lead">Run EverythingMCP on your computer, then give each AI tool access to the accounts you choose.</p>
+  <section id="get-started"><h2>Start the local demo</h2>
+    <p>You’ll need Python 3.12 or later and access to the <a href="https://github.com/joshuasknott/everythingmcp">EverythingMCP repository</a>. From the repository folder in Windows PowerShell, run:</p>
+    <pre><code>py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+.\.venv\Scripts\everythingmcp.exe --demo</code></pre>
+    <p>Choose an owner token of at least 24 characters at the prompt. Open <code>http://127.0.0.1:8765</code> to explore the synthetic accounts.</p>
+  </section>
+  <section id="connect"><h2>Connect your accounts</h2>
+    <p>For real accounts, stop the demo and start a separate local database:</p>
+    <pre><code>.\.venv\Scripts\everythingmcp.exe --db live.sqlite --key live.key</code></pre>
+    <p>Open the local Accounts page, unlock it with your owner token and choose <strong>+ Connect</strong>. Follow the provider setup for the account you want to add. The homepage directory shows example accounts.</p>
+  </section>
+  <section><h2>Add the endpoint to your AI tool</h2>
+    <p>In a local MCP client that supports Streamable HTTP and OAuth, add a custom server with this URL:</p>
+    <pre><code>http://127.0.0.1:8765/mcp</code></pre>
+    <p>When the consent screen opens, check the client and return address. Select the accounts and operations to share. You can review or revoke the grant in the owner console.</p>
+    <p>For T3 Code, configure MCP through the agent you use inside it. Cloud-hosted clients need a reachable HTTPS deployment. See the <a href="https://github.com/joshuasknott/everythingmcp#connect-an-mcp-app-one-endpoint">repository guide</a> for deployment and provider setup.</p>
+  </section>
+</main>
+</body>
+</html>

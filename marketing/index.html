@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EverythingMCP · All your accounts. One MCP endpoint.</title>
+  <meta name="description" content="Connect your AI tools to the Gmail, GitHub and Outlook accounts you choose through one MCP endpoint.">
+  <link rel="icon" href="/assets/brand.png">
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header class="masthead shell">
+  <a class="brand" href="/" aria-label="EverythingMCP home"><img src="/assets/brand.svg" alt="">everythingmcp</a>
+  <nav aria-label="Main navigation">
+    <a class="docs-link" href="/docs/">Docs <img src="/assets/arrow-up-right.svg" alt=""></a>
+    <a class="star-link" href="https://github.com/joshuasknott/everythingmcp"><img src="/assets/github.svg" alt=""><span>Star on GitHub</span><img src="/assets/star.svg" alt=""></a>
+  </nav>
+</header>
+<main>
+  <div class="shell">
+    <section class="hero" aria-labelledby="headline">
+      <h1 id="headline">All your accounts.<br>One MCP endpoint.</h1>
+      <div class="intro"><p>Choose which accounts your AI tools can access.</p>
+        <a class="primary" href="/docs/#get-started">Get started <img src="/assets/arrow-right.svg" alt=""></a>
+      </div>
+    </section>
+    <figure class="map" aria-label="Gmail, GitHub and Outlook connect through one MCP endpoint to AI tools including Codex, Claude Code, Antigravity and T3 Code.">
+      <ul class="providers">
+        <li><span class="tile-icon"><img src="/assets/gmail.svg" alt=""></span>Gmail</li>
+        <li><span class="tile-icon"><img src="/assets/github.svg" alt=""></span>GitHub</li>
+        <li><span class="tile-icon"><img src="/assets/outlook.svg" alt=""></span>Outlook</li>
+      </ul>
+      <img class="wires inputs" src="/assets/inputs.svg" alt="">
+      <div class="hub"><img src="/assets/brand.svg" alt=""><b>MCP endpoint</b></div>
+      <img class="wires outputs" src="/assets/outputs.svg" alt="">
+      <ul class="clients">
+        <li><img src="/assets/codex.svg" alt="">Codex</li>
+        <li><img src="/assets/claude.svg" alt="">Claude Code</li>
+        <li><img src="/assets/antigravity.svg" alt="">Antigravity</li>
+        <li>T3 Code</li>
+      </ul>
+    </figure>
+  </div>
+  <section class="showcase" aria-label="Product preview with example accounts">
+    <div class="screen">
+      <div class="screen-head"><div class="brand"><img src="/assets/brand.svg" alt="">everythingmcp</div>
+        <div class="endpoint"><div>MCP endpoint<code id="endpoint">http://127.0.0.1:8765/mcp</code></div><button id="copy" type="button"><img src="/assets/copy.svg" alt=""><span aria-live="polite">Copy</span></button></div>
+      </div>
+      <div class="screen-title"><h2>Accounts</h2><a class="primary" href="/docs/#connect">+ Connect</a></div>
+      <div id="directory">
+        <section class="service">
+          <div class="stripe" aria-hidden="true"><i class="red"></i><i class="blue"></i><i class="green"></i><i class="yellow"></i></div>
+          <h3><img src="/assets/gmail.svg" alt="">Gmail</h3>
+          <p><strong>alex@acme.co</strong><small>Work</small></p>
+          <p><strong>alex@gmail.com</strong><small>Personal</small></p>
+        </section>
+        <section class="service">
+          <div class="stripe" aria-hidden="true"><i class="ink"></i></div>
+          <h3><img src="/assets/github.svg" alt="">GitHub</h3>
+          <p><strong>@acme-alex</strong><small>Studio</small></p>
+          <p><strong>@alexchen</strong><small>Personal</small></p>
+        </section>
+        <section class="service">
+          <div class="stripe" aria-hidden="true"><i class="sky"></i></div>
+          <h3><img src="/assets/outlook.svg" alt="">Outlook</h3>
+          <p><strong>alex@uni.edu</strong><small>University</small></p>
+          <p><strong>alex@north.co</strong><small>Consulting</small></p>
+        </section>
+        <section class="service">
+          <div class="stripe" aria-hidden="true"><i class="indigo"></i><i class="yellow"></i></div>
+          <h3><img src="/assets/calendar.svg" alt="">Google Calendar</h3>
+          <p><strong>alex@acme.co</strong><small>Work</small></p>
+          <p><strong>family@gmail.com</strong><small>Family</small></p>
+        </section>
+        <section class="service">
+          <div class="stripe" aria-hidden="true"><i class="cyan"></i><i class="pink"></i><i class="yellow"></i><i class="green"></i></div>
+          <h3><img src="/assets/slack.svg" alt="">Slack</h3>
+          <p><strong>acme-studio</strong><small>Studio</small></p>
+          <p><strong>design-club</strong><small>Community</small></p>
+        </section>
+        <section class="service">
+          <div class="stripe" aria-hidden="true"><i class="green"></i><i class="yellow"></i><i class="blue"></i></div>
+          <h3><img src="/assets/drive.svg" alt="">Google Drive</h3>
+          <p><strong>alex@acme.co</strong><small>Work</small></p>
+          <p><strong>archive@gmail.com</strong><small>Archive</small></p>
+        </section>
+        <section class="service">
+          <div class="stripe" aria-hidden="true"><i class="ink"></i><i class="grey"></i></div>
+          <h3><img src="/assets/notion.svg" alt="">Notion</h3>
+          <p><strong>Acme workspace</strong><small>Studio</small></p>
+          <p><strong>Alex’s workspace</strong><small>Personal</small></p>
+        </section>
+        <section class="service">
+          <div class="stripe" aria-hidden="true"><i class="indigo"></i></div>
+          <h3><img src="/assets/dropbox.svg" alt="">Dropbox</h3>
+          <p><strong>alex@acme.co</strong><small>Studio</small></p>
+          <p><strong>alex@gmail.com</strong><small>Photos</small></p>
+        </section>
+        <section class="service">
+          <div class="stripe" aria-hidden="true"><i class="lavender"></i></div>
+          <h3><img src="/assets/linear.svg" alt="">Linear</h3>
+          <p><strong>acme-product</strong><small>Product</small></p>
+          <p><strong>alex-labs</strong><small>Side projects</small></p>
+        </section>
+        <section class="service">
+          <div class="stripe" aria-hidden="true"><i class="red"></i><i class="lavender"></i><i class="cyan"></i><i class="green"></i><i class="yellow"></i></div>
+          <h3><img src="/assets/figma.svg" alt="">Figma</h3>
+          <p><strong>alex@acme.co</strong><small>Studio</small></p>
+          <p><strong>alex@north.co</strong><small>Freelance</small></p>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="module" src="/preview.js"></script>
+</body>
+</html>
