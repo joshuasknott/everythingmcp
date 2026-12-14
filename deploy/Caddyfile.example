@@ -12,9 +12,11 @@ mcp.example.com {
     }
 
     reverse_proxy 127.0.0.1:8765 {
-        # Preserve the exact public Host expected by EverythingMCP.
-        header_up Host {http.request.host}
+        # HTTP upstream forwarding preserves the original Host, including the port.
         health_uri /healthz
         health_interval 30s
+        health_headers {
+            Host mcp.example.com
+        }
     }
 }

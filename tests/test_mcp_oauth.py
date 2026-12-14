@@ -131,6 +131,18 @@ class OAuthTests(unittest.TestCase):
         self.assertEqual(self.client.post('/revoke',data={'token':tokens['refresh_token'],'client_id':c['client_id']}).status_code,200)
         self.assertEqual(self.rpc(tokens['access_token'],'server/discover').status_code,401)
         self.assertEqual(self.token({'client_id':c['client_id'],'grant_type':'refresh_token','refresh_token':tokens['refresh_token'],'resource':self.resource}).status_code,400)
+    def test_workspace_root_notification_is_an_authenticated_noop(self):
+        g=self.store.create_grant('Read',['demo-work-gmail'],['read'])
+        notice={'jsonrpc':'2.0','method':'notifications/roots/list_changed'}
+        headers={'MCP-Protocol-Version':MODERN,'Mcp-Method':notice['method']}
+        self.assertEqual(self.client.post('/mcp',json=notice,headers=headers).status_code,401)
+        headers['Authorization']='Bearer '+g['token']
+        initial=self.store.audit_log()
+        r=self.client.post('/mcp',json=notice,headers=headers)
+        self.assertEqual((r.status_code,r.content),(202,b''))
+        self.assertEqual(self.client.post('/mcp',json=notice,headers={**headers,'Mcp-Method':'tools/call'}).status_code,400)
+        self.assertEqual(self.client.post('/mcp',json={**notice,'params':{'name':'read'}},headers=headers).status_code,400)
+        self.assertEqual(self.store.audit_log(),initial)
     def test_refresh_rotates_and_replay_revokes(self):
         client=self.register();tokens,_=self.exchange(client,WORK,['search','read'])
         form={'client_id':client['client_id'],'grant_type':'refresh_token','refresh_token':tokens['refresh_token'],'resource':self.resource}
@@ -139,8 +151,18 @@ class OAuthTests(unittest.TestCase):
         self.assertNotEqual(f['refresh_token'],tokens['refresh_token'])
         self.assertEqual(self.rpc(tokens['access_token'],'server/discover').status_code,401)
         self.assertEqual(self.rpc(f['access_token'],'server/discover').status_code,200)
+        self.store.purge_expired()
         self.assertEqual(self.token(form).status_code,400)
         self.assertEqual(self.rpc(f['access_token'],'server/discover').status_code,401)
+    def test_grant_expiry_blocks_oauth_access_and_refresh(self):
+        client=self.register()
+        tokens,_=self.exchange(client,WORK,['search','read'])
+        with self.store.db() as db:
+            db.execute("UPDATE grants SET ends_at=1")
+        self.assertEqual(self.rpc(tokens['access_token'],'tools/list').status_code,401)
+        form={'client_id':client['client_id'],'grant_type':'refresh_token','refresh_token':tokens['refresh_token'],'resource':self.resource}
+        self.assertEqual(self.token(form).status_code,400)
+
     def test_owner_revoke_and_denial(self):
         client=self.register();self.authorize(client,WORK,['search'],decision='deny')
         self.assertEqual(self.store.grants(),[])
@@ -201,7 +223,7 @@ class OAuthTests(unittest.TestCase):
         migrated=Store(str(path),key)
         self.assertEqual(migrated.auth('legacy-token')['accounts'],PERSONAL)
         with migrated.db() as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],2)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],3)
             self.assertEqual(db.execute('SELECT count(*) FROM mcp_clients').fetchone()[0],0)
     def test_python_mcp_sdk_interoperability(self):
         class Storage:

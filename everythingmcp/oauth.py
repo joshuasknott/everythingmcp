@@ -8,8 +8,60 @@ CONFIG={
  'gdrive':('GOOGLE','https://accounts.google.com/o/oauth2/v2/auth','https://oauth2.googleapis.com/token',['openid','email','https://www.googleapis.com/auth/drive.readonly'],None),
  'gcalendar':('GOOGLE','https://accounts.google.com/o/oauth2/v2/auth','https://oauth2.googleapis.com/token',['openid','email','https://www.googleapis.com/auth/calendar.events.readonly'],None),
  'outlook':('MICROSOFT','https://login.microsoftonline.com/common/oauth2/v2.0/authorize','https://login.microsoftonline.com/common/oauth2/v2.0/token',['offline_access','User.Read','Mail.Read'],'Mail.Send'),
+ 'onedrive':('MICROSOFT','https://login.microsoftonline.com/common/oauth2/v2.0/authorize','https://login.microsoftonline.com/common/oauth2/v2.0/token',['offline_access','User.Read','Files.Read'],None),
+ 'teams':('MICROSOFT','https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize','https://login.microsoftonline.com/organizations/oauth2/v2.0/token',['offline_access','User.Read','Chat.Read'],None),
  'github':('GITHUB','https://github.com/login/oauth/authorize','https://github.com/login/oauth/access_token',['read:user'],'public_repo')
 }
+PROVIDER_META=(
+ ('gmail','Gmail','gmail.svg',('red','blue','green','yellow')),
+ ('outlook','Outlook','outlook.svg',('sky',)),
+ ('github','GitHub','github.svg',('ink',)),
+ ('gcalendar','Google Calendar','calendar.svg',('indigo','yellow')),
+ ('gdrive','Google Drive','drive.svg',('green','yellow','blue')),
+ ('onedrive','OneDrive','onedrive.svg',('sky',)),
+ ('teams','Teams','teams.svg',('indigo',)),
+ ('slack','Slack','slack.svg',('cyan','pink','yellow','green')),
+ ('notion','Notion','notion.svg',('ink',)),
+ ('linear','Linear','linear.svg',('lavender',)),
+ ('gitlab','GitLab','gitlab.svg',('red','yellow')),
+ ('stripe','Stripe','stripe.svg',('indigo',)),
+)
+GUIDES={
+ 'slack':'Use a Slack user token with search:read and history access for the intended conversations. Thread-only replies may be unavailable.',
+ 'notion':'Use an integration token with read content access. Share the pages with the integration. Searches match page titles. Reads show the first 100 top-level text blocks.',
+ 'linear':'Use a read-only personal API key or OAuth token. Searches match issue titles.',
+ 'gitlab':'Use a GitLab.com token with read_api. Search project issues or leave the query blank for assigned issues.',
+ 'stripe':'Use a restricted Stripe key with account and invoice read access. Start with a test key. Search filters invoice numbers, status and amounts one page at a time.',
+ 'teams':'Use a work or school account. Searches cover the latest 20 messages per chat, four chats per page. Channel messages are excluded.',
+ 'onedrive':'Search file names and read metadata. Open files in OneDrive to see their contents.',
+}
+PROVIDER_BY_ID={pid:(name,icon,stripes) for pid,name,icon,stripes in PROVIDER_META}
+
+def readiness(origin):
+    """Return non-secret OAuth readiness metadata for all supported beta providers."""
+    base=origin.rstrip('/')
+    items=[]
+    for pid,name,_icon,_stripes in PROVIDER_META:
+        if pid not in CONFIG:
+            items.append({'id':pid,'name':name,'manual_only':True,'configured':False,
+                          'guide':GUIDES[pid],'supports_write':False})
+            continue
+        prefix,_,_,read_scopes,write_scope=CONFIG[pid]
+        env_vars=[f'EMCP_{prefix}_CLIENT_ID',f'EMCP_{prefix}_CLIENT_SECRET']
+        configured=bool(os.environ.get(env_vars[0]) and os.environ.get(env_vars[1]))
+        items.append({
+            'id':pid,
+            'name':name,
+            'guide':GUIDES.get(pid),
+            'prefix':prefix,
+            'configured':configured,
+            'env_vars':env_vars,
+            'callback_url':f'{base}/oauth/callback/{pid}',
+            'supports_write':bool(write_scope),
+            'read_scopes':list(read_scopes),
+            'write_scope':write_scope,
+        })
+    return items
 def config(provider):
     prefix,auth,token,scopes,write=CONFIG[provider]
     cid=os.environ.get('EMCP_'+prefix+'_CLIENT_ID'); secret=os.environ.get('EMCP_'+prefix+'_CLIENT_SECRET')
@@ -31,6 +83,10 @@ def scopes(provider,d,requested):
     if provider=='github':
         if 'read:user' not in actual: raise ProviderError('Read consent not granted')
         return ['search','read']+(['comment'] if 'public_repo' in actual and 'public_repo' in requested and 'comment' in requested else [])
+    if provider in ('onedrive','teams'):
+        required={'onedrive':'files.read','teams':'chat.read'}[provider]
+        if required not in {s.split('/')[-1].lower() for s in actual}: raise ProviderError('Read consent not granted')
+        return ['search','read']
     if provider=='gdrive':
         if 'https://www.googleapis.com/auth/drive.readonly' not in actual: raise ProviderError('Read consent not granted')
         return ['search','read']
@@ -47,6 +103,7 @@ def credential(d,old=None):
 class OAuth:
     def __init__(self,store,origin): self.store=store; self.origin=origin; self.states={}; self.lock=threading.Lock()
     def start(self,provider,label,write):
+        if not self.store.enabled(provider): raise ProviderError('Connector disabled by team policy')
         if self.store.demo: raise ProviderError('Live account connections are disabled in demo mode')
         if write and not self.store.live_writes: raise ProviderError('Live writes are disabled in read-only mode')
         if provider not in CONFIG: raise ProviderError('Unknown provider')
@@ -62,9 +119,16 @@ class OAuth:
             self.states[state]=(time.time()+600,provider,label,write,verifier,requested,callback)
         args={'client_id':cid,'redirect_uri':callback,'response_type':'code','state':state,'code_challenge':challenge,'code_challenge_method':'S256','scope':' '.join(requested)}
         if provider in ('gmail','gdrive','gcalendar'): args.update(access_type='offline',prompt='consent select_account')
-        if provider=='outlook': args.update(prompt='select_account')
+        if provider in ('outlook','onedrive','teams'): args.update(prompt='select_account')
         if provider=='github': args.update(prompt='select_account')
         return auth+'?'+urlencode(args)
+    def consume_error(self,provider,state):
+        """Consume a matching pending OAuth state on provider error callback and return its label."""
+        if self.store.demo: raise ProviderError('Live account connections are disabled in demo mode')
+        if not state: return None
+        with self.lock: entry=self.states.pop(state,None)
+        if not entry or entry[0]<time.time() or entry[1]!=provider: return None
+        return entry[2]
     def finish(self,provider,state,code):
         if self.store.demo: raise ProviderError('Live account connections are disabled in demo mode')
         with self.lock: entry=self.states.pop(state,None)

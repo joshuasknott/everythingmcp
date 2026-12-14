@@ -1,0 +1,10 @@
+{
+  "policies": {
+    "engineering": {"providers":["github","gitlab","linear"],"max_seconds":86400},
+    "research": {"providers":["notion","gdrive"],"max_seconds":3600}
+  },
+  "members": [
+    {"id":"alice","host":"alice.mcp.example.invalid","policy":"engineering"},
+    {"id":"bob","host":"bob.mcp.example.invalid","policy":"research"}
+  ]
+}

@@ -172,6 +172,27 @@ class SafeguardsAndOpsTests(unittest.TestCase):
             with self.assertRaises(Denied):
                 store.auth(g_only['token'])
 
+    def test_split_key_backup_and_restore(self):
+        db = self.root / 'live.sqlite'
+        key = self.root / 'live.key'
+        key.write_bytes(Fernet.generate_key())
+        Store(str(db), key.read_bytes(), demo=False, live_writes=False)
+        target = self.root / 'backup'
+        separate = self.root / 'key-store' / 'recovery.key'
+        with self.assertRaises(ValueError):
+            backup_installation(db, key, target, external_key=target / 'nested' / 'key')
+        backup_installation(db, key, target, external_key=separate)
+        self.assertFalse((target / 'broker.key').exists())
+        with self.assertRaises(ValueError):
+            verify_backup(target)
+        self.assertEqual(verify_backup(target, external_key=separate)['format'], 2)
+        restored_key = self.root / 'restored.key'
+        restore_installation(target, self.root / 'restored.sqlite', restored_key, external_key=separate)
+        self.assertEqual(restored_key.read_bytes(), key.read_bytes())
+        separate.write_bytes(Fernet.generate_key())
+        with self.assertRaises(ValueError):
+            verify_backup(target, external_key=separate)
+
     def test_backup_verify_and_restore(self):
         db_path = self.root / 'live.sqlite'
         key_path = self.root / 'live.key'
@@ -183,8 +204,8 @@ class SafeguardsAndOpsTests(unittest.TestCase):
         grant = store.create_grant('reader', [acct_id], ['search', 'read'])
 
         manifest = backup_installation(db_path, key_path, backup_dir)
-        self.assertEqual(manifest['schema_version'], 2)
-        self.assertEqual(verify_backup(backup_dir)['schema_version'], 2)
+        self.assertEqual(manifest['schema_version'], 3)
+        self.assertEqual(verify_backup(backup_dir)['schema_version'], 3)
 
         restored_db = self.root / 'restored' / 'live.sqlite'
         restored_key = self.root / 'restored' / 'live.key'

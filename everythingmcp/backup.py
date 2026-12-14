@@ -6,7 +6,55 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import tempfile
 from cryptography.fernet import Fernet, InvalidToken
+
+
+def automatic_backup(db_path, key_bytes, folder, *, day=None):
+    """Daily encrypted snapshot. Keep seven snapshots and never place a key beside them."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    when = day or datetime.now(timezone.utc).date()
+    destination = folder / ('daily-' + when.isoformat() + '.emcp-backup')
+    cipher = Fernet(key_bytes)
+    if destination.is_file() and cipher.extract_timestamp(destination.read_bytes()):
+        return destination
+    with tempfile.TemporaryDirectory(dir=folder) as work:
+        path = Path(work) / 'copy.sqlite'
+        _sqlite_copy(db_path, path)
+        _verify_db_and_key(path, key_bytes)
+        staged = Path(work) / 'copy.emcp-backup'
+        staged.write_bytes(cipher.encrypt(path.read_bytes()))
+        if cipher.decrypt(staged.read_bytes()) != path.read_bytes():
+            raise ValueError('Backup verification failed')
+        os.replace(staged, destination)
+    for old in sorted(folder.glob('daily-????-??-??.emcp-backup'), reverse=True)[7:]:
+        if old != destination and not old.is_symlink():
+            # Only expire files authenticated by this installation.
+            try:
+                cipher.extract_timestamp(old.read_bytes())
+            except InvalidToken:
+                continue
+            old.unlink()
+    return destination
+
+
+def restore_snapshot(snapshot, key_bytes, target):
+    """Restore to an unused path only. Old grants are invalidated on recovery."""
+    target = Path(target)
+    data = Fernet(key_bytes).decrypt(Path(snapshot).read_bytes())
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        db = Path(tmp) / 'restored.sqlite'
+        db.write_bytes(data)
+        _verify_db_and_key(db, key_bytes)
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("UPDATE grants SET revoked=1")
+            conn.execute("DELETE FROM pending")
+            for table in ("mcp_tokens","mcp_codes","mcp_consent"):
+                conn.execute('DELETE FROM ' + table)
+        os.link(db, target)
+    return target
 
 
 def _sha256_file(path):
@@ -48,7 +96,16 @@ def _sqlite_copy(src_path, dst_path):
         src.backup(dst)
 
 
-def backup_installation(db_path, key_path, backup_dir, force=False):
+def _backup_key(backup_dir, external_key):
+    if external_key is None:
+        return backup_dir / 'broker.key'
+    external = Path(external_key)
+    if external.resolve().is_relative_to(backup_dir.resolve()) or (backup_dir / 'broker.key').exists():
+        raise ValueError('Choose separate key storage and a clean database backup directory')
+    return external
+
+
+def backup_installation(db_path, key_path, backup_dir, force=False, *, external_key=None):
     db_path = Path(db_path)
     key_path = Path(key_path)
     backup_dir = Path(backup_dir)
@@ -64,7 +121,10 @@ def backup_installation(db_path, key_path, backup_dir, force=False):
         raise ValueError('Key does not match or cannot decrypt the database') from exc
 
     backup_db = backup_dir / 'everythingmcp.sqlite'
-    backup_key = backup_dir / 'broker.key'
+    backup_key = _backup_key(backup_dir, external_key)
+    protected = {key_path.resolve(), db_path.resolve()}
+    if backup_db.resolve() in protected or backup_key.resolve() in protected:
+        raise ValueError('Backup cannot replace a live file')
     manifest_path = backup_dir / 'manifest.json'
     if not force and any(p.exists() for p in (backup_db, backup_key, manifest_path)):
         raise FileExistsError(f'Backup target already contains files: {backup_dir}; pass --force to overwrite')
@@ -74,7 +134,7 @@ def backup_installation(db_path, key_path, backup_dir, force=False):
     _write_key_file(backup_key, key_bytes)
 
     manifest = {
-        'format': 1,
+        'format': 2 if external_key is not None else 1,
         'schema_version': version,
         'created_utc': datetime.now(timezone.utc).isoformat(),
         'files': {
@@ -86,21 +146,24 @@ def backup_installation(db_path, key_path, backup_dir, force=False):
     return manifest
 
 
-def verify_backup(backup_dir):
+def verify_backup(backup_dir, *, external_key=None):
     backup_dir = Path(backup_dir)
     manifest_path = backup_dir / 'manifest.json'
     if not manifest_path.is_file():
         raise FileNotFoundError(f'Backup manifest not found: {manifest_path}')
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    if (manifest.get('format') == 2) != (external_key is not None):
+        raise ValueError('Supply the separate backup key for split backups only')
+    backup_key = _backup_key(backup_dir, external_key)
     files = manifest.get('files') or {}
     for name in ('everythingmcp.sqlite', 'broker.key'):
         entry = files.get(name)
-        target = backup_dir / name
+        target = backup_key if name == 'broker.key' else backup_dir / name
         if not entry or not target.is_file():
             raise FileNotFoundError(f'Missing backup file: {target}')
         if target.stat().st_size != entry.get('size') or _sha256_file(target) != entry.get('sha256'):
             raise ValueError(f'Backup checksum mismatch for {name}')
-    key_bytes = (backup_dir / 'broker.key').read_bytes()
+    key_bytes = backup_key.read_bytes()
     try:
         _verify_db_and_key(backup_dir / 'everythingmcp.sqlite', key_bytes)
     except (InvalidToken, ValueError) as exc:
@@ -108,8 +171,8 @@ def verify_backup(backup_dir):
     return manifest
 
 
-def restore_installation(backup_dir, db_path, key_path, force=False):
-    manifest = verify_backup(backup_dir)
+def restore_installation(backup_dir, db_path, key_path, force=False, *, external_key=None):
+    manifest = verify_backup(backup_dir, external_key=external_key)
     backup_dir = Path(backup_dir)
     db_path = Path(db_path)
     key_path = Path(key_path)
@@ -117,6 +180,6 @@ def restore_installation(backup_dir, db_path, key_path, force=False):
         raise FileExistsError('Target database or key already exists; pass --force to overwrite')
 
     _sqlite_copy(backup_dir / 'everythingmcp.sqlite', db_path)
-    _write_key_file(key_path, (backup_dir / 'broker.key').read_bytes())
+    _write_key_file(key_path, _backup_key(backup_dir, external_key).read_bytes())
     _verify_db_and_key(db_path, key_path.read_bytes())
     return {'db': str(db_path), 'key': str(key_path), 'schema_version': manifest['schema_version']}

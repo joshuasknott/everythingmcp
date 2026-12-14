@@ -1,0 +1,7 @@
+-r ../requirements.txt
+cx-Freeze==8.7.4
+pystray==0.19.5
+pillow==13.0.0
+keyring==25.7.0
+pyperclip==1.11.0
+pywin32; sys_platform == "win32"

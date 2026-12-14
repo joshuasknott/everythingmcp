@@ -1,44 +1,638 @@
-"""Optional real-browser acceptance test: pip install playwright; playwright install chromium."""
-import unittest,tempfile,threading,os,shutil,sys
+"""Real-browser end-to-end acceptance tests using Playwright Chromium."""
+import base64
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
+from unittest import mock
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
 from cryptography.fernet import Fernet
-from http_fixture import LiveServer
+
 from everythingmcp.store import Store
+from http_fixture import LiveServer
 
 try:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
 except ImportError:
-    sync_playwright=None
-@unittest.skipUnless(sync_playwright,'Playwright unavailable')
+    sync_playwright = None
+    PlaywrightError = Exception
+    expect = None
+
+OWNER = "test-owner-token-not-a-secret"
+OAUTH_ENV_VARS = (
+    "EMCP_GOOGLE_CLIENT_ID",
+    "EMCP_GOOGLE_CLIENT_SECRET",
+    "EMCP_MICROSOFT_CLIENT_ID",
+    "EMCP_MICROSOFT_CLIENT_SECRET",
+    "EMCP_GITHUB_CLIENT_ID",
+    "EMCP_GITHUB_CLIENT_SECRET",
+)
+
+
+class _CallbackHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"callback received")
+
+    def log_message(self, format, *args):
+        pass
+
+
+def _resolve_chromium():
+    executable = os.environ.get("EMCP_TEST_CHROMIUM") or next(
+        (shutil.which(x) for x in ("chromium", "chromium-browser", "google-chrome") if shutil.which(x)),
+        None,
+    )
+    configured = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if sys.platform == "win32":
+        default_cache = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "ms-playwright"
+    elif sys.platform == "darwin":
+        default_cache = Path.home() / "Library/Caches/ms-playwright"
+    else:
+        default_cache = Path.home() / ".cache/ms-playwright"
+    cache = Path(configured) if configured and configured != "0" else default_cache
+    if not executable and configured != "0" and not any(cache.glob("chromium*")):
+        return None, False
+    return executable, True
+
+
+def _pkce_challenge(verifier):
+    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+
+
+def _create_consent_request(base_url, redirect_uri, client_name="Browser QA Client"):
+    state = secrets.token_urlsafe(12)
+    verifier = secrets.token_urlsafe(48)
+    with httpx.Client(base_url=base_url, follow_redirects=False, trust_env=False) as client:
+        reg = client.post(
+            "/register",
+            json={
+                "client_name": client_name,
+                "redirect_uris": [redirect_uri],
+                "token_endpoint_auth_method": "none",
+                "scope": "mcp",
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+            },
+        )
+        assert reg.status_code == 201, reg.text
+        client_id = reg.json()["client_id"]
+        auth_res = client.get(
+            "/authorize",
+            params={
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "response_type": "code",
+                "scope": "mcp",
+                "state": state,
+                "resource": base_url + "/mcp",
+                "code_challenge": _pkce_challenge(verifier),
+                "code_challenge_method": "S256",
+            },
+        )
+        assert auth_res.status_code == 302, auth_res.text
+        location = auth_res.headers["location"]
+        consent_url = location if location.startswith("http") else base_url + location
+    return consent_url, state
+
+
+@unittest.skipUnless(sync_playwright, "Playwright unavailable")
 class Browser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        executable, available = _resolve_chromium()
+        if not available:
+            raise unittest.SkipTest("No installed Chromium; set EMCP_TEST_CHROMIUM or install Playwright Chromium")
+        stack = ExitStack()
+        cls.addClassCleanup(stack.close)
+        runtime = stack.enter_context(sync_playwright())
+        try:
+            cls.browser = runtime.chromium.launch(headless=True, executable_path=executable)
+        except PlaywrightError as exc:
+            if "Executable doesn't exist" in str(exc):
+                raise unittest.SkipTest("Install Playwright Chromium to run browser tests") from exc
+            raise
+        stack.callback(cls.browser.close)
+
+    def _new_page(self, width=1440, height=900):
+        context = self.browser.new_context(
+            viewport={"width": width, "height": height},
+            permissions=["clipboard-read", "clipboard-write"],
+        )
+        self.addCleanup(context.close)
+        page = context.new_page()
+        self.addCleanup(page.close)
+        errors = []
+        page.on("pageerror", lambda err: errors.append(f"pageerror: {err}"))
+        page.on(
+            "console",
+            lambda msg: errors.append(f"console.error: {msg.text}")
+            if msg.type == "error" and "401" not in msg.text
+            else None,
+        )
+        self.addCleanup(lambda: self.assertEqual(errors, [], f"Unexpected browser errors: {errors}"))
+        return page
+
+    def _start_server(self, *, demo=True, live_writes=False, seed=True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db_name = "demo.sqlite" if demo else "live.sqlite"
+        store = Store(str(Path(tmp.name) / db_name), Fernet.generate_key(), demo=demo, live_writes=live_writes)
+        if seed:
+            store.seed()
+        srv = LiveServer(store, OWNER)
+        self.addCleanup(srv.close)
+        return store, srv
+
+    def _unlock_owner(self, page, owner_token=OWNER):
+        page.locator("#ownerToken").fill(owner_token)
+        page.locator("#loadOwner").click()
+        expect(page.locator("#owner-session-chip")).to_contain_text("Owner unlocked")
+
+    def _confirm_dialog(self, page, button_text):
+        dialog = page.locator("#confirm-dialog")
+        expect(dialog).to_have_attribute("open", "")
+        dialog.get_by_role("button", name=button_text).click()
+        expect(dialog).not_to_have_attribute("open", "")
+
+    def _assert_no_browser_storage(self, page):
+        lengths = page.evaluate("[window.localStorage.length, window.sessionStorage.length]")
+        self.assertEqual(lengths, [0, 0])
+
+    def _assert_no_mobile_overflow(self, page, url=None):
+        page.set_viewport_size({"width": 390, "height": 844})
+        if url is not None:
+            page.goto(url, wait_until="networkidle")
+        overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        self.assertLessEqual(overflow, 0, f"Horizontal overflow {overflow}px on {page.url}")
+
+    def test_accounts_modals_and_live_readiness(self):
+        _, demo_srv = self._start_server(demo=True, seed=True)
+        _, live_srv = self._start_server(demo=False, live_writes=False, seed=False)
+        page = self._new_page()
+
+        # Unlock on / and verify provider-grouped cards
+        page.goto(demo_srv.base + "/", wait_until="networkidle")
+        expect(page.locator("#owner-session-chip")).to_contain_text("Owner locked")
+        self._unlock_owner(page)
+        for provider_name in ("Gmail", "Outlook", "GitHub", "Google Calendar", "Google Drive"):
+            expect(page.locator("#directory")).to_contain_text(provider_name)
+        expect(page.locator("#directory")).to_contain_text("Work Gmail")
+        expect(page.locator("#directory")).to_contain_text("Personal Gmail")
+        self._assert_no_browser_storage(page)
+
+        # Unlock on /accounts and verify endpoint copy
+        page.goto(demo_srv.base + "/accounts", wait_until="networkidle")
+        self._unlock_owner(page)
+        expect(page.locator("#endpointUrl")).to_have_text(demo_srv.base + "/mcp")
+        page.locator("#copy-endpoint").click()
+        expect(page.locator("#copy-endpoint")).to_contain_text("Copied")
+        self.assertEqual(page.evaluate("navigator.clipboard.readText()"), demo_srv.base + "/mcp")
+
+        # Connect an AI modal across all 5 client tabs
+        page.locator("#open-connect-ai").click()
+        ai_dialog = page.locator("#connect-ai-dialog")
+        expect(ai_dialog).to_have_attribute("open", "")
+        expected_tabs = [
+            ("Claude Code", "claude mcp add --transport http everythingmcp " + demo_srv.base + "/mcp"),
+            ("Codex CLI", "codex mcp add everythingmcp --url " + demo_srv.base + "/mcp"),
+            ("Cursor", ".cursor/mcp.json"),
+            ("Antigravity", "mcp_config.json"),
+            ("Generic OAuth / HTTP", "oauth-authorization-server"),
+        ]
+        for label, expected_snippet in expected_tabs:
+            ai_dialog.get_by_role("button", name=label).click()
+            expect(ai_dialog).to_contain_text(expected_snippet)
+            if label == "Antigravity":
+                expect(ai_dialog).to_contain_text('"serverUrl"')
+        page.locator("#connect-ai-close").click()
+        expect(ai_dialog).not_to_have_attribute("open", "")
+
+        # + Connect modal in demo mode
+        page.locator("#connect-account").click()
+        connect_dialog = page.locator("#connect-dialog")
+        expect(connect_dialog).to_have_attribute("open", "")
+        expect(connect_dialog).to_contain_text("Demo mode active")
+        expect(connect_dialog).to_contain_text("Live provider connections are disabled in --demo mode")
+        page.locator("#connect-dialog-close").click()
+
+        # Mobile 390x844 overflow check on /accounts
+        self._assert_no_mobile_overflow(page)
+
+        # Live read-only beta unconfigured OAuth readiness guidance in + Connect modal
+        page.set_viewport_size({"width": 1440, "height": 900})
+        clean_env = {k: "" for k in OAUTH_ENV_VARS}
+        with mock.patch.dict(os.environ, clean_env):
+            page.goto(live_srv.base + "/", wait_until="networkidle")
+            self._unlock_owner(page)
+            page.locator("#directory .empty-card").wait_for()
+            page.locator("#connect-account").click()
+            expect(connect_dialog).to_have_attribute("open", "")
+            page.locator(".readiness-grid").wait_for()
+            for provider in ("Gmail", "Outlook", "GitHub", "Google Calendar", "Google Drive"):
+                opt = connect_dialog.locator(".readiness-option", has_text=provider)
+                expect(opt).to_contain_text("Env Setup Needed")
+            connect_dialog.locator(".readiness-option", has_text="Outlook").click()
+            expect(connect_dialog).to_contain_text("EMCP_MICROSOFT_CLIENT_ID")
+            expect(connect_dialog).to_contain_text(live_srv.base + "/oauth/callback/outlook")
+            expect(connect_dialog.get_by_role("button", name="Continue with Outlook")).to_be_disabled()
+            expect(connect_dialog.locator('input[type="checkbox"]').first).to_be_disabled()
+            connect_dialog.get_by_label("Connector category").select_option("Development")
+            expect(connect_dialog.locator(".readiness-option:visible")).to_have_count(3)
+            connect_dialog.get_by_label("Find a connector").fill("gitlab")
+            expect(connect_dialog.locator(".readiness-option:visible")).to_have_count(1)
+            expect(connect_dialog).to_contain_text("read_api")
+            connect_dialog.get_by_label("Connector category").select_option("Business")
+            expect(connect_dialog.locator(".readiness-option:visible")).to_have_count(0)
+            connect_dialog.get_by_label("Find a connector").fill("")
+            expect(connect_dialog).to_contain_text("restricted Stripe key")
+            page.locator("#connect-dialog-close").click()
+        self._assert_no_browser_storage(page)
+
     def test_inbox_and_isolation(self):
-        executable=os.environ.get('EMCP_TEST_CHROMIUM') or next((shutil.which(x) for x in ('chromium','chromium-browser','google-chrome') if shutil.which(x)),None)
-        configured=os.environ.get('PLAYWRIGHT_BROWSERS_PATH')
-        cache=Path(configured) if configured and configured!='0' else (Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'ms-playwright' if sys.platform=='win32' else Path.home()/('Library/Caches/ms-playwright' if sys.platform=='darwin' else '.cache/ms-playwright'))
-        if not executable and configured!='0' and not any(cache.glob('chromium*')):
-            self.skipTest('No installed Chromium; set EMCP_TEST_CHROMIUM or install Playwright Chromium')
-        with tempfile.TemporaryDirectory() as tmp:
-            s=Store(str(Path(tmp)/'db.sqlite'),Fernet.generate_key());s.seed()
-            work=s.create_grant('work',['demo-work-gmail','demo-offline'],['search','read','reply'])['token']
-            personal=s.create_grant('personal',['demo-personal-gmail'],['search','read'])['token']
-            owner='test-owner-token-not-a-secret'
-            http=LiveServer(s,owner);base=http.base
-            try:
-                with sync_playwright() as p:
-                    browser=p.chromium.launch(headless=True,executable_path=executable)
-                    page=browser.new_page(viewport={'width':1280,'height':850})
-                    page.goto(base+'/console');page.locator('#token').fill(work);page.locator('#connect').click()
-                    page.get_by_text('Q4 roadmap review').wait_for();page.get_by_text('Simulated provider outage',exact=False).wait_for()
-                    self.assertEqual(page.get_by_text('Weekend plans').count(),0)
-                    page.get_by_text('Open item').first.click();page.locator('#detail textarea').fill('Demo only reply')
-                    page.get_by_text('Request approval').click();page.get_by_text('Awaiting human approval',exact=False).wait_for()
-                    page.locator('#manage').click();page.locator('#ownerToken').fill(owner);page.locator('#loadOwner').click()
-                    page.get_by_text('Demo only reply',exact=True).wait_for()
-                    page.on('dialog',lambda d:d.accept());page.get_by_text('Approve reply').click();page.get_by_text('simulated',exact=True).wait_for()
-                    page.locator('#inbox').click();page.locator('#token').fill(personal);page.locator('#connect').click()
-                    page.get_by_text('Weekend plans').wait_for();self.assertEqual(page.get_by_text('Q4 roadmap review').count(),0)
-                    page.set_viewport_size({'width':390,'height':844})
-                    self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
-                    browser.close()
-            finally:
-                http.close()
+        _, srv = self._start_server(demo=True, seed=True)
+        page = self._new_page()
+
+        # Demo Quick-Start Work AI -> Unified Inbox
+        page.goto(srv.base + "/", wait_until="networkidle")
+        self._unlock_owner(page)
+        page.locator("#accounts-demo-slot").get_by_role("button", name="Explore Work AI in Inbox").click()
+
+        page.get_by_text("Q4 roadmap review").wait_for()
+        page.get_by_text("Simulated provider outage", exact=False).wait_for()
+        self.assertEqual(page.get_by_text("Weekend plans").count(), 0)
+
+        # Account filter pills
+        cal_pill = page.locator("#filters .filter-pill", has_text="Work Calendar")
+        cal_pill.locator("input").uncheck()
+        expect(page.locator("#results")).not_to_contain_text("Launch readiness sync")
+        cal_pill.locator("input").check()
+        expect(page.locator("#results")).to_contain_text("Launch readiness sync")
+
+        # Search narrowing & clear
+        page.locator("#q").fill("roadmap")
+        page.locator("#search-submit").click()
+        expect(page.locator("#results")).to_contain_text("Q4 roadmap review")
+        expect(page.locator("#results")).not_to_contain_text("Budget approval")
+        page.locator("#q").fill("")
+        page.locator("#search-submit").click()
+        expect(page.locator("#results")).to_contain_text("Budget approval")
+
+        # Item detail reader & proposal submission
+        page.locator(".message-card", has_text="Q4 roadmap review").get_by_role("button", name="Open item").click()
+        page.locator("#detail textarea").fill("Demo only reply")
+        page.get_by_role("button", name="Request approval").click()
+        page.get_by_text("Awaiting human approval", exact=False).wait_for()
+
+        # Approvals & Audit approve flow via #confirm-dialog
+        page.locator("#manage").click()
+        expect(page.locator("#pending-list")).to_contain_text("Demo only reply")
+        page.get_by_role("button", name="Approve reply").click()
+        self._confirm_dialog(page, "Confirm approve")
+        expect(page.locator("#notice-text")).to_have_text("simulated")
+        expect(page.locator("#audit-list")).to_contain_text("reply → simulated")
+
+        # Demo Quick-Start Personal AI isolation
+        page.locator("#inbox").click()
+        page.get_by_role("button", name="Load Personal AI (demo)").click()
+        page.get_by_text("Weekend plans").wait_for()
+        self.assertEqual(page.get_by_text("Q4 roadmap review").count(), 0)
+        self._assert_no_browser_storage(page)
+
+        # Mobile 390x844 overflow check on /console
+        self._assert_no_mobile_overflow(page, srv.base + "/console")
+
+    def test_other_device_proposal_and_idle_lock(self):
+        store, srv = self._start_server(demo=True,seed=True)
+        grant = store.create_grant('Device', ['demo-work-gmail'], ['read','reply'])
+        page = self._new_page()
+        page.goto(srv.base + '/')
+        self._unlock_owner(page)
+        page.locator('#manage').click()
+        store.propose(store.auth(grant['token']), 'demo-work-gmail', 'g-101', 'reply', 'From another device')
+        expect(page.locator('#pending-list')).to_contain_text('From another device',timeout=3000)
+        page.get_by_role('button',name='Approve reply').click()
+        expect(page.locator('#confirm-dialog')).to_be_visible()
+        store.revoke(grant['id'])
+        expect(page.locator('#pending-list')).not_to_contain_text('From another device',timeout=3000)
+        expect(page.locator('#confirm-dialog')).to_be_hidden()
+        expect(page.locator('#confirm-dialog-body')).to_be_empty()
+        page.evaluate("() => { const now = Date.now(); Date.now = () => now + 901000; document.dispatchEvent(new Event('visibilitychange')); }")
+        expect(page.locator('#ownerToken')).to_be_visible()
+        self.assertNotIn('From another device', page.content())
+        self.assertNotIn('work@example.test', page.content())
+
+    def test_idle_dashboard_uses_watch_instead_of_fetching_every_four_seconds(self):
+        _, srv = self._start_server()
+        page = self._new_page()
+        calls = []
+        page.on('request',lambda req:calls.append(urlsplit(req.url).path))
+        page.goto(srv.base + '/')
+        self._unlock_owner(page)
+        page.wait_for_timeout(4800)
+        self.assertIn('/api/owner/watch',calls)
+        self.assertEqual(calls.count('/api/owner/snapshot'),1)
+        with page.expect_response('**/api/owner/snapshot'):
+            page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+
+    def test_phone_owner_and_desktop_client_synchronise(self):
+        store, srv = self._start_server()
+        grant=store.create_grant('Desktop client',['demo-work-gmail'],['search','read','reply'])
+        phone=self._new_page(390,844)
+        desktop=self._new_page()
+        phone.goto(srv.base+'/')
+        self._unlock_owner(phone)
+        phone.locator('#manage').click()
+        desktop.goto(srv.base+'/console')
+        desktop.locator('#token').fill(grant['token'])
+        desktop.locator('#connect').click()
+        desktop.locator('.message-card',has_text='Q4 roadmap review').get_by_role('button',name='Open item').click()
+        desktop.locator('#detail textarea').fill('Sent for review on the phone')
+        desktop.get_by_role('button',name='Request approval').click()
+        expect(phone.locator('#pending-list')).to_contain_text('Sent for review on the phone',timeout=3000)
+        phone.get_by_role('button',name='Reject').click()
+        self._confirm_dialog(phone,'Confirm reject')
+        expect(phone.locator('#audit-list')).to_contain_text('reply → rejected')
+        phone.locator('#tab-access').click()
+        phone.locator('.grant-card',has_text='Desktop client').get_by_role('button',name='Revoke').click()
+        self._confirm_dialog(phone,'Confirm revoke')
+        expect(desktop.locator('#client-connected-pill')).to_be_hidden(timeout=3000)
+        expect(desktop.locator('#detail')).to_be_empty()
+        expect(desktop.locator('#token')).to_have_value('')
+        expect(desktop.locator('#results')).not_to_contain_text('Q4 roadmap review')
+        self._assert_no_browser_storage(desktop)
+        self._assert_no_browser_storage(phone)
+
+    def test_separate_read_search_and_revocation(self):
+        store, srv = self._start_server()
+        page = self._new_page()
+        page.goto(srv.base + '/console')
+        for op in ['read', 'search']:
+            grant = store.create_grant(op, ['demo-work-gmail'], [op])
+            page.locator('#token').fill(grant['token'])
+            page.locator('#connect').click()
+            expect(page.locator('#client-connected-pill')).to_be_visible()
+            if op == 'read':
+                expect(page.locator('#searchForm')).to_be_hidden()
+                page.locator('#exact-id').fill('g-101')
+                page.get_by_role('button', name='Open by ID').click()
+                expect(page.locator('#detail')).to_contain_text('Maya:')
+            else:
+                expect(page.locator('#results')).to_contain_text('Q4 roadmap')
+                expect(page.locator('#detail')).to_be_empty()
+                expect(page.locator('#results')).not_to_contain_text('Maya:')
+                expect(page.get_by_role('button', name='Open item')).to_have_count(0)
+        store.revoke(grant['id'])
+        expect(page.locator('#client-connected-pill')).to_be_hidden(timeout=3000)
+        expect(page.locator('#token')).to_have_value('')
+        expect(page.locator('#results')).not_to_contain_text('Q4 roadmap')
+
+    def test_overview_profiles_lock_and_emergency_stop(self):
+        store, srv = self._start_server()
+        page = self._new_page()
+        page.goto(srv.base)
+        self._unlock_owner(page)
+        page.locator('#tab-access').click()
+        builder = page.locator('#grant-builder-card')
+        builder.locator('[value="demo-work-gmail"]').check()
+        builder.get_by_label('Gmail label IDs for Work Gmail').fill('Label_1')
+        builder.locator('#grant-duration').select_option('7200')
+        builder.locator('summary').click()
+        builder.get_by_label('New profile name').fill('Roadmap')
+        builder.get_by_role('button', name='Save current permissions').click()
+        expect(page.locator('#notice-text')).to_contain_text('Profile saved')
+        page.reload()
+        self._unlock_owner(page)
+        builder.locator('summary').click()
+        builder.get_by_label('Saved profile').select_option('Roadmap')
+        expect(builder.locator('#grant-duration')).to_have_value('7200')
+        builder.locator('#grant-name-input').fill('Reviewer')
+        builder.get_by_role('button', name='Create scoped grant').click()
+        page.get_by_role('button', name='Load in Unified inbox').click()
+        expect(page.locator('#results')).to_contain_text('Q4 roadmap')
+        expect(page.locator('#results')).not_to_contain_text('Design system')
+        page.locator('#tab-overview').click()
+        expect(page.locator('.access-matrix')).to_contain_text('Only Label_1')
+        page.locator('#theme').click()
+        expect(page.locator('html')).to_have_class('dark')
+        self._assert_no_mobile_overflow(page)
+        page.keyboard.press('Control+k')
+        page.locator('#find-input').fill('Reviewer')
+        page.keyboard.press('Enter')
+        expect(page.locator('.grant-card')).to_be_focused()
+        page.locator('#tab-overview').click()
+        page.locator('#revoke-all').click()
+        self._confirm_dialog(page, 'Revoke every grant')
+        expect(page.locator('#notice-text')).to_contain_text('All client access revoked')
+        self.assertTrue(all(g['revoked'] for g in store.grants()))
+        expect(page.locator('#token')).to_have_value('')
+        expect(page.locator('#results')).not_to_contain_text('Q4 roadmap')
+        page.get_by_role('button', name='Lock', exact=True).click()
+        expect(page.locator('#grant-builder-card')).to_be_empty()
+        expect(page.locator('#audit-list')).to_be_empty()
+        expect(page.locator('#overview-content')).to_be_empty()
+        self._assert_no_browser_storage(page)
+
+    def test_demo_shortcut_and_cancelled_approval(self):
+        store, srv = self._start_server()
+        page = self._new_page()
+        page.goto(srv.base)
+        self._unlock_owner(page)
+        for _ in range(2):
+            page.locator('#tab-accounts').click()
+            page.locator('#accounts-demo-slot').get_by_role('button', name='Explore Work AI in Inbox').click()
+            expect(page.locator('#results')).to_contain_text('Q4 roadmap')
+        self.assertEqual(len(store.grants()), 1)
+        page.locator('.message-card', has_text='Q4 roadmap').get_by_role('button', name='Open item').click()
+        page.locator('#detail textarea').fill('Approval test')
+        page.get_by_role('button', name='Request approval').click()
+        expect(page.locator('#pending-badge')).to_have_text('1')
+        page.locator('#tab-access').click()
+        page.locator('.grant-card').get_by_role('button', name='Revoke').click()
+        self._confirm_dialog(page, 'Confirm revoke')
+        expect(page.locator('.grant-card')).to_contain_text('Revoked')
+        page.locator('#inbox').click()
+        expect(page.locator('#client-connected-pill')).to_be_hidden()
+        expect(page.locator('#detail')).to_be_empty()
+        expect(page.locator('#results')).not_to_contain_text('Q4 roadmap')
+        page.locator('#manage').click()
+        expect(page.locator('#pending-list')).to_contain_text('No pending actions')
+        expect(page.locator('#audit-list')).to_contain_text('revoked')
+
+    def test_ai_access_switchboard_and_approvals_ops(self):
+        _, srv = self._start_server(demo=True, seed=True)
+        page = self._new_page()
+
+        page.goto(srv.base + "/", wait_until="networkidle")
+        self._unlock_owner(page)
+        page.locator("#tab-access").click()
+
+        # Create scoped grant
+        page.locator("#grant-name-input").fill("QA Agent")
+        builder = page.locator("#grant-builder-card")
+        builder.locator('label.check-tile', has_text="Work Gmail").locator("input").check()
+        builder.locator('label.check-tile', has_text="Work Outlook").locator("input").check()
+        builder.locator('label.check-tile', has_text="reply").locator("input").check()
+        builder.get_by_role("button", name="Create scoped grant").click()
+
+        # One-time token reveal banner: Copy grant + Load in Unified inbox
+        reveal = page.locator(".token-reveal")
+        reveal.wait_for()
+        expect(reveal).to_contain_text("Grant created for QA Agent")
+        grant_token = reveal.locator(".token-reveal-code").inner_text().strip()
+        self.assertTrue(grant_token.startswith("emcp_"))
+        reveal.get_by_role("button", name="Copy grant").click()
+        expect(reveal.get_by_role("button", name="Copied")).to_be_visible()
+        self.assertEqual(page.evaluate("navigator.clipboard.readText()"), grant_token)
+        reveal.get_by_role("button", name="Load in Unified inbox").click()
+
+        expect(page.locator("#client-connected-pill")).to_have_text("Connected · 2 accounts")
+        page.get_by_text("Q4 roadmap review").wait_for()
+        self.assertEqual(page.get_by_text("Weekend plans").count(), 0)
+
+        # Submit proposal then Reject in Approvals & Audit + Purge expired data
+        page.locator(".message-card", has_text="Q4 roadmap review").get_by_role("button", name="Open item").click()
+        page.locator("#detail textarea").fill("Proposal to reject")
+        page.get_by_role("button", name="Request approval").click()
+        page.get_by_text("Awaiting human approval", exact=False).wait_for()
+
+        page.locator("#manage").click()
+        expect(page.locator("#pending-list")).to_contain_text("Proposal to reject")
+        page.get_by_role("button", name="Reject").click()
+        self._confirm_dialog(page, "Confirm reject")
+        expect(page.locator("#notice-text")).to_have_text("rejected")
+        expect(page.locator("#pending-list")).to_contain_text("No pending actions")
+        expect(page.locator("#audit-list")).to_contain_text("reply → rejected")
+
+        page.locator("#purge-expired").click()
+        expect(page.locator("#notice-text")).to_contain_text("Purged ")
+
+        # Revoke grant via #confirm-dialog + verify instant Revoked state and rejected token
+        page.locator("#tab-access").click()
+        grant_card = page.locator(".grant-card", has_text="QA Agent")
+        grant_card.get_by_role("button", name="Revoke").click()
+        self._confirm_dialog(page, "Confirm revoke")
+        expect(grant_card).to_have_class("grant-card is-revoked")
+        expect(grant_card).to_contain_text("Revoked")
+        expect(page.locator(".token-reveal")).to_have_count(0)
+
+        page.locator("#inbox").click()
+        page.locator("#token").fill(grant_token)
+        page.locator("#connect").click()
+        expect(page.locator("#notice-text")).to_contain_text("Invalid or revoked grant")
+
+        # Disconnect an account via #confirm-dialog
+        page.locator("#tab-accounts").click()
+        offline_tile = page.locator(".account-tile", has_text="Offline test account")
+        offline_tile.get_by_role("button", name="Disconnect").click()
+        self._confirm_dialog(page, "Confirm disconnect")
+        expect(page.locator("#notice-text")).to_contain_text("Disconnected Offline test account")
+        expect(page.locator("#directory")).not_to_contain_text("Offline test account")
+        self._assert_no_browser_storage(page)
+
+    def test_consent_oauth_flow_and_mobile(self):
+        store, srv = self._start_server(demo=True, seed=True)
+        _, write_srv = self._start_server(demo=False, live_writes=True, seed=True)
+        cb_srv = ThreadingHTTPServer(("127.0.0.1", 0), _CallbackHandler)
+        self.addCleanup(cb_srv.server_close)
+        cb_thread = Thread(target=cb_srv.serve_forever, daemon=True)
+        cb_thread.start()
+        self.addCleanup(cb_thread.join, 2)
+        self.addCleanup(cb_srv.shutdown)
+        callback_redirect = f"http://127.0.0.1:{cb_srv.server_port}/callback"
+
+        page = self._new_page()
+
+        approve_url, approve_state = _create_consent_request(srv.base, callback_redirect, "Playwright OAuth Approve")
+        page.goto(approve_url, wait_until="networkidle")
+
+        # Pre-unlock non-disclosure check
+        body_text = page.locator("body").inner_text()
+        self.assertNotIn("work@example.test", body_text)
+        self.assertNotIn("personal@example.test", body_text)
+        expect(page.locator(".consent-badge")).to_contain_text("UNVERIFIED CLIENT NAME (DCR)")
+
+        # Mobile 390x844 check on locked /consent
+        self._assert_no_mobile_overflow(page)
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+        # Wrong owner token -> 401 styled error page with retry link
+        page.locator('input[name="owner_token"]').fill("wrong-owner-token")
+        resp_ctx = page.expect_response(lambda r: r.url.endswith("/consent") and r.request.method == "POST")
+        with resp_ctx as resp_info:
+            page.get_by_role("button", name="Unlock consent").click()
+        self.assertEqual(resp_info.value.status, 401)
+        expect(page.locator("h1")).to_have_text("Owner authentication failed")
+        page.get_by_role("link", name="Retry unlock").click()
+
+        # Valid unlock -> provider-grouped accounts + Read/Write operations + client-side validation
+        page.locator('input[name="owner_token"]').fill(OWNER)
+        page.get_by_role("button", name="Unlock consent").click()
+        expect(page.locator(".consent-groups")).to_contain_text("Gmail")
+        expect(page.locator(".consent-groups")).to_contain_text("Work Gmail")
+        expect(page.locator('input[name="permission"][value="search"]')).to_be_checked()
+        expect(page.locator('input[name="permission"][value="read"]')).to_be_checked()
+        expect(page.locator('input[name="permission"][value="reply"]')).to_be_disabled()
+        expect(page.locator('input[name="permission"][value="comment"]')).to_be_disabled()
+
+        # 0 accounts selected -> client-side validation error without submitting
+        page.get_by_role("button", name="Authorize selected access").click()
+        err_box = page.locator("#consent-client-error")
+        expect(err_box).to_be_visible()
+        expect(err_box).to_contain_text("Select at least one account")
+
+        # 0 operations selected -> client-side validation error
+        page.locator('input[name="account"][value="demo-work-gmail"]').check()
+        page.locator('input[name="permission"][value="search"]').uncheck()
+        page.locator('input[name="permission"][value="read"]').uncheck()
+        page.get_by_role("button", name="Authorize selected access").click()
+        expect(err_box).to_contain_text("Select at least one operation")
+
+        # Mobile 390x844 check on unlocked /consent
+        self._assert_no_mobile_overflow(page)
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+        # Approve selected access -> callback redirect with code, state, iss
+        page.locator('input[name="permission"][value="search"]').check()
+        page.locator('input[name="permission"][value="read"]').check()
+        page.get_by_role("button", name="Authorize selected access").click()
+        page.wait_for_url(callback_redirect + "**")
+        q = parse_qs(urlsplit(page.url).query)
+        self.assertIn("code", q)
+        self.assertEqual(q["state"], [approve_state])
+        self.assertEqual(q["iss"], [srv.base + "/"])
+        self.assertEqual(len(store.grants()), 1)
+        self.assertEqual(json.loads(store.grants()[0]["accounts"]), ["demo-work-gmail"])
+
+        # Deny flow
+        deny_url, deny_state = _create_consent_request(srv.base, callback_redirect, "Playwright OAuth Deny")
+        page.goto(deny_url, wait_until="networkidle")
+        page.locator('input[name="owner_token"]').fill(OWNER)
+        page.get_by_role("button", name="Unlock consent").click()
+        page.get_by_role("button", name="Deny access").click()
+        page.wait_for_url(callback_redirect + "**")
+        q_deny = parse_qs(urlsplit(page.url).query)
+        self.assertEqual(q_deny["error"], ["access_denied"])
+        self.assertEqual(q_deny["state"], [deny_state])
+        self.assertEqual(len(store.grants()), 1)
+
+        # Write operations enabled when live_writes=True
+        write_url, _ = _create_consent_request(write_srv.base, callback_redirect, "Playwright Write Opt-In")
+        page.goto(write_url, wait_until="networkidle")
+        page.locator('input[name="owner_token"]').fill(OWNER)
+        page.get_by_role("button", name="Unlock consent").click()
+        expect(page.locator('input[name="permission"][value="reply"]')).to_be_enabled()
+        expect(page.locator('input[name="permission"][value="comment"]')).to_be_enabled()
+        self._assert_no_browser_storage(page)

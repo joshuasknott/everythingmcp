@@ -4,13 +4,12 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from contextlib import asynccontextmanager
 
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from .adapters import ProviderError
+from .provider import ProviderError
 
 USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo'
 
@@ -47,9 +46,7 @@ def google_identity(token):
 
 def _extract_tool_payload(result):
     if getattr(result, 'isError', False):
-        texts = [getattr(c, 'text', '') for c in (getattr(result, 'content', None) or []) if getattr(c, 'text', None)]
-        msg = ' '.join(texts).strip() or 'Google MCP tool call failed'
-        raise ProviderError(msg[:240])
+        raise ProviderError('Google could not complete the request. Check account permissions and retry.')
     structured = getattr(result, 'structuredContent', None)
     if structured is not None:
         return structured
@@ -63,14 +60,27 @@ def _extract_tool_payload(result):
         return {'text': joined}
 
 
-async def _call_mcp_async(endpoint, token, tool_name, arguments):
+async def _call_mcp_async(endpoint, token, tool_name, arguments, followups):
     headers = {'Authorization': 'Bearer ' + token}
-    async with httpx.AsyncClient(headers=headers, follow_redirects=False, trust_env=False, timeout=15.0) as http_client:
+    # Keep the transport and session strictly within one account operation.
+    # Only connection setup can be retried. Never repeat a dispatched write.
+    transport = httpx.AsyncHTTPTransport(retries=1, trust_env=False)
+    async with asyncio.timeout(18), httpx.AsyncClient(transport=transport, headers=headers, follow_redirects=False, trust_env=False, timeout=15.0) as http_client:
         async with streamable_http_client(endpoint, http_client=http_client) as (read, write, _):
             async with ClientSession(read, write) as session:
                 await session.initialize()
-                result = await session.call_tool(tool_name, arguments=arguments)
-                return _extract_tool_payload(result)
+                payload = _extract_tool_payload(await session.call_tool(tool_name, arguments=arguments))
+                if followups is None:
+                    return payload
+                limit = asyncio.Semaphore(3)
+
+                async def load(tool, params):
+                    async with limit:
+                        return _extract_tool_payload(await session.call_tool(tool, arguments=params))
+
+                async with asyncio.TaskGroup() as group:
+                    tasks = [group.create_task(load(tool, params)) for tool, params in followups(payload)]
+                return payload, [task.result() for task in tasks]
 
 
 def _run_coro(coro):
@@ -107,10 +117,10 @@ def _unwrap_error(exc):
     return None
 
 
-def call_google_mcp(endpoint, token, tool_name, arguments):
-    """Call an official Google Workspace MCP tool synchronously and return parsed payload."""
+def call_mcp(endpoint, token, tool_name, arguments, *, followups=None):
+    """Call an operator-configured Streamable HTTP endpoint."""
     try:
-        return _run_coro(_call_mcp_async(endpoint, token, tool_name, arguments))
+        return _run_coro(_call_mcp_async(endpoint, token, tool_name, arguments, followups))
     except ProviderError:
         raise
     except httpx.HTTPStatusError as e:
@@ -123,4 +133,7 @@ def call_google_mcp(endpoint, token, tool_name, arguments):
         if isinstance(found, httpx.HTTPStatusError):
             code = found.response.status_code
             raise ProviderError({401: 'Reconnect required', 403: 'Consent or provider access denied', 429: 'Provider rate limited'}.get(code, f'Provider HTTP {code}')) from None
-        raise ProviderError('Google Workspace MCP unavailable') from None
+        raise ProviderError('MCP provider unavailable') from None
+
+
+call_google_mcp = call_mcp

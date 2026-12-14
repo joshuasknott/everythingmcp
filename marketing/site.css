@@ -146,6 +146,20 @@ code { font-family: ui-monospace, Consolas, monospace; }
 .summary ul { list-style: none; padding: 0; display: grid; gap: .65rem; margin-top: .85rem; }
 .summary .empty, .trust { color: var(--muted); }
 .trust { margin-top: 1rem; max-width: 75ch; font-size: .95rem; }
+.simulation { margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: 1.25rem; }
+#sample-query { width: 100%; min-width: 0; margin: .8rem 0 .5rem; padding: .55rem .75rem; height: auto; font-size: 1rem; background: white; border: 1px solid #8495bc; border-radius: .35rem; }
+#sample-query:disabled { opacity: .55; }
+#sample-status, #sample-results small { color: var(--muted); font-size: .875rem; }
+#sample-results > * { border-top: 1px solid var(--line); padding-top: .7rem; margin-top: .7rem; }
+#sample-results small { display: block; }
+#sample-results summary { cursor: pointer; color: #143cb8; font-weight: 650; }
+#sample-results p { margin-top: .5rem; }
+.walkthrough { display: grid; align-items: center; grid-template-columns: minmax(0, .85fr) minmax(0, 1.4fr); gap: clamp(1.5rem, 4vw, 4rem); padding-block: clamp(2.5rem, 6vw, 5rem); }
+.walkthrough h2 { font-size: clamp(2rem, 4.35vw, 3.6rem); font-weight: 680; }
+.walkthrough p { margin-block: 1rem; color: var(--muted); }
+.walkthrough a { color: #123bc5; font-weight: 650; }
+.walkthrough video { width: 100%; min-width: 0; aspect-ratio: 8/5; border: 1px solid var(--line); border-radius: .65rem; }
+@media (max-width: 46rem) { .walkthrough { grid-template-columns: minmax(0, 1fr); } }
 .landing-footer { background: var(--navy); color: white; padding-block: clamp(1.75rem, 4vw, 3rem); }
 .footer-setup, .footer-links { justify-content: space-between; flex-wrap: wrap; gap: .5rem 1.25rem; }
 .footer-setup { border-bottom: 1px solid #7784a8; padding-bottom: 1.25rem; }
@@ -155,19 +169,23 @@ code { font-family: ui-monospace, Consolas, monospace; }
 .footer-links { margin-top: 1.1rem; }
 .footer-links .brand { font-size: 1.25rem; }
 .masthead { border-bottom: 1px solid var(--line); }
-.guide { width: min(calc(100% - 2rem), 46rem); margin: clamp(2rem, 5vw, 4.5rem) auto; line-height: 1.6; }
+.guide { width: min(calc(100% - 2rem), 46rem); min-width: 0; margin: clamp(2rem, 5vw, 4.5rem) auto; line-height: 1.6; }
 .guide h1 { font-size: clamp(2.5rem, 6vw, 4rem); }
 .guide .lead { font-size: 1.18rem; color: var(--muted); margin-top: .75rem; }
-.guide section { margin-top: 2.25rem; scroll-margin-top: 1rem; }
+.guide section { margin-top: 2.25rem; scroll-margin-top: 1rem; min-width: 0; }
 .guide h2 { font-size: clamp(1.5rem, 3vw, 2rem); }
 .guide p { margin-block: .75rem; }
+.guide ul, .guide ol { margin-block: .75rem; padding-left: 1.35rem; }
+.guide li + li { margin-top: .45rem; }
 .guide a { color: #123bc5; }
-.guide code { overflow-wrap: anywhere; }
-.snippet { border: 1px solid #d0d7e7; border-radius: .55rem; background: #f4f6fb; padding: .6rem .9rem .9rem; margin-block: .75rem; }
-.snippet-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; min-height: 2.75rem; }
-.snippet-head h3 { font-size: 1rem; letter-spacing: -.02em; }
+.guide :not(pre) > code { overflow-wrap: anywhere; }
+.guide kbd { font-family: ui-monospace, Consolas, monospace; font-size: .85em; padding: .1em .35em; border: 1px solid #c5cee9; border-radius: .3rem; background: #f4f6fb; }
+.snippet { min-width: 0; max-width: 100%; border: 1px solid #d0d7e7; border-radius: .55rem; background: #f4f6fb; padding: .6rem .9rem .9rem; margin-block: .75rem; }
+.snippet-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; min-height: 2.75rem; min-width: 0; }
+.snippet-head h3 { font-size: 1rem; letter-spacing: -.02em; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .copy-code { font-size: .85rem; }
-.guide pre { margin: .45rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; line-height: 1.6; }
+.guide pre { margin: .45rem 0 0; max-width: 100%; overflow-x: auto; white-space: pre; overflow-wrap: normal; padding-bottom: .25rem; font-size: .9rem; line-height: 1.6; }
+.guide pre code { overflow-wrap: normal; }
 @media (min-width: 46rem) and (max-height: 48rem) {
   .hero { padding-block: .7rem 1rem; }
   .hero h1 { font-size: clamp(2.7rem, 5vw, 4.25rem); }

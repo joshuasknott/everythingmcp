@@ -1,0 +1,7 @@
+[
+  {
+    "name":"Notes",
+    "endpoint":"https://notes.example.invalid/mcp",
+    "tools":{"identity":"whoami","search":"find_notes","read":"read_note"}
+  }
+]

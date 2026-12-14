@@ -1,0 +1,107 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.window-bar {
+  height: 70px;
+  padding: 0 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1.5px solid #dce2f2;
+  background: linear-gradient(180deg, #ffffff 0%, #f6f8fd 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  color: #444d66;
+  font-size: 26px;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+
+.window-bar-dark {
+  height: 68px;
+  padding: 0 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1.5px solid rgba(197, 206, 233, 0.15);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(255, 255, 255, 0.02) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(214, 226, 255, 0.18);
+  color: #c9d4fc;
+  font-size: 25px;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+
+.window-grip {
+  width: 44px;
+  height: 12px;
+  display: block;
+  background: radial-gradient(
+      circle at center,
+      #8b99be 1.7px,
+      transparent 2.4px
+    )
+    0 0/7px 6px;
+  opacity: 0.65;
+}
+
+.glass-dark-card {
+  background: linear-gradient(
+    180deg,
+    rgba(22, 36, 88, 0.94) 0%,
+    rgba(12, 21, 56, 0.97) 100%
+  );
+  border: 1.5px solid rgba(114, 142, 226, 0.3);
+  border-top-color: rgba(190, 210, 255, 0.5);
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 rgba(224, 234, 255, 0.24),
+    0 8px 24px rgba(3, 7, 24, 0.42),
+    0 32px 84px rgba(3, 7, 24, 0.64);
+}
+
+.track-a-card {
+  background: linear-gradient(180deg, #ffffff 0%, #fafbff 100%);
+  border: 1.5px solid #c5cee9;
+  border-top-color: #d5ddf4;
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 6px rgba(12, 23, 68, 0.05),
+    0 14px 34px rgba(12, 23, 68, 0.08),
+    0 34px 76px rgba(9, 17, 48, 0.13);
+}
+
+.specular-top {
+  position: relative;
+}
+
+.specular-top::before {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: 0;
+  height: 1.5px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(218, 230, 255, 0.65) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+}

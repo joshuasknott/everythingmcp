@@ -27,6 +27,7 @@ class FakeGoogleMCPServer:
     def __init__(self, handler):
         self.handler = handler
         self.seen_auth = []
+        self.initializations = 0
 
         async def mcp_route(request):
             self.seen_auth.append(request.headers.get('authorization', ''))
@@ -34,6 +35,7 @@ class FakeGoogleMCPServer:
             method = body.get('method')
             ident = body.get('id')
             if method == 'initialize':
+                self.initializations += 1
                 return JSONResponse({
                     'jsonrpc': '2.0',
                     'id': ident,
@@ -52,7 +54,11 @@ class FakeGoogleMCPServer:
                     'result': {'tools': [
                         {'name': 'search_threads', 'inputSchema': {'type': 'object'}},
                         {'name': 'get_message', 'inputSchema': {'type': 'object'}},
+                        {'name': 'get_thread', 'inputSchema': {'type': 'object'}},
                         {'name': 'send_message', 'inputSchema': {'type': 'object'}},
+                        {'name': 'whoami', 'inputSchema': {'type': 'object'}},
+                        {'name': 'find_notes', 'inputSchema': {'type': 'object'}},
+                        {'name': 'read_note', 'inputSchema': {'type': 'object'}},
                     ]},
                 })
             if method == 'tools/call':
@@ -180,11 +186,29 @@ class GoogleMCPTests(unittest.TestCase):
         finally:
             srv.close()
 
+    def test_multi_item_fetch_shares_one_session_per_account_only(self):
+        def handler(name, args):
+            if name == 'search_threads':
+                return False, {'threads': [{'messages':[{'id': '1'}]}, {'id':'2'}, {'messages':[{'id':'3'}]}]}
+            if name == 'get_message':
+                return False, {'message':{'id':args['id'], 'subject':'From message'}}
+            return False, {'thread':{'messages':[{'id':args['id'], 'subject':'From thread'}]}}
+        srv = FakeGoogleMCPServer(handler)
+        self.addCleanup(srv.close)
+        gmail = adapters.Gmail()
+        gmail.endpoint = srv.url
+        for index, token in enumerate(['first','second'], 1):
+            srv.seen_auth.clear()
+            batch, _ = gmail.search(token, 'query', None)
+            self.assertEqual([m['native_id'] for m in batch], ['1','2','3'])
+            self.assertEqual(srv.initializations, index)
+            self.assertEqual(set(srv.seen_auth), {'Bearer ' + token})
+
     def test_drive_and_calendar_mcp_adapters(self):
         drive = adapters.GoogleDrive()
         cal = adapters.GoogleCalendar()
 
-        def fake_drive_call(endpoint, token, tool, args):
+        def fake_drive_call(endpoint, token, tool, args, *, followups=None):
             if tool == 'search_files':
                 self.assertIn("O\\'Brien", args['query'])
                 self.assertIn('trashed = false', args['query'])
@@ -200,7 +224,8 @@ class GoogleMCPTests(unittest.TestCase):
                     'nextPageToken': 'drv-next',
                 }
             if tool == 'get_file_metadata':
-                return {'id': 'f-1', 'name': 'Q4 Plan', 'modifiedTime': '2026-12-05T10:00:00Z', 'ownerName': 'maya@example.test'}
+                meta = {'id': 'f-1', 'name': 'Q4 Plan', 'modifiedTime': '2026-12-05T10:00:00Z', 'ownerName': 'maya@example.test'}
+                return meta, [fake_drive_call(endpoint, token, name, params) for name, params in followups(meta)]
             if tool == 'read_file_content':
                 return {'content': 'Full document text'}
             raise AssertionError(tool)

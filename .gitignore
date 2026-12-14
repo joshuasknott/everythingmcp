@@ -4,3 +4,7 @@ __pycache__/
 *.sqlite*
 *.key
 *.pyc
+desktop/build/
+desktop/dist/
+desktop/*.egg-info/
+*.emcp-backup

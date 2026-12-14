@@ -1,0 +1,58 @@
+from datetime import date, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from cryptography.fernet import Fernet, InvalidToken
+import httpx
+
+from everythingmcp.backup import automatic_backup, restore_snapshot
+from everythingmcp.desktop import LocalServer
+from everythingmcp.store import Store, Denied
+
+
+class DesktopTests(unittest.TestCase):
+    def test_seven_daily_backups_recovery_and_rotation(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            key = Fernet.generate_key()
+            db = root / 'test.sqlite'
+            store = Store(str(db),key,demo=True)
+            store.seed()
+            grant = store.create_grant('Demo', ['demo-work-gmail'], ['read','reply'])
+            store.propose(store.auth(grant['token']),'demo-work-gmail','g-101','reply','private draft')
+            folder = root/'backups'
+            for offset in range(8):
+                day = date(2026,12,1) + timedelta(days=offset)
+                last = automatic_backup(db,key,folder,day=day)
+                original = last.read_bytes()
+                self.assertEqual(automatic_backup(db,key,folder,day=day).read_bytes(),original)
+                self.assertNotIn(b'private draft',original)
+            self.assertEqual(len(list(folder.iterdir())),7)
+            self.assertFalse((folder/'daily-2026-12-01.emcp-backup').exists())
+            with self.assertRaises(InvalidToken):
+                restore_snapshot(last,Fernet.generate_key(),root/'other.sqlite')
+            target = restore_snapshot(last,key,root/'restored.sqlite')
+            with self.assertRaises(FileExistsError):
+                restore_snapshot(last,key,target)
+            recovered = Store(str(target),key,demo=True)
+            self.assertEqual(len(recovered.accounts()),7)
+            self.assertFalse(recovered.pending())
+            with self.assertRaises(Denied):
+                recovered.auth(grant['token'])
+            self.assertEqual(len(store.pending()),1)
+
+    def test_local_server(self):
+        with TemporaryDirectory() as tmp:
+            with LocalServer(Path(tmp)/'demo.sqlite',Fernet.generate_key(),port=0,demo=True) as broker:
+                with patch('everythingmcp.desktop.vault_key') as vault, self.assertRaises(RuntimeError):
+                    LocalServer(Path(tmp)/'other.sqlite',port=broker.sock.getsockname()[1])
+                vault.assert_not_called()
+                self.assertFalse((Path(tmp)/'other.sqlite').exists())
+                with httpx.Client(base_url=broker.url,trust_env=False) as browser:
+                    self.assertEqual(browser.get('/healthz').status_code,200)
+                    self.assertEqual(browser.post('/api/owner/snapshot',json={}).status_code,401)
+                    snapshot = browser.post('/api/owner/snapshot',json={},headers={'Authorization':'Bearer '+broker.owner})
+                    self.assertEqual(len(snapshot.json()['accounts']),7)
+            self.assertFalse(broker.thread.is_alive())

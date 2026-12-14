@@ -1,0 +1,10 @@
+node_modules
+dist
+.DS_Store
+.env
+
+# Keep the distributed master and contact sheet alongside the source.
+out/*
+!out/everythingmcp-launch.mp4
+!out/contact-sheet.jpg
+!out/contact-sheet-v2.jpg

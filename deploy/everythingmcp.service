@@ -1,0 +1,22 @@
+[Unit]
+Description=EverythingMCP team workspaces
+After=network-online.target
+
+[Service]
+Type=simple
+User=everythingmcp
+Group=everythingmcp
+StateDirectory=everythingmcp
+StateDirectoryMode=0700
+EnvironmentFile=/etc/everythingmcp/secrets.env
+ExecStart=/opt/everythingmcp/bin/python -m everythingmcp.team --config /etc/everythingmcp/team.json --data /var/lib/everythingmcp
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

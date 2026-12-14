@@ -1,0 +1,2583 @@
+'use strict';
+
+(() => {
+  const PROVIDERS = {
+    gmail: { name: 'Gmail', icon: '/ui/assets/gmail.svg', stripes: ['red', 'blue', 'green', 'yellow'] },
+    outlook: { name: 'Outlook', icon: '/ui/assets/outlook.svg', stripes: ['sky'] },
+    github: { name: 'GitHub', icon: '/ui/assets/github.svg', stripes: ['ink'] },
+    gcalendar: { name: 'Google Calendar', icon: '/ui/assets/calendar.svg', stripes: ['indigo', 'yellow'] },
+    gdrive: { name: 'Google Drive', icon: '/ui/assets/drive.svg', stripes: ['green', 'yellow', 'blue'] },
+    onedrive: { name: 'OneDrive', icon: '/ui/assets/onedrive.svg', stripes: ['sky'] },
+    teams: { name: 'Teams', icon: '/ui/assets/teams.svg', stripes: ['indigo'] },
+    gitlab: { name: 'GitLab', icon: '/ui/assets/gitlab.svg', stripes: ['red', 'yellow'] },
+    stripe: { name: 'Stripe', icon: '/ui/assets/stripe.svg', stripes: ['indigo'] },
+    slack: { name: 'Slack', icon: '/ui/assets/slack.svg', stripes: ['cyan', 'pink', 'yellow', 'green'] },
+    notion: { name: 'Notion', icon: '/ui/assets/notion.svg', stripes: ['ink', 'grey'] },
+    dropbox: { name: 'Dropbox', icon: '/ui/assets/dropbox.svg', stripes: ['indigo'] },
+    linear: { name: 'Linear', icon: '/ui/assets/linear.svg', stripes: ['lavender'] },
+    figma: { name: 'Figma', icon: '/ui/assets/figma.svg', stripes: ['red', 'lavender', 'cyan', 'green', 'yellow'] }
+  };
+
+  const BETA_PROVIDERS = ['gmail', 'outlook', 'github', 'gcalendar', 'gdrive'];
+
+  const PREVIEW_SAMPLES = {
+    gmail: [['alex@acme.co', 'Work'], ['alex@gmail.com', 'Personal']],
+    github: [['@acme-alex', 'Studio'], ['@alexchen', 'Personal']],
+    outlook: [['alex@uni.edu', 'University'], ['alex@north.co', 'Consulting']],
+    gcalendar: [['alex@acme.co', 'Work'], ['family@gmail.com', 'Family']],
+    gdrive: [['alex@acme.co', 'Work'], ['archive@gmail.com', 'Archive']],
+    slack: [['acme-studio', 'Studio'], ['design-club', 'Community']],
+    notion: [['Acme workspace', 'Studio'], ['Alex’s workspace', 'Personal']],
+    dropbox: [['alex@acme.co', 'Studio'], ['alex@gmail.com', 'Photos']],
+    linear: [['acme-product', 'Product'], ['alex-labs', 'Side projects']],
+    figma: [['alex@acme.co', 'Studio'], ['alex@north.co', 'Freelance']]
+  };
+
+  const INITIAL_PREVIEW_GRANTS = [
+    {
+      id: 'preview-codex',
+      name: 'Codex CLI',
+      accounts: ['preview-gmail-0', 'preview-github-0', 'preview-gcalendar-0'],
+      permissions: ['search', 'read'],
+      revoked: 0
+    },
+    {
+      id: 'preview-claude',
+      name: 'Claude Code',
+      accounts: ['preview-gmail-0', 'preview-gdrive-0'],
+      permissions: ['search', 'read'],
+      revoked: 0
+    },
+    {
+      id: 'preview-devin',
+      name: 'Devin',
+      accounts: ['preview-github-0'],
+      permissions: ['search', 'read', 'comment'],
+      revoked: 0
+    }
+  ];
+
+  const isPreview = location.pathname === '/preview';
+  const isConsolePath = location.pathname === '/console' || document.body.dataset.defaultTab === 'inbox';
+  const endpointUrl = location.origin + '/mcp';
+
+  const byId = id => document.getElementById(id);
+
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function providerMeta(id) {
+    return PROVIDERS[id] || { name: state.status?.catalog?.[id] || id || 'Provider', icon: '/ui/assets/brand.svg', stripes: ['blue'] };
+  }
+
+  function makeStripe(stripes) {
+    const bar = el('div', undefined, 'stripe');
+    bar.setAttribute('aria-hidden', 'true');
+    for (const colour of stripes) bar.append(el('i', undefined, colour));
+    return bar;
+  }
+
+  function makeIcon(src, sizeClass) {
+    const img = el('img', undefined, sizeClass);
+    img.src = src;
+    img.alt = '';
+    return img;
+  }
+
+  function formatDate(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    try {
+      return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return iso;
+    }
+  }
+
+  class StaleSession extends Error {}
+
+  const state = {
+    activeTab: 'accounts',
+    ownerToken: '',
+    ownerEpoch: 0,
+    status: null,
+    readiness: null,
+    accounts: [],
+    grants: [],
+    profiles: [],
+    snapshotEpoch: 0,
+    clientId: '',
+    clientExpires: null,
+    pending: [],
+    audit: [],
+    demoBannerDismissed: false,
+    lastCreatedGrant: null,
+    clientToken: '',
+    clientAccounts: [],
+    cursors: {},
+    lastQuery: '',
+    activeItemKey: '',
+    clientEpoch: 0,
+    searchEpoch: 0,
+    detailEpoch: 0,
+    previewAccounts: Object.entries(PREVIEW_SAMPLES).flatMap(([provider, entries]) =>
+      entries.map(([identity, label], idx) => ({
+        id: 'preview-' + provider + '-' + idx,
+        provider,
+        identity,
+        label,
+        mode: 'preview',
+        capabilities: ['search', 'read'],
+        custom: false
+      }))
+    ),
+    previewGrants: INITIAL_PREVIEW_GRANTS.map(g => ({ ...g, accounts: [...g.accounts], permissions: [...g.permissions] })),
+    activeAiTab: 'claude',
+    selectedReadinessProvider: 'gmail'
+  };
+
+  /* -------------------- Persistent Unlock Gate Element -------------------- */
+  // Keep exactly ONE #ownerToken and #loadOwner in the DOM so selectors stay unique.
+  const unlockCard = el('section', undefined, 'unlock-card');
+  unlockCard.id = 'owner-unlock-card';
+  const unlockLeft = el('form', undefined, 'unlock-form');
+  unlockLeft.append(
+    el('h2', 'Unlock your broker'),
+    el('p', 'On desktop, choose Copy owner token in the tray menu. If you started the broker in a terminal, use the token you entered there. The workspace locks after 15 minutes of inactivity.', 'muted')
+  );
+  const ownerField = el('label', undefined, 'field');
+  ownerField.append(el('span', 'Owner token'));
+  const ownerInputGroup = el('div', undefined, 'input-group');
+  const ownerTokenInput = el('input');
+  ownerTokenInput.id = 'ownerToken';
+  ownerTokenInput.type = 'password';
+  ownerTokenInput.autocomplete = 'off';
+  ownerTokenInput.placeholder = 'Paste your owner token…';
+  const toggleOwnerBtn = el('button', 'Show', 'btn btn-secondary btn-sm');
+  toggleOwnerBtn.type = 'button';
+  toggleOwnerBtn.addEventListener('click', () => {
+    const show = ownerTokenInput.type === 'password';
+    ownerTokenInput.type = show ? 'text' : 'password';
+    toggleOwnerBtn.textContent = show ? 'Hide' : 'Show';
+  });
+  ownerInputGroup.append(ownerTokenInput, toggleOwnerBtn);
+  ownerField.append(ownerInputGroup);
+
+  const loadOwnerBtn = el('button', 'Unlock console', 'btn btn-primary');
+  loadOwnerBtn.id = 'loadOwner';
+  loadOwnerBtn.type = 'submit';
+  const unlockActions = el('div', undefined, 'row-wrap');
+  const goToInboxBtn = el('button', 'Open Unified inbox with a client grant', 'btn btn-secondary');
+  goToInboxBtn.type = 'button';
+  goToInboxBtn.addEventListener('click', () => setTab('inbox'));
+  unlockActions.append(loadOwnerBtn, goToInboxBtn);
+  unlockLeft.append(ownerField, unlockActions);
+
+  const unlockSide = el('aside', undefined, 'unlock-side');
+  unlockSide.append(
+    el('h3', 'Trying --demo?'),
+    el('p', 'Unlock once to access 7 synthetic accounts (2 Gmails, Outlook, GitHub, Drive, Calendar, plus a simulated outage) and launch scoped AI grants into Unified inbox in one click.')
+  );
+  const strip = el('div', undefined, 'provider-strip');
+  for (const key of BETA_PROVIDERS) {
+    const meta = providerMeta(key);
+    const chip = el('span', undefined, 'provider-badge-mini');
+    chip.append(makeIcon(meta.icon), el('span', meta.name));
+    strip.append(chip);
+  }
+  unlockSide.append(strip);
+  unlockCard.append(unlockLeft, unlockSide);
+
+  unlockLeft.addEventListener('submit', event => {
+    event.preventDefault();
+    runWithNotice(() => unlockOwner());
+  });
+
+  /* -------------------- Notice & Copy Helpers -------------------- */
+  function showNotice(text, tone = 'info') {
+    const box = byId('notice');
+    const body = byId('notice-text');
+    if (!text) {
+      box.hidden = true;
+      body.textContent = '';
+      return;
+    }
+    box.className = 'notice-banner notice-' + tone;
+    body.textContent = text;
+    box.hidden = false;
+  }
+
+  function clearNotice() {
+    showNotice('');
+  }
+
+  byId('notice-dismiss').addEventListener('click', clearNotice);
+
+  async function copyText(text, captionEl, fallbackEl) {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (captionEl) captionEl.textContent = 'Copied';
+      return true;
+    } catch {
+      if (fallbackEl) {
+        const range = document.createRange();
+        range.selectNodeContents(fallbackEl);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      if (captionEl) captionEl.textContent = 'Selected';
+      return false;
+    }
+  }
+
+  async function runWithNotice(fn) {
+    try {
+      clearNotice();
+      await fn();
+    } catch (err) {
+      if (!(err instanceof StaleSession)) {
+        showNotice(err?.message || 'Request failed.', 'error');
+      }
+    }
+  }
+
+  function setBusy(btn, busy, busyLabel) {
+    if (!btn) return () => {};
+    const prevText = btn.textContent;
+    btn.disabled = busy;
+    btn.setAttribute('aria-busy', busy ? 'true' : 'false');
+    if (busy && busyLabel) btn.textContent = busyLabel;
+    return () => {
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      if (busyLabel) btn.textContent = prevText;
+    };
+  }
+
+  /* -------------------- API Helpers -------------------- */
+  async function ownerCall(op, payload = {}, credential = state.ownerToken) {
+    if (!credential) throw new Error('Unlock your broker with your owner token first.');
+    const epoch = state.ownerEpoch;
+    const response = await fetch('/api/owner/' + op, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + credential
+      },
+      body: JSON.stringify(payload)
+    });
+    let body = {};
+    try {
+      body = await response.json();
+    } catch {
+      body = {};
+    }
+    if (epoch !== state.ownerEpoch) throw new StaleSession();
+    if (!response.ok) {
+      if (response.status === 401 && state.ownerToken && credential === state.ownerToken) {
+        lockOwner(true);
+      }
+      throw new Error(body.error || 'Owner request failed.');
+    }
+    return body;
+  }
+
+  async function clientCall(op, payload = {}, signal) {
+    const token = state.clientToken;
+    const epoch = state.clientEpoch;
+    if (!token) throw new Error('Connect a client grant first.');
+    const response = await fetch('/api/' + op, {
+      signal,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + token
+      },
+      body: JSON.stringify(payload)
+    });
+    let body = {};
+    try {
+      body = await response.json();
+    } catch {
+      body = {};
+    }
+    if (epoch !== state.clientEpoch || token !== state.clientToken) throw new StaleSession();
+    if (!response.ok) {
+      if (response.status === 401) clearClientSession(false);
+      throw new Error(body.error || 'Client request failed.');
+    }
+    return body;
+  }
+
+  /* -------------------- Confirm Dialog -------------------- */
+  const confirmDialog = byId('confirm-dialog');
+  let confirmResolver = null;
+
+  function askConfirm({ title, bodyNodes, confirmText, danger = false, proposalId }) {
+    if (proposalId) confirmDialog.dataset.proposalId = proposalId;
+    byId('confirm-dialog-title').textContent = title;
+    const body = byId('confirm-dialog-body');
+    body.replaceChildren(...bodyNodes);
+    const okBtn = byId('confirm-dialog-ok');
+    okBtn.textContent = confirmText || 'Confirm';
+    okBtn.className = 'btn ' + (danger ? 'btn-danger' : 'btn-primary');
+    return new Promise(resolve => {
+      confirmResolver = resolve;
+      confirmDialog.showModal();
+      okBtn.focus();
+    });
+  }
+
+  function finishConfirm(result) {
+    if (confirmDialog.open) confirmDialog.close();
+    delete confirmDialog.dataset.proposalId;
+    byId('confirm-dialog-body').replaceChildren();
+    const res = confirmResolver;
+    confirmResolver = null;
+    if (res) res(result);
+  }
+
+  byId('confirm-dialog-ok').addEventListener('click', () => finishConfirm(true));
+  byId('confirm-dialog-cancel').addEventListener('click', () => finishConfirm(false));
+  byId('confirm-dialog-close').addEventListener('click', () => finishConfirm(false));
+  confirmDialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    finishConfirm(false);
+  });
+
+  /* -------------------- Topbar & Chrome -------------------- */
+  function renderTopbar() {
+    byId('endpointUrl').textContent = endpointUrl;
+
+    const modePill = byId('mode');
+    const previewLink = byId('preview-nav-link');
+    if (isPreview) {
+      modePill.textContent = 'Preview · Example data';
+      modePill.className = 'pill pill-navy';
+      previewLink.textContent = 'Exit preview';
+      previewLink.href = '/';
+    } else if (state.status) {
+      if (state.status.demo) {
+        modePill.textContent = 'Demo · Synthetic data';
+        modePill.className = 'pill pill-demo';
+      } else if (state.status.live_writes) {
+        modePill.textContent = 'Live · Writes enabled';
+        modePill.className = 'pill pill-warn';
+      } else {
+        modePill.textContent = 'Live · Read-only beta';
+        modePill.className = 'pill pill-ok';
+      }
+      previewLink.textContent = 'Preview';
+      previewLink.href = '/preview';
+    } else {
+      modePill.textContent = 'Local broker';
+      modePill.className = 'pill pill-navy';
+      previewLink.textContent = 'Preview';
+      previewLink.href = '/preview';
+    }
+
+    const chip = byId('owner-session-chip');
+    chip.replaceChildren();
+    if (isPreview) {
+      chip.append(el('span', 'Interactive preview', 'pill pill-navy'));
+    } else if (state.ownerToken) {
+      const status = el('span', 'Owner unlocked', 'pill pill-ok');
+      const lockBtn = el('button', 'Lock', 'btn btn-ghost btn-sm');
+      lockBtn.type = 'button';
+      lockBtn.addEventListener('click', () => {
+        lockOwner(false);
+        showNotice('Owner session locked and cleared from page memory.', 'info');
+      });
+      chip.append(status, lockBtn);
+    } else {
+      const status = el('span', 'Owner locked', 'pill pill-warn');
+      const unlockBtn = el('button', 'Unlock', 'btn btn-secondary btn-sm');
+      unlockBtn.type = 'button';
+      unlockBtn.addEventListener('click', () => {
+        if (state.activeTab === 'inbox') setTab('accounts');
+        requestAnimationFrame(() => ownerTokenInput.focus());
+      });
+      chip.append(status, unlockBtn);
+    }
+
+    const pendingCount = state.pending.length;
+    const badge = byId('pending-badge');
+    badge.textContent = String(pendingCount);
+    badge.hidden = !state.ownerToken || pendingCount === 0;
+  }
+
+  /* -------------------- Tab Routing (Zero State Wipe!) -------------------- */
+  const TAB_MAP = {
+    overview: { btnId: 'tab-overview', panelId: 'panel-overview', unlockSlotId: 'overview-unlock-slot' },
+    accounts: { btnId: 'tab-accounts', panelId: 'panel-accounts', unlockSlotId: 'accounts-unlock-slot' },
+    access: { btnId: 'tab-access', panelId: 'panel-access', unlockSlotId: 'access-unlock-slot' },
+    inbox: { btnId: 'inbox', panelId: 'panel-inbox', unlockSlotId: null },
+    approvals: { btnId: 'manage', panelId: 'panel-approvals', unlockSlotId: 'approvals-unlock-slot' }
+  };
+
+  function placeUnlockCard() {
+    const slots = ['overview-unlock-slot', 'accounts-unlock-slot', 'access-unlock-slot', 'approvals-unlock-slot'];
+    for (const id of slots) byId(id).replaceChildren();
+
+    if (isPreview) {
+      const note = el('div', undefined, 'card stack');
+      note.append(
+        el('h2', 'Preview mode is local-browser only'),
+        el('p', 'Approvals and live broker audit logs require a running server. Start everythingmcp --demo locally to test full approvals.', 'muted')
+      );
+      const goAccounts = el('button', 'Explore Accounts & AI Access preview', 'btn btn-primary');
+      goAccounts.type = 'button';
+      goAccounts.addEventListener('click', () => setTab('accounts'));
+      const wrap = el('div', undefined, 'row-wrap');
+      wrap.append(goAccounts);
+      note.append(wrap);
+      byId('approvals-unlock-slot').append(note);
+      return;
+    }
+
+    if (state.ownerToken) return;
+    const activeMeta = TAB_MAP[state.activeTab];
+    if (activeMeta && activeMeta.unlockSlotId) {
+      byId(activeMeta.unlockSlotId).append(unlockCard);
+    }
+  }
+
+  function setTab(tabName, updateHash = true) {
+    const resolved = TAB_MAP[tabName] ? tabName : 'accounts';
+    state.activeTab = resolved;
+
+    for (const [key, cfg] of Object.entries(TAB_MAP)) {
+      const selected = key === resolved;
+      byId(cfg.btnId).setAttribute('aria-selected', selected ? 'true' : 'false');
+      byId(cfg.btnId).tabIndex = selected ? 0 : -1;
+      byId(cfg.panelId).hidden = !selected;
+    }
+
+    placeUnlockCard();
+
+    if (updateHash) {
+      const targetHash = '#' + resolved;
+      if (location.hash !== targetHash) {
+        history.replaceState(null, '', targetHash);
+      }
+    }
+  }
+
+  for (const [key, cfg] of Object.entries(TAB_MAP)) {
+    byId(cfg.btnId).addEventListener('click', () => setTab(key));
+    byId(cfg.btnId).addEventListener('keydown', event => {
+      const keys = Object.keys(TAB_MAP);
+      const index = keys.indexOf(key);
+      const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: keys.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      setTab(keys[(next + keys.length) % keys.length]);
+      byId(TAB_MAP[state.activeTab].btnId).focus();
+    });
+  }
+
+  /* -------------------- Owner Unlock / Refresh / Demo Quick-Start -------------------- */
+  async function unlockOwner() {
+    const cred = ownerTokenInput.value.trim();
+    if (!cred) {
+      ownerTokenInput.focus();
+      throw new Error('Enter your owner token to unlock.');
+    }
+    const restore = setBusy(loadOwnerBtn, true, 'Unlocking…');
+    try {
+      const snapshot = await ownerCall('snapshot', {}, cred);
+      state.ownerToken = cred;
+      Object.assign(state, snapshot);
+      state.ownerHeartbeat = Date.now();
+      lastInteraction = Date.now();
+      ownerTokenInput.value = '';
+      ownerTokenInput.type = 'password';
+      toggleOwnerBtn.textContent = 'Show';
+      renderAll();
+      watchOwner(state.ownerEpoch);
+    } finally {
+      restore();
+    }
+  }
+
+  async function refreshOwnerData(quiet = false) {
+    if (!state.ownerToken) return;
+    const epoch = ++state.snapshotEpoch;
+    const snapshot = await ownerCall('snapshot');
+    if (epoch !== state.snapshotEpoch) return;
+    const { grants, pending, accounts } = snapshot;
+    const confirming = confirmDialog.dataset.proposalId;
+    if (confirming && !pending.some(p => p.id === confirming)) finishConfirm(false);
+    const changed = key => JSON.stringify(snapshot[key]) !== JSON.stringify(state[key]);
+    const accessChanged = ['accounts', 'grants', 'profiles', 'status'].some(changed);
+    const activityChanged = changed('pending') || changed('audit');
+    const newProposal = pending.some(p => !state.pending.some(old => old.id === p.id));
+    Object.assign(state, snapshot);
+    state.ownerHeartbeat = Date.now();
+    if (state.clientId && (!grants.some(g => g.id === state.clientId && !g.revoked && !g.expired) ||
+        state.clientAccounts.some(a => !accounts.some(other => other.id === a.id)))) clearClientSession(false);
+    if (state.lastCreatedGrant) {
+      const current = grants.find(g => g.id === state.lastCreatedGrant.id);
+      if (!current || current.revoked || current.expired) state.lastCreatedGrant = null;
+    }
+    if (!quiet || accessChanged) renderAll();
+    else if (activityChanged) {
+      renderApprovals();
+      renderTopbar();
+      renderOverview();
+    }
+    if (quiet && newProposal) showNotice('A new proposal needs your approval in Activity.', 'info');
+  }
+
+  async function watchOwner(epoch) {
+    while (epoch === state.ownerEpoch && state.ownerToken) {
+      try {
+        const { revision } = await ownerCall('watch', { revision: state.revision });
+        state.ownerHeartbeat = Date.now();
+        if (revision !== state.revision) {
+          enforceTimeout();
+          if (state.ownerToken) await refreshOwnerData(true);
+        }
+      } catch (err) {
+        if (err instanceof StaleSession || !state.ownerToken) return;
+        state.ownerHeartbeat = 0;
+        await new Promise(resolve => setTimeout(resolve, 4000));
+      }
+    }
+  }
+
+  function lockOwner(fromUnauthorized) {
+    state.ownerEpoch++;
+    state.snapshotEpoch++;
+    state.ownerToken = '';
+    state.status = null;
+    state.readiness = null;
+    state.accounts = [];
+    state.grants = [];
+    state.profiles = [];
+    state.pending = [];
+    state.audit = [];
+    state.lastCreatedGrant = null;
+    ownerTokenInput.value = '';
+    ownerTokenInput.type = 'password';
+    toggleOwnerBtn.textContent = 'Show';
+    finishConfirm(false);
+    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+    for (const id of ['confirm-dialog-body', 'find-results', 'grant-builder-card', 'grants-list', 'pending-list', 'audit-list', 'connect-dialog-body']) byId(id).replaceChildren();
+    byId('find-input').value = '';
+    clearClientSession(false);
+    clearNotice();
+    renderAll();
+    if (fromUnauthorized) {
+      showNotice('Owner session expired or invalid. Unlock again.', 'error');
+    }
+  }
+
+  async function launchDemoGrant(kind) {
+    if (!state.ownerToken || !state.status?.demo) return;
+    const isWork = kind === 'work';
+    const targetIds = state.accounts
+      .filter(a => (isWork ? a.id !== 'demo-personal-gmail' : a.id === 'demo-personal-gmail'))
+      .map(a => a.id);
+    if (!targetIds.length) throw new Error('No matching demo accounts found.');
+
+    const label = isWork ? 'Work AI (demo)' : 'Personal AI (demo)';
+    const perms = isWork ? ['search', 'read', 'reply', 'comment'] : ['search', 'read', 'reply'];
+    const created = await ownerCall('grant', { name: label, accounts: targetIds, permissions: perms, shortcut: kind });
+    await refreshOwnerData();
+
+    byId('token').value = created.token;
+    setTab('inbox');
+    await connectClientGrant(created.token);
+    showNotice(
+      isWork
+        ? 'Loaded Work AI (demo) into Unified inbox. Personal Gmail remains isolated and hidden.'
+        : 'Loaded Personal AI (demo) into Unified inbox. Only Personal Gmail is accessible.',
+      'info'
+    );
+  }
+
+  function renderDemoQuickStart(slotId) {
+    const slot = byId(slotId);
+    slot.replaceChildren();
+    if (isPreview || !state.ownerToken || !state.status?.demo || state.demoBannerDismissed) return;
+
+    const banner = el('div', undefined, 'demo-banner');
+    const copy = el('div', undefined, 'demo-banner-copy');
+    const pillRow = el('div', undefined, 'row-wrap');
+    pillRow.append(el('span', 'Demo quick-start', 'pill pill-cobalt'));
+    copy.append(
+      pillRow,
+      el('h2', 'Compare isolated AI views in one click'),
+      el('p', 'Create a scoped synthetic grant and open Unified inbox immediately—see how Work AI stays blind to Personal Gmail.')
+    );
+
+    const actions = el('div', undefined, 'demo-banner-actions');
+    const workBtn = el('button', 'Explore Work AI in Inbox', 'btn btn-primary');
+    workBtn.type = 'button';
+    workBtn.addEventListener('click', () => runWithNotice(async () => {
+      const done = setBusy(workBtn, true, 'Loading…');
+      try { await launchDemoGrant('work'); } finally { done(); }
+    }));
+
+    const personalBtn = el('button', 'Explore Personal AI in Inbox', 'btn btn-secondary');
+    personalBtn.type = 'button';
+    personalBtn.addEventListener('click', () => runWithNotice(async () => {
+      const done = setBusy(personalBtn, true, 'Loading…');
+      try { await launchDemoGrant('personal'); } finally { done(); }
+    }));
+
+    const dismissBtn = el('button', 'Dismiss', 'btn btn-ghost btn-sm');
+    dismissBtn.type = 'button';
+    dismissBtn.addEventListener('click', () => {
+      state.demoBannerDismissed = true;
+      renderDemoQuickStart('accounts-demo-slot');
+      renderDemoQuickStart('access-demo-slot');
+    });
+
+    actions.append(workBtn, personalBtn, dismissBtn);
+    banner.append(copy, actions);
+    slot.append(banner);
+  }
+
+  /* -------------------- Tab 1: Accounts Directory -------------------- */
+  function renderAccounts() {
+    const dir = byId('directory');
+    dir.replaceChildren();
+    byId('refresh-accounts').hidden = isPreview || !state.ownerToken;
+    byId('connect-account').hidden = false;
+    renderDemoQuickStart('accounts-demo-slot');
+
+    const subtitle = byId('accounts-subtitle');
+    if (isPreview) {
+      subtitle.textContent = 'Sample directory across 10 providers. Add temporary example identities or explore AI Access permissions.';
+    } else {
+      subtitle.textContent = 'Connected provider accounts remain encrypted on your machine. Share only what each AI needs.';
+    }
+
+    const list = isPreview ? state.previewAccounts : state.accounts;
+    if (!isPreview && !state.ownerToken) return;
+
+    if (!list.length) {
+      const empty = el('div', undefined, 'empty-card');
+      empty.append(
+        el('h2', 'No accounts connected yet'),
+        el('p', 'Choose a connector to see the sign-in steps and permissions. Accounts start with read-only access.')
+      );
+      const cta = el('button', '+ Connect your first account', 'btn btn-primary');
+      cta.type = 'button';
+      cta.addEventListener('click', openConnectAccountDialog);
+      empty.append(cta);
+      dir.append(empty);
+      return;
+    }
+
+    const order = [...Object.keys(PROVIDERS)];
+    for (const acct of list) {
+      if (!order.includes(acct.provider)) order.push(acct.provider);
+    }
+
+    for (const key of order) {
+      const entries = list.filter(a => a.provider === key);
+      if (!entries.length) continue;
+
+      const meta = providerMeta(key);
+      const card = el('section', undefined, 'provider-card');
+      card.append(makeStripe(meta.stripes));
+
+      const head = el('div', undefined, 'provider-card-head');
+      const title = el('div', undefined, 'provider-card-title');
+      const iconBox = el('div', undefined, 'provider-icon-box');
+      iconBox.append(makeIcon(meta.icon));
+      title.append(iconBox, el('h2', meta.name));
+      head.append(title, el('span', entries.length + (entries.length === 1 ? ' account' : ' accounts'), 'pill'));
+      card.append(head);
+
+      const ul = el('ul', undefined, 'accounts-list');
+      for (const acct of entries) {
+        const li = el('li', undefined, 'account-tile');
+        li.dataset.accountId = acct.id;
+        const top = el('div', undefined, 'account-tile-top');
+        top.append(el('span', acct.label, 'account-tile-label'));
+
+        const modeText = acct.mode || 'live';
+        const modeClass = modeText === 'demo' ? 'pill pill-demo' : modeText === 'preview' ? 'pill pill-navy' : 'pill pill-ok';
+        top.append(el('span', modeText, modeClass));
+
+        const ident = el('div', acct.identity, 'account-tile-identity');
+        li.append(top, ident);
+
+        if (!isPreview) {
+          const foot = el('div', undefined, 'account-tile-foot');
+          const caps = el('div', undefined, 'cap-list');
+          for (const cap of acct.capabilities || []) {
+            const isWrite = cap === 'reply' || cap === 'comment';
+            caps.append(el('span', cap, 'cap-chip' + (isWrite ? ' cap-chip-write' : '')));
+          }
+          const discBtn = el('button', 'Disconnect', 'btn btn-danger-outline btn-sm');
+          discBtn.type = 'button';
+          discBtn.addEventListener('click', () => runWithNotice(async () => {
+            const ok = await askConfirm({
+              title: 'Disconnect ' + acct.label + '?',
+              bodyNodes: [
+                el('p', 'Disconnecting ' + acct.identity + ' deletes its stored credentials and any pending write proposals, and updates or revokes affected AI grants.')
+              ],
+              confirmText: 'Confirm disconnect',
+              danger: true
+            });
+            if (!ok) return;
+            const done = setBusy(discBtn, true, 'Disconnecting…');
+            try {
+              await ownerCall('disconnect', { id: acct.id });
+              if (state.clientAccounts.some(a => a.id === acct.id)) clearClientSession(false);
+              await refreshOwnerData();
+              showNotice('Disconnected ' + acct.label + '.', 'success');
+            } finally {
+              done();
+            }
+          }));
+          foot.append(caps, discBtn);
+          li.append(foot);
+        } else if (acct.custom) {
+          const foot = el('div', undefined, 'account-tile-foot');
+          foot.append(el('span', 'Added in session', 'pill'));
+          const remBtn = el('button', 'Remove', 'btn btn-ghost btn-sm');
+          remBtn.type = 'button';
+          remBtn.addEventListener('click', () => {
+            state.previewAccounts = state.previewAccounts.filter(x => x.id !== acct.id);
+            renderAll();
+          });
+          foot.append(remBtn);
+          li.append(foot);
+        }
+
+        ul.append(li);
+      }
+      card.append(ul);
+      dir.append(card);
+    }
+  }
+
+  /* -------------------- Connect Account Modal -------------------- */
+  const connectDialog = byId('connect-dialog');
+
+  function closeConnectDialog() {
+    if (connectDialog.open) connectDialog.close();
+  }
+
+  byId('connect-dialog-close').addEventListener('click', closeConnectDialog);
+  connectDialog.addEventListener('close', () => {
+    byId('connect-dialog-body').replaceChildren();
+    const statusBox = byId('connect-dialog-status');
+    statusBox.replaceChildren();
+    statusBox.hidden = true;
+  });
+
+  function setConnectDialogError(msg) {
+    const box = byId('connect-dialog-status');
+    box.replaceChildren();
+    if (!msg) {
+      box.hidden = true;
+      return;
+    }
+    box.append(el('div', msg, 'alert-error'));
+    box.hidden = false;
+  }
+
+  async function openConnectAccountDialog() {
+    setConnectDialogError('');
+    const body = byId('connect-dialog-body');
+    body.replaceChildren();
+
+    if (isPreview) {
+      byId('connect-dialog-title').textContent = 'Add an example account';
+      body.append(el('p', 'Try how another account fits into the directory. Example entries stay in page memory only.', 'muted'));
+
+      const form = el('form', undefined, 'stack');
+      const provField = el('label', undefined, 'field');
+      provField.append(el('span', 'Provider'));
+      const select = el('select');
+      for (const [key, meta] of Object.entries(PROVIDERS)) {
+        select.add(new Option(meta.name, key));
+      }
+      provField.append(select);
+
+      const identField = el('label', undefined, 'field');
+      identField.append(el('span', 'Email, handle, or workspace'));
+      const identInput = el('input');
+      identInput.type = 'text';
+      identInput.required = true;
+      identInput.placeholder = 'alex@studio.co';
+      identField.append(identInput);
+
+      const labelField = el('label', undefined, 'field');
+      labelField.append(el('span', 'Account label'));
+      const labelInput = el('input');
+      labelInput.type = 'text';
+      labelInput.required = true;
+      labelInput.maxLength = 100;
+      labelInput.placeholder = 'Work, Personal, Studio…';
+      labelField.append(labelInput);
+
+      const submitBtn = el('button', 'Add example account', 'btn btn-primary');
+      submitBtn.type = 'submit';
+      form.append(provField, identField, labelField, submitBtn);
+
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        setConnectDialogError('');
+        const identity = identInput.value.trim();
+        const label = labelInput.value.trim();
+        if (!identity || !label) {
+          setConnectDialogError('Enter both an example identity and a label.');
+          return;
+        }
+        if (state.previewAccounts.some(a => a.provider === select.value && a.identity === identity)) {
+          setConnectDialogError('This example account is already in your directory.');
+          return;
+        }
+        state.previewAccounts.push({
+          id: 'preview-custom-' + Date.now(),
+          provider: select.value,
+          identity,
+          label,
+          mode: 'preview',
+          capabilities: ['search', 'read'],
+          custom: true
+        });
+        renderAll();
+        closeConnectDialog();
+      });
+
+      body.append(form);
+      connectDialog.showModal();
+      select.focus();
+      return;
+    }
+
+    if (!state.ownerToken) {
+      setTab('accounts');
+      requestAnimationFrame(() => ownerTokenInput.focus());
+      showNotice('Unlock your broker first to connect provider accounts.', 'info');
+      return;
+    }
+
+    if (state.status?.demo) {
+      byId('connect-dialog-title').textContent = 'Demo mode active';
+      body.append(
+        el('div', 'Live provider connections are disabled in --demo mode so synthetic fixtures stay completely separate from real databases.', 'alert-info'),
+        el('p', 'You can explore all 7 synthetic accounts immediately, or restart with a dedicated database and key to connect real Gmail, Outlook, GitHub, Drive, or Calendar accounts.', 'muted')
+      );
+
+      const quickRow = el('div', undefined, 'row-wrap');
+      const workBtn = el('button', 'Explore Work AI in Inbox', 'btn btn-primary');
+      workBtn.type = 'button';
+      workBtn.addEventListener('click', () => runWithNotice(async () => {
+        closeConnectDialog();
+        await launchDemoGrant('work');
+      }));
+      const accessBtn = el('button', 'Build custom grant in AI Access', 'btn btn-secondary');
+      accessBtn.type = 'button';
+      accessBtn.addEventListener('click', () => {
+        closeConnectDialog();
+        setTab('access');
+      });
+      quickRow.append(workBtn, accessBtn);
+
+      const snip = el('div', undefined, 'snippet-box');
+      const head = el('div', undefined, 'snippet-head');
+      head.append(el('span', 'Start a live broker', 'snippet-title'));
+      const cmdPre = el('pre');
+      cmdPre.textContent = 'python -m everythingmcp.server --db live.sqlite --key live.key';
+      const copyCmdBtn = el('button', undefined, 'btn btn-secondary btn-sm');
+      copyCmdBtn.type = 'button';
+      const copyCap = el('span', 'Copy');
+      copyCmdBtn.append(makeIcon('/ui/assets/copy.svg'), copyCap);
+      copyCmdBtn.addEventListener('click', () => copyText(cmdPre.textContent, copyCap, cmdPre));
+      head.append(copyCmdBtn);
+      snip.append(head, cmdPre);
+
+      body.append(quickRow, snip);
+      connectDialog.showModal();
+      return;
+    }
+
+    byId('connect-dialog-title').textContent = 'Connector marketplace';
+    body.append(el('p', 'Checking provider OAuth configuration…', 'muted'));
+    connectDialog.showModal();
+
+    try {
+      const readiness = await ownerCall('readiness', {});
+      state.readiness = readiness;
+      renderLiveConnectDialog(readiness);
+    } catch (err) {
+      body.replaceChildren();
+      setConnectDialogError(err.message || 'Unable to load provider readiness.');
+    }
+  }
+
+  function renderLiveConnectDialog(readiness) {
+    const body = byId('connect-dialog-body');
+    body.replaceChildren();
+    setConnectDialogError('');
+
+    const providersList = readiness.providers || [];
+    if (!providersList.some(p => p.id === state.selectedReadinessProvider)) {
+      state.selectedReadinessProvider = providersList[0]?.id || 'gmail';
+    }
+
+    const pickerGrid = el('div', undefined, 'readiness-grid');
+    const detailMount = el('div', undefined, 'stack');
+
+    function drawSelected() {
+      for (const btn of pickerGrid.querySelectorAll('.readiness-option')) {
+        btn.setAttribute('aria-pressed', btn.dataset.provider === state.selectedReadinessProvider ? 'true' : 'false');
+      }
+      detailMount.replaceChildren();
+      setConnectDialogError('');
+
+      const p = providersList.find(x => x.id === state.selectedReadinessProvider) || providersList[0];
+      if (!p) return;
+      const meta = providerMeta(p.id);
+
+      const statusBanner = el('div', undefined, p.configured ? 'alert-success' : 'alert-warning');
+      if (p.manual_only) {
+        statusBanner.className = 'alert-info';
+        statusBanner.textContent = 'This connector uses a provider token. You will need to reconnect when it expires.';
+      } else if (p.configured) {
+        statusBanner.textContent = p.name + ' OAuth is configured and ready.';
+      } else {
+        statusBanner.textContent = 'Env setup needed: set ' + p.env_vars.join(' and ') + ' before starting EverythingMCP to enable ' + p.name + ' OAuth.';
+      }
+      detailMount.append(statusBanner);
+
+      if (p.guide) detailMount.append(el('p', p.guide, 'field-hint'));
+      if (!p.manual_only && !p.configured) {
+        const envBox = el('div', undefined, 'snippet-box');
+        const envHead = el('div', undefined, 'snippet-head');
+        envHead.append(el('span', 'Required environment variables', 'snippet-title'));
+        const envPre = el('pre');
+        envPre.textContent = p.env_vars.map(v => v + '=your_value').join('\n');
+        const copyEnvBtn = el('button', undefined, 'btn btn-secondary btn-sm');
+        copyEnvBtn.type = 'button';
+        const envCap = el('span', 'Copy');
+        copyEnvBtn.append(makeIcon('/ui/assets/copy.svg'), envCap);
+        copyEnvBtn.addEventListener('click', () => copyText(envPre.textContent, envCap, envPre));
+        envHead.append(copyEnvBtn);
+        envBox.append(envHead, envPre);
+        detailMount.append(envBox);
+      }
+
+      const cbBox = el('div', undefined, 'snippet-box');
+      const cbHead = el('div', undefined, 'snippet-head');
+      cbHead.append(el('span', 'OAuth redirect / callback URL', 'snippet-title'));
+      const cbPre = el('pre');
+      cbPre.textContent = p.callback_url;
+      const copyCbBtn = el('button', undefined, 'btn btn-secondary btn-sm');
+      copyCbBtn.type = 'button';
+      const cbCap = el('span', 'Copy');
+      copyCbBtn.append(makeIcon('/ui/assets/copy.svg'), cbCap);
+      copyCbBtn.addEventListener('click', () => copyText(p.callback_url, cbCap, cbPre));
+      cbHead.append(copyCbBtn);
+      cbBox.append(cbHead, cbPre);
+      if (p.prefix === 'GOOGLE') {
+        cbBox.append(el('span', 'Google MCP mode: ' + (readiness.google_mcp_mode || 'default'), 'field-hint'));
+      }
+      if (!p.manual_only) {
+        cbBox.append(el('span', 'Requested permissions · ' + p.read_scopes.join(', '), 'field-hint'));
+        detailMount.append(cbBox);
+      }
+
+      const oauthForm = el('form', undefined, 'stack');
+      const labelField = el('label', undefined, 'field');
+      labelField.append(el('span', 'Account label'));
+      const labelInput = el('input');
+      labelInput.type = 'text';
+      labelInput.required = true;
+      labelInput.maxLength = 100;
+      labelInput.placeholder = 'Work ' + p.name + ' or Personal ' + p.name;
+      labelField.append(labelInput);
+
+      const writeDisabled = !readiness.live_writes || !p.supports_write;
+      const writeLabel = el('label', undefined, 'check-tile' + (writeDisabled ? ' is-disabled' : ''));
+      const writeCheck = el('input');
+      writeCheck.type = 'checkbox';
+      writeCheck.disabled = writeDisabled;
+      const writeText = el('span', undefined, 'check-tile-text');
+      writeText.append(el('strong', 'Enable write proposals (reply / comment)'));
+      writeText.append(
+        el(
+          'small',
+          !p.supports_write
+            ? p.name + ' adapter supports search and read only.'
+            : !readiness.live_writes
+              ? 'Disabled in read-only beta. Start with --enable-live-writes to allow owner-approved proposals.'
+              : 'Even with this enabled, every reply or comment requires manual approval.'
+        )
+      );
+      writeLabel.append(writeCheck, writeText);
+
+      const oauthBtn = el('button', 'Continue with ' + meta.name, 'btn btn-primary');
+      oauthBtn.type = 'submit';
+      oauthBtn.disabled = !p.configured;
+      oauthForm.append(labelField, writeLabel, oauthBtn);
+      if (p.manual_only) {
+        writeLabel.hidden = true;
+        oauthBtn.hidden = true;
+      }
+
+      oauthForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        setConnectDialogError('');
+        const label = labelInput.value.trim();
+        if (!label) {
+          setConnectDialogError('Enter an account label.');
+          return;
+        }
+        const done = setBusy(oauthBtn, true, 'Starting OAuth…');
+        try {
+          const res = await ownerCall('oauth_start', { provider: p.id, label, write: writeCheck.checked });
+          if (connectDialog.open) location.assign(res.url);
+        } catch (err) {
+          setConnectDialogError(err.message || 'Could not start provider OAuth.');
+          done();
+        }
+      });
+
+      detailMount.append(oauthForm);
+
+      const manualDetails = el('details', undefined, 'accordion-details');
+      manualDetails.append(el('summary', p.manual_only ? 'Connect with a provider token' : 'Advanced · Connect manually with a provider token'));
+      manualDetails.open = Boolean(p.manual_only);
+      const manualForm = el('form', undefined, 'stack');
+      manualForm.append(
+        el('p', 'Use a token limited to the account and data you intend to share. The broker encrypts it locally.', 'field-hint')
+      );
+      const tokenField = el('label', undefined, 'field');
+      tokenField.append(el('span', p.name + ' access token'));
+      const tokenInput = el('input');
+      tokenInput.type = 'password';
+      tokenInput.autocomplete = 'off';
+      tokenInput.required = true;
+      tokenInput.placeholder = 'Paste provider token…';
+      tokenField.append(tokenInput);
+      const manualBtn = el('button', 'Verify and connect', 'btn btn-secondary');
+      manualBtn.type = 'submit';
+      manualForm.append(tokenField, manualBtn);
+
+      manualForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        setConnectDialogError('');
+        const label = labelInput.value.trim();
+        const tok = tokenInput.value.trim();
+        if (!label) {
+          setConnectDialogError('Enter an account label above first.');
+          labelInput.focus();
+          return;
+        }
+        if (!tok) {
+          setConnectDialogError('Enter a provider access token.');
+          tokenInput.focus();
+          return;
+        }
+        const done = setBusy(manualBtn, true, 'Verifying…');
+        try {
+          tokenInput.value = '';
+          await ownerCall('connect', { provider: p.id, label, token: tok, write: writeCheck.checked });
+          await refreshOwnerData();
+          closeConnectDialog();
+          showNotice('Connected ' + label + ' (' + p.name + ').', 'success');
+        } catch (err) {
+          setConnectDialogError(err.message || 'Verification failed.');
+        } finally {
+          done();
+        }
+      });
+
+      manualDetails.append(manualForm);
+      detailMount.append(manualDetails);
+    }
+
+    for (const p of providersList) {
+      const meta = providerMeta(p.id);
+      const btn = el('button', undefined, 'readiness-option');
+      btn.type = 'button';
+      btn.dataset.provider = p.id;
+      const top = el('span', undefined, 'readiness-option-top');
+      top.append(makeIcon(meta.icon), el('span', meta.name));
+      const badge = el('span', p.manual_only ? 'Provider token' : p.configured ? 'OAuth Ready' : 'Env Setup Needed', 'pill ' + (p.manual_only ? 'pill-navy' : p.configured ? 'pill-ok' : 'pill-warn'));
+      btn.append(top, badge);
+      btn.addEventListener('click', () => {
+        state.selectedReadinessProvider = p.id;
+        drawSelected();
+      });
+      pickerGrid.append(btn);
+    }
+
+    const filter = el('input');
+    filter.type = 'search';
+    filter.placeholder = 'Find a connector';
+    filter.setAttribute('aria-label', 'Find a connector');
+    const category = el('select');
+    category.setAttribute('aria-label', 'Connector category');
+    const categories = {
+      'All connectors': providersList.map(p => p.id),
+      'Mail and calendar': ['gmail', 'outlook', 'gcalendar'],
+      'Files and knowledge': ['gdrive', 'onedrive', 'notion'],
+      'Conversations': ['teams', 'slack'],
+      'Development': ['github', 'gitlab', 'linear'],
+      'Business': ['stripe'],
+      'Custom MCP': providersList.filter(p => p.upstream).map(p => p.id),
+      'Connected': state.accounts.map(a => a.provider)
+    };
+    for (const [title, ids] of Object.entries(categories)) {
+      if (providersList.some(p => ids.includes(p.id))) category.add(new Option(title, title));
+    }
+    function filterProviders() {
+      const ids = categories[category.value];
+      const needle = filter.value.toLowerCase().trim();
+      for (const option of pickerGrid.children) {
+        option.hidden = !ids.includes(option.dataset.provider) || !option.textContent.toLowerCase().includes(needle);
+      }
+      const first = pickerGrid.querySelector('button:not([hidden])');
+      detailMount.hidden = !first;
+      if (first && !pickerGrid.querySelector('button:not([hidden])[aria-pressed="true"]')) first.click();
+      setConnectDialogError(first ? '' : 'No match. Try another category or search term.');
+    }
+    category.addEventListener('change', filterProviders);
+    filter.addEventListener('input', filterProviders);
+    body.append(el('p', 'Choose a connector and review its permissions. Connecting adds an account here. Each AI client still needs a separate grant.', 'field-hint'),
+      category, filter, pickerGrid, detailMount);
+    drawSelected();
+  }
+
+  byId('connect-account').addEventListener('click', openConnectAccountDialog);
+  byId('refresh-accounts').addEventListener('click', () => runWithNotice(async () => {
+    const btn = byId('refresh-accounts');
+    const done = setBusy(btn, true, 'Refreshing…');
+    try { await refreshOwnerData(); } finally { done(); }
+  }));
+
+  /* -------------------- Connect an AI Modal -------------------- */
+  const connectAiDialog = byId('connect-ai-dialog');
+
+  function getAiSnippets() {
+    return {
+      claude: {
+        name: 'Claude Code',
+        icon: '/ui/assets/claude.svg',
+        code: 'claude mcp add --transport http everythingmcp ' + endpointUrl,
+        note: 'Run this command, then open /mcp inside Claude Code, pick EverythingMCP, and approve the accounts to share.'
+      },
+      codex: {
+        name: 'Codex CLI',
+        icon: '/ui/assets/codex.svg',
+        code: 'codex mcp add everythingmcp --url ' + endpointUrl + '\ncodex mcp login everythingmcp --oauth-client-registration dcr',
+        note: 'Adds EverythingMCP over Streamable HTTP and triggers the local browser OAuth consent flow.'
+      },
+      cursor: {
+        name: 'Cursor',
+        icon: '/ui/assets/cursor.svg',
+        code: JSON.stringify({ mcpServers: { everythingmcp: { url: endpointUrl } } }, null, 2),
+        note: 'Add this entry to .cursor/mcp.json (or global MCP config) and click Connect in Cursor settings.'
+      },
+      antigravity: {
+        name: 'Antigravity',
+        icon: '/ui/assets/antigravity.svg',
+        code: JSON.stringify({ mcpServers: { everythingmcp: { serverUrl: endpointUrl } } }, null, 2),
+        note: 'Add to ~/.gemini/config/mcp_config.json (or Manage MCP Servers -> View raw config) and sign in via browser consent.'
+      },
+      generic: {
+        name: 'Generic OAuth / HTTP',
+        icon: '/ui/assets/brand.svg',
+        code: [
+          'MCP Endpoint: ' + endpointUrl,
+          'Auth Server Metadata: ' + location.origin + '/.well-known/oauth-authorization-server',
+          'Resource Metadata: ' + location.origin + '/.well-known/oauth-protected-resource/mcp',
+          'Scope: mcp | PKCE: S256 | RFC 8707 resource: ' + endpointUrl
+        ].join('\n'),
+        note: 'Supports Dynamic Client Registration (/register) and HTTPS Client ID Metadata Documents (CIMD).'
+      }
+    };
+  }
+
+  function renderConnectAiDialog() {
+    const body = byId('connect-ai-body');
+    body.replaceChildren();
+
+    const snippets = getAiSnippets();
+    const epBox = el('div', undefined, 'snippet-box');
+    const epHead = el('div', undefined, 'snippet-head');
+    epHead.append(el('span', 'Your Local MCP Endpoint', 'snippet-title'));
+    const epPre = el('pre');
+    epPre.textContent = endpointUrl;
+    const epCopyBtn = el('button', undefined, 'btn btn-secondary btn-sm');
+    epCopyBtn.type = 'button';
+    const epCap = el('span', 'Copy endpoint');
+    epCopyBtn.append(makeIcon('/ui/assets/copy.svg'), epCap);
+    epCopyBtn.addEventListener('click', () => copyText(endpointUrl, epCap, epPre));
+    epHead.append(epCopyBtn);
+    epBox.append(epHead, epPre);
+    body.append(epBox);
+
+    const picker = el('div', undefined, 'row-wrap');
+    const snippetSlot = el('div', undefined, 'stack');
+    let clients = [];
+
+    function drawClient() {
+      for (const btn of picker.querySelectorAll('button')) {
+        btn.setAttribute('aria-pressed', btn.dataset.client === state.activeAiTab ? 'true' : 'false');
+        btn.className = 'btn btn-sm ' + (btn.dataset.client === state.activeAiTab ? 'btn-primary' : 'btn-secondary');
+      }
+      snippetSlot.replaceChildren();
+      const s = snippets[state.activeAiTab] || snippets.claude;
+      const box = el('div', undefined, 'snippet-box');
+      const head = el('div', undefined, 'snippet-head');
+      const title = el('span', undefined, 'snippet-title');
+      title.append(makeIcon(s.icon), el('span', s.name));
+      const copyBtn = el('button', undefined, 'btn btn-secondary btn-sm');
+      copyBtn.type = 'button';
+      const cap = el('span', 'Copy');
+      copyBtn.append(makeIcon('/ui/assets/copy.svg'), cap);
+      const pre = el('pre');
+      pre.textContent = s.code;
+      copyBtn.addEventListener('click', () => copyText(s.code, cap, pre));
+      head.append(title, copyBtn);
+      box.append(head, pre, el('p', s.note, 'field-hint'));
+      snippetSlot.append(box);
+      const client = clients.find(c => c.id === state.activeAiTab);
+      if (client?.detected) {
+        const status = el('p', 'Detected locally. Adds only the broker URL to ' + client.file + '.', 'field-hint');
+        const configure = el('button', 'Configure ' + client.name, 'btn btn-primary');
+        configure.type = 'button';
+        configure.addEventListener('click', async () => {
+          const confirmed = await askConfirm({
+            title: 'Configure ' + client.name + '?',
+            bodyNodes: [el('p', 'Add ' + endpointUrl + ' to your user settings in ' + client.file + '. Existing server entries stay in place. You choose accounts later during OAuth consent.')],
+            confirmText: 'Add endpoint'
+          });
+          if (!confirmed) return;
+          const reset = setBusy(configure, true, 'Adding…');
+          try {
+            const response = await ownerCall('configure_client', {client: client.id, confirm: true});
+            status.textContent = client.name + ' ' + response.result + '. Reopen the client and sign in to approve access.';
+          } catch (error) {
+            status.textContent = error.message;
+          } finally { reset(); }
+        });
+        snippetSlot.append(status, configure);
+      }
+    }
+
+    for (const [key, s] of Object.entries(snippets)) {
+      const btn = el('button', undefined, 'btn btn-sm btn-secondary');
+      btn.type = 'button';
+      btn.dataset.client = key;
+      btn.append(makeIcon(s.icon), el('span', s.name));
+      btn.addEventListener('click', () => {
+        state.activeAiTab = key;
+        drawClient();
+      });
+      picker.append(btn);
+    }
+
+    body.append(picker, snippetSlot);
+    drawClient();
+    connectAiDialog.showModal();
+    if (state.ownerToken && location.hostname === '127.0.0.1') {
+      ownerCall('clients').then(data => {
+        if (!connectAiDialog.open || !body.contains(picker)) return;
+        clients = data;
+        drawClient();
+      }).catch(() => {});
+    }
+  }
+
+  byId('open-connect-ai').addEventListener('click', renderConnectAiDialog);
+  byId('access-connect-ai').addEventListener('click', renderConnectAiDialog);
+  byId('connect-ai-close').addEventListener('click', () => connectAiDialog.close());
+
+  /* -------------------- Tab 2: AI Access (Switchboard & Grants) -------------------- */
+  function renderTokenReveal() {
+    const slot = byId('token-reveal-slot');
+    slot.replaceChildren();
+    if (!state.lastCreatedGrant || !state.ownerToken) return;
+    const activeGrant = state.grants.find(x => x.id === state.lastCreatedGrant.id);
+    if (!activeGrant || activeGrant.revoked) {
+      state.lastCreatedGrant = null;
+      return;
+    }
+
+    const g = state.lastCreatedGrant;
+    const card = el('section', undefined, 'token-reveal');
+    card.setAttribute('aria-label', 'New grant token');
+
+    const topMeta = el('div', undefined, 'token-reveal-top');
+    topMeta.append(el('span', 'Shown once', 'pill pill-cobalt'));
+    const dismiss = el('button', 'Dismiss', 'btn btn-ghost btn-sm');
+    dismiss.type = 'button';
+    dismiss.addEventListener('click', () => {
+      state.lastCreatedGrant = null;
+      renderTokenReveal();
+    });
+    topMeta.append(dismiss);
+
+    const code = el('code', g.token, 'token-reveal-code');
+
+    const actions = el('div', undefined, 'row-wrap');
+    const copyBtn = el('button', undefined, 'btn btn-secondary');
+    copyBtn.type = 'button';
+    const copyCap = el('span', 'Copy grant');
+    copyBtn.append(makeIcon('/ui/assets/copy.svg'), copyCap);
+    copyBtn.addEventListener('click', () => copyText(g.token, copyCap, code));
+
+    const loadBtn = el('button', 'Load in Unified inbox', 'btn btn-primary');
+    loadBtn.type = 'button';
+    loadBtn.addEventListener('click', () => runWithNotice(async () => {
+      byId('token').value = g.token;
+      setTab('inbox');
+      await connectClientGrant(g.token);
+      showNotice('Loaded grant "' + g.name + '" into Unified inbox.', 'success');
+    }));
+
+    actions.append(copyBtn, loadBtn);
+    card.append(
+      topMeta,
+      el('h2', 'Grant created for ' + g.name),
+      el('p', 'Copy this token now or load it directly into Unified inbox. The broker stores only a one-way hash.', 'muted'),
+      code,
+      actions
+    );
+    slot.append(card);
+  }
+
+  function renderAccess() {
+    renderDemoQuickStart('access-demo-slot');
+    renderTokenReveal();
+
+    const workspace = byId('access-workspace');
+    if (!isPreview && !state.ownerToken) {
+      workspace.hidden = true;
+      return;
+    }
+    workspace.hidden = false;
+
+    const grants = isPreview ? state.previewGrants : state.grants;
+    const accts = isPreview ? state.previewAccounts : state.accounts;
+
+    byId('grants-count').textContent = grants.length + (grants.length === 1 ? ' grant' : ' grants');
+    const listEl = byId('grants-list');
+    listEl.replaceChildren();
+
+    if (!grants.length) {
+      const empty = el('div', undefined, 'empty-card');
+      empty.append(
+        el('h3', 'No AI grants yet'),
+        el('p', 'Approve an AI client via OAuth consent or create a scoped local grant on the right.')
+      );
+      listEl.append(empty);
+    }
+
+    for (const g of grants) {
+      const acctIds = Array.isArray(g.accounts) ? g.accounts : JSON.parse(g.accounts || '[]');
+      const perms = Array.isArray(g.permissions) ? g.permissions : JSON.parse(g.permissions || '[]');
+      const revoked = Boolean(g.revoked || g.expired);
+      const hasWrite = perms.some(p => p === 'reply' || p === 'comment');
+
+      const card = el('article', undefined, 'grant-card' + (revoked ? ' is-revoked' : ''));
+      card.dataset.grantId = g.id;
+      const head = el('div', undefined, 'grant-card-head');
+
+      const titleGroup = el('div', undefined, 'grant-title-group');
+      const titleRow = el('div', undefined, 'row-wrap');
+      titleRow.append(
+        el('h3', g.name),
+        el('span', g.revoked ? 'Revoked' : g.expired ? 'Expired' : 'Active', 'pill ' + (revoked ? 'pill-danger' : 'pill-ok')),
+        el('span', hasWrite ? 'Write proposals' : 'Read-only', 'pill ' + (hasWrite ? 'pill-warn' : 'pill-navy'))
+      );
+      titleGroup.append(titleRow);
+      if (g.ends_at) titleGroup.append(el('small', (g.expired ? 'Expired ' : 'Expires ') + new Date(g.ends_at * 1000).toLocaleString(), 'field-hint'));
+      head.append(titleGroup);
+
+      if (!revoked) {
+        const revBtn = el('button', 'Revoke', 'btn btn-danger-outline btn-sm');
+        revBtn.type = 'button';
+        revBtn.addEventListener('click', () => runWithNotice(async () => {
+          if (isPreview) {
+            g.revoked = 1;
+            renderAccess();
+            showNotice('Preview grant "' + g.name + '" marked revoked.', 'info');
+            return;
+          }
+          const ok = await askConfirm({
+            title: 'Revoke ' + g.name + '?',
+            bodyNodes: [
+              el('p', 'Any MCP tokens and pending proposals created by "' + g.name + '" stop working immediately.')
+            ],
+            confirmText: 'Confirm revoke',
+            danger: true
+          });
+          if (!ok) return;
+          const done = setBusy(revBtn, true, 'Revoking…');
+          try {
+            await ownerCall('revoke', { id: g.id });
+            if (state.clientId === g.id) clearClientSession(false);
+            if (state.lastCreatedGrant?.id === g.id) {
+              state.lastCreatedGrant = null;
+              renderTokenReveal();
+            }
+            state.pending = state.pending.filter(p => p.grant_id !== g.id);
+            renderApprovals();
+            renderTopbar();
+            await refreshOwnerData();
+            showNotice('Revoked access for "' + g.name + '".', 'success');
+          } finally {
+            done();
+          }
+        }));
+        head.append(revBtn);
+      } else if (isPreview) {
+        const restoreBtn = el('button', 'Restore preview', 'btn btn-secondary btn-sm');
+        restoreBtn.type = 'button';
+        restoreBtn.addEventListener('click', () => {
+          g.revoked = 0;
+          renderAccess();
+        });
+        head.append(restoreBtn);
+      }
+
+      const chips = el('div', undefined, 'grant-chips');
+      if (!acctIds.length) {
+        chips.append(el('span', 'No shared accounts remaining', 'pill'));
+      } else {
+        for (const id of acctIds) {
+          const matched = accts.find(a => a.id === id);
+          const chip = el('span', undefined, 'account-chip');
+          if (matched) {
+            chip.append(makeIcon(providerMeta(matched.provider).icon), el('span', matched.label + ' (' + matched.identity + ')'));
+            const restricted = JSON.parse(g.restrictions || '{}')[id];
+            if (restricted) chip.append(el('small', 'Only ' + restricted.join(', ')));
+          } else {
+            chip.append(el('span', id));
+          }
+          chips.append(chip);
+        }
+      }
+
+      const opsRow = el('div', undefined, 'grant-ops-row');
+      const opsChips = el('div', undefined, 'cap-list');
+      for (const op of perms) {
+        const isWrite = op === 'reply' || op === 'comment';
+        opsChips.append(el('span', op, 'cap-chip' + (isWrite ? ' cap-chip-write' : '')));
+      }
+      opsRow.append(opsChips);
+
+      card.append(head, chips, opsRow);
+      listEl.append(card);
+    }
+
+    renderGrantBuilder(accts);
+  }
+
+  function renderGrantBuilder(accts) {
+    const builder = byId('grant-builder-card');
+    builder.replaceChildren();
+
+    if (isPreview) {
+      builder.append(
+        el('h2', 'Create grant preview'),
+        el('p', 'In your local broker, external AI clients authorize via OAuth consent, or you can mint a scoped token here for Unified inbox or scripts.', 'muted')
+      );
+      const demoBtn = el('button', 'Reset sample grants', 'btn btn-secondary');
+      demoBtn.type = 'button';
+      demoBtn.addEventListener('click', () => {
+        state.previewGrants = INITIAL_PREVIEW_GRANTS.map(g => ({ ...g, accounts: [...g.accounts], permissions: [...g.permissions] }));
+        renderAccess();
+      });
+      builder.append(demoBtn);
+      return;
+    }
+
+    builder.append(
+      el('h2', 'Create local grant'),
+      el('p', 'For external MCP apps, click "Connect an AI" above and approve via OAuth. Use this builder for Unified inbox or local scripts.', 'muted')
+    );
+
+    const form = el('form', undefined, 'stack');
+    const nameField = el('label', undefined, 'field');
+    nameField.append(el('span', 'Client name'));
+    const nameInput = el('input');
+    nameInput.id = 'grant-name-input';
+    nameInput.type = 'text';
+    nameInput.required = true;
+    nameInput.maxLength = 100;
+    nameInput.placeholder = 'e.g. Work inbox, Research agent…';
+    nameField.append(nameInput);
+
+    const scopeWrap = el('div', undefined, 'scope-group-list');
+    const limitInputs = new Map();
+    scopeWrap.append(el('span', 'Accounts to share', 'field'));
+
+    if (!accts.length) {
+      scopeWrap.append(el('p', 'Connect at least one account first.', 'muted'));
+    } else {
+      const grouped = new Map();
+      for (const a of accts) {
+        if (!grouped.has(a.provider)) grouped.set(a.provider, []);
+        grouped.get(a.provider).push(a);
+      }
+      const order = [...Object.keys(PROVIDERS)];
+      for (const a of accts) {
+        if (!order.includes(a.provider)) order.push(a.provider);
+      }
+      for (const prov of order) {
+        const items = grouped.get(prov);
+        if (!items || !items.length) continue;
+        const meta = providerMeta(prov);
+        const box = el('div', undefined, 'scope-provider-box');
+        const head = el('div', undefined, 'scope-provider-title');
+        head.append(makeIcon(meta.icon), el('span', meta.name));
+        box.append(head);
+        for (const a of items) {
+          const label = el('label', undefined, 'check-tile');
+          const cb = el('input');
+          cb.type = 'checkbox';
+          cb.name = 'grant-account';
+          cb.value = a.id;
+          cb.disabled = Boolean(state.status?.team && !state.status.team.providers.includes(a.provider));
+          const text = el('span', undefined, 'check-tile-text');
+          text.append(el('strong', a.label), el('small', a.identity + ' · ' + a.mode));
+          label.append(cb, text);
+          box.append(label);
+          const rule = state.status?.limits?.[a.provider];
+          if (rule) {
+            const field = el('label', rule[0] + ' · optional', 'field consent-limit');
+            const input = el('input');
+            input.type = 'text';
+            input.placeholder = rule[1];
+            input.setAttribute('aria-label', rule[0] + ' for ' + a.label);
+            field.append(input);
+            field.hidden = true;
+            cb.addEventListener('change', () => { field.hidden = !cb.checked; });
+            limitInputs.set(a.id, input);
+            box.append(field);
+          }
+        }
+        scopeWrap.append(box);
+      }
+    }
+
+    const opsWrap = el('div', undefined, 'stack');
+    opsWrap.append(el('span', 'Allowed operations', 'field'));
+    const writeBlocked = state.status && !state.status.live_writes && !state.status.demo;
+    const opsMeta = [
+      { id: 'search', title: 'search', sub: 'Search across selected accounts', defaultChecked: true, disabled: false },
+      { id: 'read', title: 'read', sub: 'Open full item contents', defaultChecked: true, disabled: false },
+      { id: 'reply', title: 'reply', sub: writeBlocked ? 'Disabled in live read-only beta' : 'Propose email replies (requires approval)', defaultChecked: false, disabled: writeBlocked },
+      { id: 'comment', title: 'comment', sub: writeBlocked ? 'Disabled in live read-only beta' : 'Propose GitHub comments (requires approval)', defaultChecked: false, disabled: writeBlocked }
+    ];
+    for (const op of opsMeta) {
+      const label = el('label', undefined, 'check-tile' + (op.disabled ? ' is-disabled' : ''));
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.name = 'grant-perm';
+      cb.value = op.id;
+      cb.checked = op.defaultChecked;
+      cb.disabled = op.disabled;
+      const text = el('span', undefined, 'check-tile-text');
+      text.append(el('strong', op.title), el('small', op.sub));
+      label.append(cb, text);
+      opsWrap.append(label);
+    }
+
+    const submitBtn = el('button', 'Create scoped grant', 'btn btn-primary');
+    submitBtn.type = 'submit';
+    submitBtn.disabled = !accts.length;
+
+    const durationField = el('label', 'Access duration', 'field');
+    const duration = el('select');
+    duration.id = 'grant-duration';
+    for (const [value, title] of [[0, 'Until revoked'], [3600, '1 hour'], [7200, '2 hours'], [86400, '1 day'], [604800, '7 days'], [2592000, '30 days']]) {
+      if (state.status?.team && (!value || value > state.status.team.max_seconds)) continue;
+      duration.add(new Option(title, value));
+    }
+    durationField.append(duration);
+    if (state.status?.team) durationField.append(el('small', 'Team policy limits access to approved connectors and time-limited read-only grants.', 'field-hint'));
+    const settings = () => {
+      const accounts = [...form.querySelectorAll('[name="grant-account"]:checked')].map(i => i.value);
+      const permissions = [...form.querySelectorAll('[name="grant-perm"]:checked')].map(i => i.value);
+      const restrictions = {};
+      for (const account of accounts) {
+        const value = limitInputs.get(account)?.value.trim();
+        if (value) restrictions[account] = value.split(',').map(x => x.trim());
+      }
+      return { accounts, permissions, restrictions, duration: Number(duration.value) };
+    };
+    const profileBox = el('details', undefined, 'profile-box');
+    profileBox.append(el('summary', 'Permission profiles'));
+    const controls = el('div', undefined, 'stack');
+    const profileSelect = el('select');
+    profileSelect.setAttribute('aria-label', 'Saved profile');
+    profileSelect.add(new Option('Apply a saved profile…', ''));
+    for (const profile of state.profiles) profileSelect.add(new Option(profile.name, profile.name));
+    const remove = actionButton('Delete profile', async () => {
+      if (!profileSelect.value || !await askConfirm({ title: 'Delete this profile?', bodyNodes: [el('p', 'Existing grants will keep their permissions.')], confirmText: 'Delete profile', danger: true })) return;
+      await ownerCall('delete_profile', { name: profileSelect.value });
+      await refreshOwnerData();
+    });
+    remove.disabled = true;
+    profileSelect.addEventListener('change', () => {
+      const selected = state.profiles.find(p => p.name === profileSelect.value);
+      remove.disabled = !selected;
+      if (!selected) return;
+      for (const cb of form.querySelectorAll('[name="grant-account"]')) {
+        cb.checked = selected.accounts.includes(cb.value);
+        cb.dispatchEvent(new Event('change'));
+        const input = limitInputs.get(cb.value);
+        if (input) input.value = (selected.restrictions[cb.value] || []).join(', ');
+      }
+      for (const cb of form.querySelectorAll('[name="grant-perm"]')) cb.checked = !cb.disabled && selected.permissions.includes(cb.value);
+      duration.value = String(selected.duration);
+      if (!duration.value) duration.add(new Option(selected.duration + ' seconds', selected.duration, true, true));
+    });
+    const profileName = el('input');
+    profileName.placeholder = 'New profile name';
+    profileName.setAttribute('aria-label', 'New profile name');
+    const save = actionButton('Save current permissions', async () => {
+      const name = profileName.value.trim();
+      const policy = settings();
+      await ownerCall('save_profile', { name, ...policy });
+      state.profiles.push({ name, ...policy });
+      profileSelect.add(new Option(name, name, true, true));
+      profileName.value = '';
+      remove.disabled = false;
+      showNotice('Profile saved. Apply it to another client whenever you like.', 'success');
+    });
+    controls.append(profileSelect, remove, profileName, save);
+    profileBox.append(controls);
+    scopeWrap.append(el('small', 'Enter IDs separated by commas. Blank shares the whole account. Folders include direct children only.', 'field-hint'));
+    form.append(nameField, profileBox, scopeWrap, opsWrap, durationField, submitBtn);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      runWithNotice(async () => {
+        const name = nameInput.value.trim();
+        const policy = settings();
+        const { accounts: selectedAccts, permissions: selectedPerms } = policy;
+        if (!name) {
+          nameInput.focus();
+          throw new Error('Enter a client name for this grant.');
+        }
+        if (!selectedAccts.length) {
+          throw new Error('Select at least one account to share.');
+        }
+        if (!selectedPerms.length) {
+          throw new Error('Select at least one operation.');
+        }
+        const done = setBusy(submitBtn, true, 'Creating…');
+        try {
+          const created = await ownerCall('grant', {
+            name,
+            ...policy
+          });
+          state.lastCreatedGrant = {
+            id: created.id,
+            name,
+            token: created.token,
+            accounts: selectedAccts,
+            permissions: selectedPerms
+          };
+          nameInput.value = '';
+          await refreshOwnerData();
+          showNotice('Scoped grant "' + name + '" created. Copy or load it now — the token is shown once.', 'success');
+        } finally {
+          done();
+        }
+      });
+    });
+
+    builder.append(form);
+  }
+
+  /* -------------------- Tab 3: Unified Inbox -------------------- */
+  function clearClientSession(keepInput) {
+    state.clientWatch?.abort();
+    state.clientWatch = null;
+    state.clientEpoch++;
+    state.searchEpoch++;
+    state.detailEpoch++;
+    state.clientToken = '';
+    state.clientId = '';
+    state.clientExpires = null;
+    state.clientAccounts = [];
+    state.cursors = {};
+    state.lastQuery = '';
+    state.activeItemKey = '';
+
+    if (!keepInput) {
+      byId('token').value = '';
+      byId('token').type = 'password';
+      byId('toggle-client-token').textContent = 'Show';
+    }
+    byId('q').value = '';
+    byId('exact-read').hidden = true;
+    byId('exact-account').replaceChildren();
+    byId('exact-id').value = '';
+    byId('client-connected-pill').textContent = '';
+    byId('clear-client').hidden = true;
+    byId('filters-wrap').hidden = true;
+    byId('filters').replaceChildren();
+    byId('searchForm').hidden = true;
+    byId('statuses').replaceChildren();
+    byId('more-slot').replaceChildren();
+    byId('detail').replaceChildren();
+    renderInboxEmptyState();
+  }
+
+  function renderInboxEmptyState() {
+    const results = byId('results');
+    results.replaceChildren();
+
+    if (isPreview) {
+      const card = el('div', undefined, 'empty-card');
+      card.append(
+        el('h2', 'Unified inbox runs on a live or demo broker'),
+        el('p', 'Start everythingmcp --demo locally, unlock your broker, and click "Explore Work AI in Inbox" to search across accounts.'),
+        el('code', 'python -m everythingmcp.server --demo', 'token-reveal-code')
+      );
+      results.append(card);
+      return;
+    }
+
+    const empty = el('div', undefined, 'empty-card');
+    empty.append(
+      el('h2', 'Connect a client grant to see your accounts.'),
+      el('p', 'Paste an emcp_… token above, or create a scoped grant in AI Access.')
+    );
+    const btnRow = el('div', undefined, 'row-wrap');
+    const accessBtn = el('button', 'Open AI Access', 'btn btn-secondary');
+    accessBtn.type = 'button';
+    accessBtn.addEventListener('click', () => setTab('access'));
+    btnRow.append(accessBtn);
+    empty.append(btnRow);
+    results.append(empty);
+  }
+
+  function renderInboxQuickGrants() {
+    const row = byId('inbox-quick-grants');
+    row.replaceChildren();
+    const previewNote = byId('inbox-preview-note');
+    previewNote.replaceChildren();
+    const grantBar = byId('grant-connect-form').closest('.grant-bar');
+    if (grantBar) grantBar.hidden = isPreview;
+
+    if (isPreview || !state.ownerToken || !state.status?.demo) {
+      row.hidden = true;
+      return;
+    }
+
+    row.hidden = false;
+    row.append(el('span', 'Demo shortcuts:', 'field-hint'));
+    const workBtn = el('button', 'Load Work AI (demo)', 'btn btn-secondary btn-sm');
+    workBtn.type = 'button';
+    workBtn.addEventListener('click', () => runWithNotice(async () => {
+      const done = setBusy(workBtn, true, 'Loading…');
+      try { await launchDemoGrant('work'); } finally { done(); }
+    }));
+    const personalBtn = el('button', 'Load Personal AI (demo)', 'btn btn-secondary btn-sm');
+    personalBtn.type = 'button';
+    personalBtn.addEventListener('click', () => runWithNotice(async () => {
+      const done = setBusy(personalBtn, true, 'Loading…');
+      try { await launchDemoGrant('personal'); } finally { done(); }
+    }));
+    row.append(workBtn, personalBtn);
+  }
+
+  function renderInboxFilters() {
+    const wrap = byId('filters-wrap');
+    const container = byId('filters');
+    container.replaceChildren();
+
+    if (!state.clientAccounts.length) {
+      wrap.hidden = true;
+      byId('searchForm').hidden = true;
+      return;
+    }
+
+    wrap.hidden = false;
+    byId('searchForm').hidden = !state.clientAccounts.some(a => a.allowed_operations.includes('search'));
+    const readable = state.clientAccounts.filter(a => a.allowed_operations.includes('read'));
+    byId('exact-read').hidden = !readable.length || !byId('searchForm').hidden;
+    byId('exact-account').replaceChildren(...readable.map(a => new Option(a.label + ' · ' + a.identity, a.id)));
+    byId('clear-client').hidden = false;
+    byId('client-connected-pill').textContent = 'Connected · ' + state.clientAccounts.length + (state.clientAccounts.length === 1 ? ' account' : ' accounts');
+
+    for (const acct of state.clientAccounts) {
+      const meta = providerMeta(acct.provider);
+      const pill = el('label', undefined, 'filter-pill');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.value = acct.id;
+      cb.disabled = !acct.allowed_operations.includes('search');
+      cb.checked = !cb.disabled;
+      cb.addEventListener('change', () => runWithNotice(() => searchInbox(false)));
+      pill.append(cb, makeIcon(meta.icon), el('span', acct.label + ' · ' + acct.mode));
+      container.append(pill);
+    }
+  }
+
+  function selectedFilterIds() {
+    return [...byId('filters').querySelectorAll('input:checked')].map(i => i.value);
+  }
+
+  async function watchClient(session, signal) {
+    while (!signal.aborted) {
+      try {
+        const fresh = await clientCall('watch', {}, signal);
+        if (signal.aborted) return;
+        state.clientHeartbeat = Date.now();
+        enforceTimeout();
+        if (fresh.id !== session.id || JSON.stringify(fresh.accounts) !== JSON.stringify(session.accounts)) {
+          clearClientSession(false);
+          showNotice('Access changed. Reconnect to reload the inbox.', 'warn');
+          return;
+        }
+      } catch (error) {
+        if (signal.aborted || error instanceof StaleSession) return;
+        state.clientHeartbeat = 0;
+        await new Promise(resolve => setTimeout(resolve, 4000));
+      }
+    }
+  }
+
+  async function connectClientGrant(explicitToken) {
+    const token = (explicitToken !== undefined ? explicitToken : byId('token').value).trim();
+    if (!token) {
+      byId('token').focus();
+      throw new Error('Enter a client grant token first.');
+    }
+    const btn = byId('connect');
+    const done = setBusy(btn, true, 'Connecting…');
+    clearClientSession(true);
+    state.clientToken = token;
+    try {
+      const session = await clientCall('session');
+      state.clientId = session.id;
+      state.clientExpires = session.ends_at;
+      state.clientAccounts = session.accounts;
+      state.clientHeartbeat = Date.now();
+      state.clientWatch = new AbortController();
+      watchClient(session, state.clientWatch.signal);
+      lastInteraction = Date.now();
+      renderInboxFilters();
+      if (!byId('searchForm').hidden) await searchInbox(false);
+      else byId('results').replaceChildren(el('p', 'Search is off for this grant. Open an item using its exact provider ID.', 'empty-card'));
+    } catch (err) {
+      if (!(err instanceof StaleSession)) {
+        clearClientSession(false);
+      }
+      throw err;
+    } finally {
+      done();
+    }
+  }
+
+  async function searchInbox(more = false) {
+    const generation = ++state.searchEpoch;
+    const q = byId('q').value;
+    const ids = selectedFilterIds();
+    const resultsEl = byId('results');
+    const moreSlot = byId('more-slot');
+
+    if (q !== state.lastQuery) more = false;
+    if (!more) {
+      state.detailEpoch++;
+      state.activeItemKey = '';
+      byId('detail').replaceChildren();
+      state.cursors = {};
+      resultsEl.replaceChildren();
+      moreSlot.replaceChildren();
+      byId('statuses').replaceChildren();
+    }
+    state.lastQuery = q;
+
+    const selected = more ? ids.filter(id => state.cursors[id]) : ids;
+    const searchBtn = byId('search-submit');
+    const restoreSearch = setBusy(searchBtn, true, 'Searching…');
+    try {
+      const data = await clientCall('search', { query: q, accounts: selected, cursors: state.cursors });
+      if (generation !== state.searchEpoch) throw new StaleSession();
+
+      const statusesEl = byId('statuses');
+      if (!more) statusesEl.replaceChildren();
+      const okRow = statusesEl.querySelector('.statuses-ok-row') || el('div', undefined, 'statuses-ok-row');
+
+      for (const s of data.accounts || []) {
+        if (s.status === 'ok') state.cursors[s.account_id] = s.cursor;
+        for (const old of statusesEl.querySelectorAll('[data-status-id]')) {
+          if (old.dataset.statusId === s.account_id) old.remove();
+        }
+        const acct = state.clientAccounts.find(x => x.id === s.account_id);
+        const label = acct?.label || s.account_id;
+        if (s.status === 'ok') {
+          const ok = el('span', label + ' · ok', 'pill pill-ok');
+          ok.dataset.statusId = s.account_id;
+          okRow.append(ok);
+        } else {
+          const msg = label + ' — ' + s.status + (s.reason ? ' · ' + s.reason : '');
+          const issue = el('div', msg, 'alert-warning');
+          issue.dataset.statusId = s.account_id;
+          statusesEl.append(issue);
+        }
+      }
+      if (okRow.childElementCount) statusesEl.append(okRow);
+
+      const seen = new Set([...resultsEl.querySelectorAll('.message-card')].map(c => c.dataset.itemKey));
+      for (const item of data.items || []) {
+        const meta = providerMeta(item.provider);
+        const itemKey = item.account_id + '::' + item.native_id;
+        if (seen.has(itemKey)) continue;
+        seen.add(itemKey);
+        const card = el('article', undefined, 'message-card' + (state.activeItemKey === itemKey ? ' is-active' : ''));
+        card.dataset.itemKey = itemKey;
+        const stamp = Date.parse(item.date);
+        card.dataset.stamp = Number.isNaN(stamp) ? '-Infinity' : String(stamp);
+
+        const top = el('div', undefined, 'message-card-top');
+        const source = el('span', undefined, 'message-source');
+        source.append(makeIcon(meta.icon), el('span', item.account_label + ' · ' + meta.name + ' · ' + item.mode));
+        top.append(source, el('time', formatDate(item.date), 'message-date'));
+
+        const excerpt = (item.summary || '').slice(0, 220);
+        const openBtn = el('button', 'Open item', 'btn btn-secondary btn-sm');
+        openBtn.type = 'button';
+        openBtn.addEventListener('click', () => runWithNotice(() => openInboxItem(item, openBtn)));
+
+        const foot = el('div', undefined, 'row-between');
+        foot.append(el('span', item.sender || '', 'message-sender'));
+        if (state.clientAccounts.find(a => a.id === item.account_id)?.allowed_operations.includes('read')) foot.append(openBtn);
+        else foot.append(el('span', 'Search only', 'pill'));
+
+        card.append(top, el('h3', item.title), el('p', excerpt, 'message-excerpt'), foot);
+        const older = [...resultsEl.children].find(row => Number(row.dataset.stamp) < Number(card.dataset.stamp));
+        resultsEl.insertBefore(card, older || null);
+      }
+
+      resultsEl.querySelector('.empty-card')?.remove();
+      if (!seen.size) {
+        const empty = el('div', undefined, 'empty-card');
+        empty.append(el('p', Object.values(state.cursors).some(Boolean) ? 'No permitted items on this page. Try the next page.' :
+          !ids.length ? 'Choose an account to search.' : 'No matching items in selected accounts.'));
+        if (q.trim()) {
+          const clearQ = el('button', 'Clear search filter', 'btn btn-secondary btn-sm');
+          clearQ.type = 'button';
+          clearQ.addEventListener('click', () => {
+            byId('q').value = '';
+            runWithNotice(() => searchInbox(false));
+          });
+          empty.append(clearQ);
+        }
+        resultsEl.append(empty);
+      }
+
+      moreSlot.replaceChildren();
+      if (Object.values(state.cursors).some(Boolean)) {
+        const moreBtn = el('button', 'Load next results', 'btn btn-secondary');
+        moreBtn.id = 'more';
+        moreBtn.type = 'button';
+        moreBtn.addEventListener('click', () => runWithNotice(() => searchInbox(true)));
+        moreSlot.append(moreBtn);
+      }
+    } finally {
+      restoreSearch();
+    }
+  }
+
+  async function openInboxItem(item, triggerBtn) {
+    const generation = ++state.detailEpoch;
+    const epoch = state.clientEpoch;
+    const detailRoot = byId('detail');
+    const restoreBtn = setBusy(triggerBtn, true, 'Opening…');
+
+    detailRoot.replaceChildren(el('div', 'Loading item…', 'reader-card muted'));
+    try {
+      const a = await clientCall('read', { account_id: item.account_id, native_id: item.native_id });
+      if (generation !== state.detailEpoch || epoch !== state.clientEpoch) throw new StaleSession();
+
+      state.activeItemKey = item.account_id + '::' + item.native_id;
+      for (const c of byId('results').querySelectorAll('.message-card')) {
+        c.classList.toggle('is-active', c.dataset.itemKey === state.activeItemKey);
+      }
+
+      detailRoot.replaceChildren();
+      const card = el('article', undefined, 'reader-card');
+      const meta = providerMeta(a.provider);
+
+      const top = el('div', undefined, 'row-between');
+      const badge = el('span', undefined, 'pill pill-navy');
+      badge.append(makeIcon(meta.icon), el('span', a.account_identity + ' · ' + a.mode));
+      const closeBtn = el('button', 'Close', 'btn btn-ghost btn-sm');
+      closeBtn.type = 'button';
+      closeBtn.addEventListener('click', () => {
+        state.detailEpoch++;
+        state.activeItemKey = '';
+        detailRoot.replaceChildren();
+        for (const c of byId('results').querySelectorAll('.message-card')) c.classList.remove('is-active');
+      });
+      top.append(badge, closeBtn);
+
+      card.append(top, el('h2', a.title));
+
+      const metaRow = el('div', undefined, 'row-wrap');
+      if (a.sender) metaRow.append(el('span', 'From: ' + a.sender, 'field-hint'));
+      if (a.date) metaRow.append(el('span', formatDate(a.date), 'field-hint'));
+      if (typeof a.url === 'string' && a.url.startsWith('https://')) {
+        const ext = el('a', 'Open source', 'btn btn-ghost btn-sm');
+        ext.href = a.url;
+        ext.target = '_blank';
+        ext.rel = 'noopener noreferrer';
+        metaRow.append(ext);
+      }
+      if (metaRow.childElementCount) card.append(metaRow);
+
+      if (a.reply_to && a.reply_to !== a.sender) {
+        card.append(el('div', 'Reply destination differs from sender: ' + a.reply_to, 'alert-warning'));
+      }
+
+      card.append(el('div', a.summary || '', 'reader-body'));
+
+      const cap = a.kind === 'issue' ? 'comment' : 'reply';
+      const acctInfo = state.clientAccounts.find(x => x.id === a.account_id);
+      if (acctInfo?.allowed_operations?.includes(cap)) {
+        const composer = el('div', undefined, 'reader-composer');
+        const textarea = el('textarea');
+        textarea.placeholder = 'Write a reply or comment…';
+        textarea.setAttribute('aria-label', 'Reply or comment body');
+
+        const sendBtn = el('button', 'Request approval', 'btn btn-primary');
+        sendBtn.type = 'button';
+        sendBtn.addEventListener('click', () => runWithNotice(async () => {
+          if (epoch !== state.clientEpoch || generation !== state.detailEpoch) throw new StaleSession();
+          const bodyVal = textarea.value;
+          const doneSend = setBusy(sendBtn, true, 'Submitting…');
+          try {
+            const result = await clientCall('propose_action', {
+              account_id: a.account_id,
+              native_id: a.native_id,
+              action: cap,
+              body: bodyVal
+            });
+            textarea.value = '';
+            showNotice(result.status, 'success');
+            if (state.ownerToken) {
+              refreshOwnerData().catch(() => {});
+            }
+          } finally {
+            doneSend();
+          }
+        }));
+
+        composer.append(
+          el('span', cap === 'comment' ? 'Propose issue comment' : 'Propose reply', 'field'),
+          textarea,
+          el('span', 'Nothing is sent automatically. Proposals wait in Approvals & Audit for owner sign-off (expires in 15 min).', 'field-hint'),
+          sendBtn
+        );
+        card.append(composer);
+      } else {
+        const roNote = el('div', undefined, 'reader-composer');
+        roNote.append(
+          el('span', 'Read-only item — write proposals are not enabled for this account or grant.', 'field-hint')
+        );
+        card.append(roNote);
+      }
+
+      detailRoot.append(card);
+      if (window.innerWidth <= 960) {
+        card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' });
+      }
+    } catch (error) {
+      if (generation === state.detailEpoch && epoch === state.clientEpoch) detailRoot.replaceChildren();
+      throw error;
+    } finally {
+      restoreBtn();
+    }
+  }
+
+  byId('token').addEventListener('input', () => {
+    clearClientSession(true);
+    clearNotice();
+  });
+
+  byId('toggle-client-token').addEventListener('click', () => {
+    const input = byId('token');
+    const btn = byId('toggle-client-token');
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.textContent = show ? 'Hide' : 'Show';
+  });
+
+  byId('grant-connect-form').addEventListener('submit', event => {
+    event.preventDefault();
+    runWithNotice(() => connectClientGrant());
+  });
+
+  byId('connect').addEventListener('click', () => runWithNotice(() => connectClientGrant()));
+  byId('clear-client').addEventListener('click', () => {
+    clearClientSession(false);
+    clearNotice();
+  });
+
+  byId('searchForm').addEventListener('submit', event => {
+    event.preventDefault();
+    runWithNotice(() => searchInbox(false));
+  });
+  byId('exact-read').addEventListener('submit', event => {
+    event.preventDefault();
+    runWithNotice(() => openInboxItem({ account_id: byId('exact-account').value, native_id: byId('exact-id').value.trim() }, event.submitter));
+  });
+
+  /* -------------------- Tab 4: Approvals & Audit -------------------- */
+  function renderApprovals() {
+    const actions = byId('approvals-actions');
+    const ws = byId('approvals-workspace');
+
+    if (isPreview || !state.ownerToken) {
+      actions.hidden = true;
+      ws.hidden = true;
+      return;
+    }
+
+    actions.hidden = false;
+    ws.hidden = false;
+
+    const summary = byId('mode-summary-card');
+    summary.replaceChildren();
+    const st = state.status || {};
+    const modeLabel = st.demo
+      ? 'Demo mode — synthetic data only; live connections disabled'
+      : st.live_writes
+        ? 'Live mode — writes enabled (--enable-live-writes)'
+        : 'Live read-only beta — write proposals disabled';
+    summary.append(
+      el('div', undefined, 'stack'),
+      el('span', modeLabel, 'pill ' + (st.demo ? 'pill-demo' : st.live_writes ? 'pill-warn' : 'pill-ok'))
+    );
+    summary.firstChild.append(
+      el('strong', 'Broker posture'),
+      el('span', 'Approvals execute once and verify target recipients before sending.', 'field-hint')
+    );
+
+    const pendingList = byId('pending-list');
+    pendingList.replaceChildren();
+    byId('pending-count').textContent = state.pending.length + ' pending';
+
+    if (!state.pending.length) {
+      const empty = el('div', undefined, 'empty-card');
+      empty.append(
+        el('h3', 'No pending actions'),
+        el('p', 'Write proposals submitted by AI clients or Unified inbox appear here for explicit owner approval.')
+      );
+      pendingList.append(empty);
+    }
+
+    for (const p of state.pending) {
+      const pv = typeof p.preview === 'string' ? JSON.parse(p.preview || '{}') : (p.preview || {});
+      const card = el('article', undefined, 'proposal-card');
+
+      const head = el('div', undefined, 'row-between');
+      const badges = el('div', undefined, 'row-wrap');
+      badges.append(
+        el('span', p.action, 'pill pill-cobalt'),
+        el('strong', p.label),
+        el('span', p.mode, 'pill ' + (p.mode === 'demo' ? 'pill-demo' : 'pill-ok'))
+      );
+      head.append(badges, el('span', p.identity, 'field-hint'));
+
+      const meta = el('dl', undefined, 'proposal-meta');
+      meta.append(
+        el('dt', 'Client'), el('dd', p.grant_name),
+        el('dt', 'Expires'), el('dd', new Date(p.expires * 1000).toLocaleTimeString()),
+        el('dt', 'Target'), el('dd', pv.title || p.native_id),
+        el('dt', 'Recipient'), el('dd', pv.recipient || 'Unknown'),
+        el('dt', 'Source ID'), el('dd', p.native_id)
+      );
+
+      card.append(head, meta);
+
+      if (pv.sender && pv.recipient && pv.sender !== pv.recipient) {
+        card.append(
+          el('div', 'Warning: Reply-To (' + pv.recipient + ') differs from sender (' + pv.sender + ').', 'alert-warning')
+        );
+      }
+
+      card.append(el('p', p.body, 'proposal-body'));
+
+      const btnRow = el('div', undefined, 'row-wrap');
+      const approveBtn = el('button', 'Approve ' + p.action, 'btn btn-primary');
+      approveBtn.type = 'button';
+      approveBtn.addEventListener('click', () => runWithNotice(async () => {
+        const bodyNodes = [
+          el('p', 'Send this ' + p.action + ' to ' + (pv.recipient || 'target') + ' from ' + p.identity + '?')
+        ];
+        if (pv.sender && pv.recipient && pv.sender !== pv.recipient) {
+          bodyNodes.push(el('div', 'Warning: Reply-To (' + pv.recipient + ') differs from sender (' + pv.sender + ').', 'alert-warning'));
+        }
+        bodyNodes.push(el('div', p.body, 'proposal-body'));
+
+        const ok = await askConfirm({
+          title: 'Approve ' + p.action + '?',
+          proposalId: p.id,
+          bodyNodes,
+          confirmText: 'Confirm approve',
+          danger: false
+        });
+        if (!ok) return;
+        const done = setBusy(approveBtn, true, 'Approving…');
+        try {
+          const res = await ownerCall('approve', { id: p.id });
+          await refreshOwnerData();
+          const tone = res.status === 'sent' || res.status === 'simulated' ? 'success' : 'warn';
+          showNotice(res.status, tone);
+        } finally {
+          done();
+        }
+      }));
+
+      const rejectBtn = el('button', 'Reject', 'btn btn-danger-outline');
+      rejectBtn.type = 'button';
+      rejectBtn.addEventListener('click', () => runWithNotice(async () => {
+        const ok = await askConfirm({
+          title: 'Reject pending ' + p.action + '?',
+            proposalId: p.id,
+          bodyNodes: [
+            el('p', 'This pending ' + p.action + ' to ' + (pv.recipient || 'target') + ' will be permanently deleted.')
+          ],
+          confirmText: 'Confirm reject',
+          danger: true
+        });
+        if (!ok) return;
+        const done = setBusy(rejectBtn, true, 'Rejecting…');
+        try {
+          const res = await ownerCall('reject', { id: p.id });
+          await refreshOwnerData();
+          showNotice(res.status, 'info');
+        } finally {
+          done();
+        }
+      }));
+
+      btnRow.append(approveBtn, rejectBtn);
+      card.append(btnRow);
+      pendingList.append(card);
+    }
+
+    const auditList = byId('audit-list');
+    auditList.replaceChildren();
+    byId('audit-count').textContent = state.audit.length + ' events';
+
+    if (!state.audit.length) {
+      auditList.append(el('p', 'No audit events recorded yet.', 'muted'));
+    } else {
+      for (const e of state.audit) {
+        const row = el('div', undefined, 'audit-row');
+        const main = el('div', undefined, 'audit-main');
+        const who = (e.grant_name || e.grant_id) + ' → ' + (e.account_label || e.account_id || 'broker');
+        main.append(el('strong', who), el('span', e.at, 'audit-time'));
+
+        const outcomeTone = ['ok', 'sent', 'simulated'].includes(e.outcome)
+          ? 'pill-ok'
+          : e.outcome === 'proposed'
+            ? 'pill-cobalt'
+            : 'pill-warn';
+        const tags = el('div', undefined, 'row-wrap');
+        tags.append(el('span', e.event + ' → ' + e.outcome, 'pill ' + outcomeTone));
+        row.append(main, tags);
+        auditList.append(row);
+      }
+    }
+  }
+
+  byId('refresh-approvals').addEventListener('click', () => runWithNotice(async () => {
+    const done = setBusy(byId('refresh-approvals'), true, 'Refreshing…');
+    try { await refreshOwnerData(); } finally { done(); }
+  }));
+
+  byId('purge-expired').addEventListener('click', () => runWithNotice(async () => {
+    const btn = byId('purge-expired');
+    const done = setBusy(btn, true, 'Purging…');
+    try {
+      const counts = await ownerCall('purge', {});
+      const total = Object.values(counts).reduce((a, b) => a + b, 0);
+      await refreshOwnerData();
+      showNotice('Purged ' + total + ' expired record(s).', 'success');
+    } finally {
+      done();
+    }
+  }));
+
+  /* -------------------- Global Copy Endpoint & Init -------------------- */
+  let epCopyTimer;
+  byId('copy-endpoint').addEventListener('click', async () => {
+    const cap = byId('copy-endpoint').querySelector('span');
+    await copyText(endpointUrl, cap, byId('endpointUrl'));
+    clearTimeout(epCopyTimer);
+    epCopyTimer = setTimeout(() => { cap.textContent = 'Copy'; }, 2200);
+  });
+
+  function actionButton(label, action, className = 'btn btn-secondary btn-sm') {
+    const button = el('button', label, className);
+    button.type = 'button';
+    button.addEventListener('click', () => runWithNotice(() => action(button)));
+    return button;
+  }
+
+  function revealEntry(tab, key, id) {
+    setTab(tab);
+    const node = [...document.querySelectorAll(tab === 'access' ? '.grant-card' : '.account-tile')].find(entry => entry.dataset[key] === id);
+    if (node) {
+      node.tabIndex = -1;
+      node.focus();
+      node.scrollIntoView({ block: 'center' });
+    }
+  }
+
+  function renderOverview() {
+    const panel = byId('overview-content');
+    panel.replaceChildren();
+    byId('revoke-all').hidden = true;
+    if (!isPreview && !state.ownerToken) return;
+    const accounts = isPreview ? state.previewAccounts : state.accounts;
+    const grants = (isPreview ? state.previewGrants : state.grants).filter(g => !g.revoked && !g.expired);
+    byId('revoke-all').hidden = isPreview || !grants.length;
+    if (state.pending.length) {
+      panel.append(actionButton('Review pending proposals (' + state.pending.length + ')', () => setTab('approvals'), 'btn btn-primary'));
+    }
+    const expiring = grants.filter(g => g.ends_at && g.ends_at * 1000 < Date.now() + 86400000);
+    for (const g of expiring) panel.append(actionButton(g.name + ' expires ' + new Date(g.ends_at * 1000).toLocaleString(), () => revealEntry('access', 'grantId', g.id)));
+    if (!accounts.length || !grants.length) {
+      const guide = el('div', undefined, 'setup-guide');
+      guide.append(el('h2', accounts.length ? 'Choose what to share' : 'Get your first client connected'));
+      const steps = el('ol');
+      for (const [text, go] of [
+        ['Connect an account', () => setTab('accounts')],
+        ['Choose an AI client', () => byId('open-connect-ai').click()],
+        ['Review client permissions', () => setTab('access')]
+      ]) {
+        const row = el('li');
+        row.append(actionButton(text, go));
+        steps.append(row);
+      }
+      guide.append(steps);
+      panel.append(guide);
+    }
+    if (!accounts.length) return;
+    const scroll = el('div', undefined, 'matrix-wrap');
+    scroll.tabIndex = 0;
+    const table = el('table', undefined, 'access-matrix');
+    table.createCaption().textContent = 'Account access';
+    const head = table.createTHead().insertRow();
+    head.append(el('th', 'Account'), el('th', 'Last check'));
+    const columns = grants.map(g => ({
+      ...g, ids: Array.isArray(g.accounts) ? g.accounts : JSON.parse(g.accounts),
+      ops: Array.isArray(g.permissions) ? g.permissions : JSON.parse(g.permissions),
+      limits: JSON.parse(g.restrictions || '{}')
+    }));
+    for (const g of columns) {
+      const th = el('th');
+      th.append(actionButton(g.name, () => revealEntry('access', 'grantId', g.id), 'matrix-link'));
+      head.append(th);
+    }
+    const body = table.createTBody();
+    for (const a of accounts) {
+      const row = body.insertRow();
+      const th = el('th');
+      th.scope = 'row';
+      const label = el('div', undefined, 'matrix-account');
+      const title = el('div');
+      title.append(el('strong', a.label), el('small', a.identity, 'field-hint'));
+      label.append(makeIcon(providerMeta(a.provider).icon), title);
+      th.append(label);
+      row.append(th);
+      const health = row.insertCell();
+      const recent = state.audit.find(e => e.account_id === a.id && ['diagnostic', 'search', 'read'].includes(e.event) && e.outcome !== 'denied');
+      if (isPreview) health.append(el('span', 'Sample', 'pill'));
+      else {
+        const test = actionButton(recent ? (recent.outcome === 'ok' ? 'Available' : 'Check again') : 'Check now', async button => {
+          const reset = setBusy(button, true, 'Checking…');
+          try {
+            const result = await ownerCall('diagnose', { id: a.id });
+            await refreshOwnerData(true);
+            showNotice(a.label + ' · ' + result.message, result.status === 'ok' ? 'success' : 'warn');
+          } finally { reset(); }
+        }, 'check-account ' + (!recent ? '' : recent.outcome === 'ok' ? 'check-ok' : 'check-warn'));
+        test.title = 'Verify identity for ' + a.label;
+        health.append(test);
+        if (recent) health.append(el('small', formatDate(recent.at.replace(' ', 'T') + 'Z'), 'field-hint'));
+      }
+      for (const grant of columns) {
+        const cell = row.insertCell();
+        const ops = grant.ids.includes(a.id) ? grant.ops.filter(op => a.capabilities.includes(op)) : [];
+        if (!ops.length) {
+          cell.append(el('span', 'No access', 'field-hint'));
+          continue;
+        }
+        for (const op of ops) cell.append(el('span', op === 'reply' || op === 'comment' ? 'Propose ' + op : op, 'matrix-op'));
+        if (grant.limits[a.id]) cell.append(el('small', 'Only ' + grant.limits[a.id].join(', '), 'field-hint'));
+      }
+    }
+    scroll.append(table);
+    panel.append(scroll);
+    if (state.audit.length) {
+      const activity = el('section', undefined, 'overview-activity');
+      activity.append(el('h2', 'Recent activity'));
+      for (const e of state.audit.slice(0, 4)) {
+        const line = el('div');
+        line.append(el('time', formatDate(e.at.replace(' ', 'T') + 'Z')), el('span', e.grant_name || 'Owner'),
+          el('span', e.account_label || 'Workspace'), el('strong', e.event + ' · ' + e.outcome));
+        activity.append(line);
+      }
+      panel.append(activity);
+    }
+  }
+
+  byId('revoke-all').addEventListener('click', () => runWithNotice(async () => {
+    const confirmed = await askConfirm({
+      title: 'Revoke all access?',
+      bodyNodes: [el('p', 'This cancels pending approvals and ends every client grant. Clients will need fresh authorisation. Accounts stay connected. Already dispatched requests may still finish.')],
+      confirmText: 'Revoke every grant', danger: true
+    });
+    if (!confirmed) return;
+    await ownerCall('revoke_all', { confirm: true });
+    clearClientSession(false);
+    state.lastCreatedGrant = null;
+    state.grants.forEach(g => { g.revoked = 1; });
+    state.pending = [];
+    renderAll();
+    await refreshOwnerData();
+    showNotice('All client access revoked.', 'success');
+  }));
+
+  const finder = byId('find-dialog');
+  const findInput = byId('find-input');
+  function updateFind() {
+    const query = findInput.value.trim().toLowerCase();
+    const choices = Object.entries(TAB_MAP).map(([key, tab]) => [byId(tab.btnId).innerText, () => setTab(key)]);
+    for (const a of isPreview ? state.previewAccounts : state.accounts) {
+      choices.push([a.label + ' · ' + a.identity, () => revealEntry('accounts', 'accountId', a.id)]);
+    }
+    for (const g of isPreview ? state.previewGrants : state.grants) {
+      choices.push([g.name + (g.revoked ? ' · Revoked' : g.expired ? ' · Expired' : ' · AI Access'), () => revealEntry('access', 'grantId', g.id)]);
+    }
+    const results = choices.filter(([label]) => label.toLowerCase().includes(query)).slice(0, 15);
+    if (query && state.clientToken && !byId('searchForm').hidden) results.push(['Search inbox for “' + findInput.value + '”', async () => {
+      setTab('inbox');
+      byId('q').value = findInput.value;
+      await searchInbox();
+    }]);
+    byId('find-results').replaceChildren(...results.map(([label, go]) => actionButton(label, () => {
+      finder.close();
+      return go();
+    }, 'btn btn-ghost')));
+    if (!results.length) byId('find-results').append(el('p', 'No matches in this workspace.'));
+  }
+  byId('find').addEventListener('click', () => {
+    findInput.value = '';
+    updateFind();
+    finder.showModal();
+    findInput.focus();
+  });
+  byId('find-close').addEventListener('click', () => finder.close());
+  findInput.addEventListener('input', updateFind);
+  findInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') byId('find-results').querySelector('button')?.click();
+  });
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      byId('find').click();
+    }
+  });
+  function applyTheme(dark) {
+    document.documentElement.classList.toggle('dark', dark);
+    byId('theme').setAttribute('aria-pressed', String(dark));
+    byId('theme').textContent = dark ? 'Light mode' : 'Dark mode';
+  }
+  applyTheme(matchMedia('(prefers-color-scheme: dark)').matches);
+  byId('theme').addEventListener('click', () => applyTheme(!document.documentElement.classList.contains('dark')));
+
+  let lastInteraction = Date.now();
+  let syncing = false;
+  let syncError = false;
+  function enforceTimeout() {
+    if ((state.ownerToken || state.clientToken) && Date.now() - lastInteraction >= 15 * 60000) {
+      lockOwner(false);
+      showNotice('Workspace locked after 15 minutes of inactivity.');
+    }
+    if (state.clientExpires && state.clientExpires * 1000 <= Date.now()) {
+      clearClientSession(false);
+      showNotice('Client grant expired.', 'warn');
+    }
+  }
+  for (const event of ['keydown', 'pointerdown', 'wheel', 'input']) document.addEventListener(event, () => {
+    enforceTimeout();
+    lastInteraction = Date.now();
+  }, { capture: true, passive: true });
+  async function syncWorkspace(event) {
+    enforceTimeout();
+    if (syncing || document.hidden || isPreview || (!state.ownerToken && !state.clientToken)) return;
+    const now = Date.now();
+    // Healthy watches already notify on changes. Reconcile on visibility,
+    // time-based expiration, or a watch that missed its 20-second heartbeat.
+    const force = Boolean(event) || syncError;
+    const expired = state.pending.some(p => p.expires * 1000 <= now) ||
+      state.grants.some(g => !g.revoked && !g.expired && g.ends_at && g.ends_at * 1000 <= now);
+    syncing = true;
+    try {
+      if (state.clientToken && state.clientId && (force || now - state.clientHeartbeat > 25000)) {
+        const session = await clientCall('session');
+        state.clientHeartbeat = Date.now();
+        if (session.id !== state.clientId || JSON.stringify(session.accounts) !== JSON.stringify(state.clientAccounts)) {
+          clearClientSession(false);
+          showNotice('Permissions changed. Reconnect to reload the inbox.');
+        }
+      }
+      if (state.ownerToken && (force || expired || now - state.ownerHeartbeat > 25000)) await refreshOwnerData(true);
+      if (syncError) showNotice('Broker reconnected.', 'success');
+      syncError = false;
+    } catch (error) {
+      if (error instanceof StaleSession) return;
+      if (!syncError) showNotice(error instanceof TypeError ? 'Broker unavailable. Retrying automatically…' : error.message, 'warn');
+      syncError = error instanceof TypeError;
+    } finally { syncing = false; }
+  }
+  setInterval(syncWorkspace, 4000);
+  document.addEventListener('visibilitychange', syncWorkspace);
+  window.addEventListener('pagehide', () => { if (!isPreview) lockOwner(false); });
+
+  function renderAll() {
+    renderTopbar();
+    renderOverview();
+    placeUnlockCard();
+    renderAccounts();
+    renderAccess();
+    renderInboxQuickGrants();
+    renderApprovals();
+  }
+
+  function resolveInitialTab() {
+    const hash = location.hash.replace(/^#/, '');
+    if (hash === 'manage') return 'approvals';
+    if (TAB_MAP[hash]) return hash;
+    return isConsolePath ? 'inbox' : 'accounts';
+  }
+
+  clearClientSession(false);
+  setTab(resolveInitialTab(), false);
+  renderAll();
+})();

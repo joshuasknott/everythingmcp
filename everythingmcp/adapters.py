@@ -1,26 +1,9 @@
-import base64, json, os, re, urllib.parse as url, urllib.request as request, urllib.error
+import base64, os, re
 from datetime import datetime, timezone
 from email.utils import getaddresses
 
-class ProviderError(Exception): pass
-
-def api(base, path, token, method='GET', data=None, headers=None):
-    req=request.Request(base+path, data=json.dumps(data).encode() if data is not None else None, method=method, headers={'Authorization':'Bearer '+token,'Accept':'application/json','Content-Type':'application/json','User-Agent':'EverythingMCP/1.0',**(headers or {})})
-    try:
-        # Do not follow redirects: credentials must never be forwarded.
-        class NoRedirect(request.HTTPRedirectHandler):
-            def redirect_request(self,*args,**kwargs): return None
-        with request.build_opener(NoRedirect).open(req,timeout=12) as r:
-            raw=r.read(5_000_001)
-            if len(raw)>5_000_000: raise ProviderError('Provider response too large')
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as e:
-        raise ProviderError({401:'Reconnect required',403:'Consent or provider access denied',429:'Provider rate limited'}.get(e.code,'Provider HTTP '+str(e.code))) from None
-    except (TimeoutError,OSError,ValueError): raise ProviderError('Provider unavailable') from None
-
-def query(d): return '?'+url.urlencode(d)
-def segment(s): return url.quote(str(s),safe='')
-def item(id,title,summary,date,kind,**extra): return dict(native_id=str(id),title=title or '(No subject)',summary=summary or '',date=date or '',kind=kind,**extra)
+from .provider import api, item, query, segment, ProviderError
+from .connectors import READ_ONLY
 
 def _clean_header(val): return re.sub(r'[\r\n]+',' ',str(val)).strip()
 
@@ -57,7 +40,8 @@ class Gmail:
             date=datetime.fromtimestamp(int(x['internalDate'])/1000,timezone.utc).isoformat()
         else:
             date=str(x.get('date') or x.get('receivedDateTime') or h.get('date') or '')
-        return item(x['id'],subject,body,date,'email',sender=sender,reply_to=reply_to,thread=x.get('threadId',''),message_id=h.get('message-id',x.get('messageId','')))
+        return item(x['id'],subject,body,date,'email',sender=sender,reply_to=reply_to,thread=x.get('threadId',''),message_id=h.get('message-id',x.get('messageId','')),
+                    _containers=x.get('labelIds'), _snippet=x.get('snippet'))
     def read(self,t,i):
         from .google_mcp import call_google_mcp
         res=call_google_mcp(_google_endpoint(self.endpoint),t,'get_message',{'id':str(i),'messageFormat':'PLAIN_TEXT'})
@@ -69,25 +53,38 @@ class Gmail:
         from .google_mcp import call_google_mcp
         args={'maxResults':10,'q':q or 'in:inbox','view':'THREAD_VIEW_MINIMAL'}
         if cursor: args['pageToken']=cursor
-        res=call_google_mcp(_google_endpoint(self.endpoint),t,'search_threads',args)
+        ordered=[]
+        def missing(res):
+            for th in res.get('threads',[])[:10]:
+                msgs=th.get('messages') or []
+                if msgs:
+                    latest=msgs[-1]
+                    if 'id' not in latest: continue
+                    if any(k in latest for k in ('payload','headers','subject','snippet','from','plainTextBody','textBody')):
+                        ordered.append(latest)
+                    else:
+                        ordered.append('message')
+                        yield 'get_message', {'id':str(latest['id']),'messageFormat':'PLAIN_TEXT'}
+                elif 'id' in th:
+                    ordered.append('thread')
+                    yield 'get_thread', {'id':str(th['id'])}
+        res,extras=call_google_mcp(_google_endpoint(self.endpoint),t,'search_threads',args,followups=missing)
+        fetched=iter(extras)
         items=[]
-        for th in res.get('threads',[]):
-            msgs=th.get('messages') or []
-            if msgs:
-                latest=msgs[-1]
-                if any(k in latest for k in ('payload','headers','subject','snippet','from','plainTextBody','textBody')):
-                    items.append(self._convert_message(latest))
-                elif 'id' in latest:
-                    items.append(self.read(t,latest['id']))
-            elif 'id' in th:
-                full=call_google_mcp(_google_endpoint(self.endpoint),t,'get_thread',{'id':str(th['id'])})
-                tmsgs=(full.get('thread') or full).get('messages') or []
-                if tmsgs:
-                    items.append(self._convert_message(tmsgs[-1]))
+        for entry in ordered:
+            if entry=='message':
+                full=next(fetched)
+                entry=full.get('message') or full
+            elif entry=='thread':
+                full=next(fetched)
+                msgs=(full.get('thread') or full).get('messages') or []
+                if not msgs: continue
+                entry=msgs[-1]
+            items.append(self._convert_message(entry))
         return items,res.get('nextPageToken')
-    def action(self,t,i,action,body):
+    def action(self,t,i,action,body,*,verified=None):
         from .google_mcp import call_google_mcp
-        x=self.read(t,i)
+        x=verified if verified is not None else self.read(t,i)
         if not x.get('reply_to'): raise ProviderError('Reply destination cannot be verified')
         addrs=[addr for _,addr in getaddresses([x['reply_to']]) if addr] or [_clean_header(x['reply_to'])]
         args={
@@ -115,6 +112,7 @@ class GoogleDrive:
             'file',
             sender=owner,
             url=f.get('webViewLink',''),
+            _containers=f.get('parents'), _snippet=f.get('contentSnippet'),
         )
     def search(self,t,q,cursor):
         from .google_mcp import call_google_mcp
@@ -130,9 +128,12 @@ class GoogleDrive:
         return [self._convert_file(f) for f in files if f.get('id') or f.get('fileId')],res.get('nextPageToken')
     def read(self,t,i):
         from .google_mcp import call_google_mcp
-        meta=call_google_mcp(_google_endpoint(self.endpoint),t,'get_file_metadata',{'fileId':str(i),'includeRichMetadata':True})
+        def content(meta):
+            obj=meta.get('file') or meta
+            if str(obj.get('id') or obj.get('fileId'))!=str(i): raise ProviderError('Unexpected Drive file')
+            yield 'read_file_content',{'fileId':str(i),'includeComments':True}
+        meta,(content_res,)=call_google_mcp(_google_endpoint(self.endpoint),t,'get_file_metadata',{'fileId':str(i),'includeRichMetadata':True},followups=content)
         file_obj=meta.get('file') if isinstance(meta.get('file'),dict) else meta
-        content_res=call_google_mcp(_google_endpoint(self.endpoint),t,'read_file_content',{'fileId':str(i),'includeComments':True})
         text=content_res.get('content') or content_res.get('text') or ''
         return self._convert_file(file_obj,content_text=text)
     def action(self,t,i,action,body):
@@ -201,14 +202,15 @@ class Outlook:
                 reply_addrs.append(addr)
             if valid:
                 extra['reply_to']=', '.join(reply_addrs) if reply_addrs else sender_addr
-        return item(x['id'],x.get('subject'),x.get('body',{}).get('content',x.get('bodyPreview','')),x.get('receivedDateTime'),'email',sender=sender_addr,**extra)
+        return item(x['id'],x.get('subject'),x.get('body',{}).get('content',x.get('bodyPreview','')),x.get('receivedDateTime'),'email',sender=sender_addr,
+                    _containers=[x.get('parentFolderId')], _snippet=x.get('bodyPreview'), **extra)
     def read(self,t,i): return self.convert(api(self.base,'/me/messages/'+segment(i),t,headers=self.headers))
     def search(self,t,q,cursor):
         if cursor:
             if not cursor.startswith(self.base+'/me/'): raise ProviderError('Invalid provider cursor')
             path=cursor[len(self.base):]
         else:
-            args={'$top':15}
+            args={'$top':15,'$select':'id,subject,bodyPreview,receivedDateTime,from,sender,parentFolderId'}
             if q: args['$search']='"'+q.replace('"','')+'"'
             else: args['$orderby']='receivedDateTime desc'
             path=('/me/messages' if q else '/me/mailFolders/inbox/messages')+query(args)
@@ -243,5 +245,13 @@ FIXTURES={
  'demo-outlook':[item('o-201','Budget approval','Finance needs your confirmation on the supplier quote.','2026-12-05T10:00:00Z','email',sender='finance@example.test')],
  'demo-github':[item('example/product#42','Improve retry handling','Add tests for partial account failure.','2026-12-04T14:00:00Z','issue',sender='dev-example')],
 }
+FIXTURES['demo-work-gmail'][0]['_containers']=['INBOX','Label_1']
+FIXTURES['demo-work-gmail'][1]['_containers']=['INBOX']
+FIXTURES['demo-personal-gmail'][0]['_containers']=['INBOX']
+FIXTURES['demo-gdrive'][0]['_containers']=['folder-1']
+FIXTURES['demo-outlook'][0]['_containers']=['folder-2']
 ADAPTERS={'gmail':Gmail(),'gdrive':GoogleDrive(),'gcalendar':GoogleCalendar(),'outlook':Outlook(),'github':GitHub()}
 CAPABILITIES={'gmail':['search','read','reply'],'gdrive':['search','read'],'gcalendar':['search','read'],'outlook':['search','read','reply'],'github':['search','read','comment']}
+
+ADAPTERS.update(READ_ONLY)
+CAPABILITIES.update({name:['search','read'] for name in READ_ONLY})

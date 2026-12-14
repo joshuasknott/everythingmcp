@@ -36,10 +36,11 @@
     </div>
     <div class="hero shell">
       <h1>All your accounts. <br>One MCP endpoint.</h1>
-      <p>Connect your accounts to your AI tools. You choose what each tool can search and read.</p>
+      <p>Give your AI access to work email, keep personal messages private, and change permissions from one local dashboard.</p>
       <div class="hero-actions">
-        <a class="start" href="#access">Try the demo <img src="/assets/arrow-right.svg" alt=""></a>
+        <a class="start" href="#access">Try permissions demo <img src="/assets/arrow-right.svg" alt=""></a>
         <a class="guide-link" href="/docs/#get-started">Set up locally <span aria-hidden="true">→</span></a>
+        <a class="guide-link" href="#walkthrough">Watch the demo</a>
       </div>
     </div>
   </div>
@@ -47,8 +48,8 @@
 </header>
 <main id="main" tabindex="-1">
   <section class="connections shell" id="connections" aria-labelledby="map-title">
-    <h2 id="map-title">Every provider. Every harness.</h2>
-    <p>Five providers have beta adapters. Pick a harness to try its permissions.</p>
+    <h2 id="map-title">One connection for your AI tools.</h2>
+    <p>Twelve connectors are available for local testing, including GitLab and Stripe. Pick an AI tool to try a sample permission set.</p>
     <p class="map-key"><span class="beta-mark" aria-hidden="true">✓</span> Beta adapter <span class="key-divider" aria-hidden="true">/</span> Unmarked providers have no adapter yet.</p>
     <div class="map">
       <div class="providers map-bank">
@@ -57,16 +58,16 @@
           <li><button type="button" class="map-icon" aria-label="Gmail · Beta adapter"><img src="/assets/gmail.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">✓</span><span class="map-tip" aria-hidden="true">Gmail<small>Beta adapter</small></span></button></li>
           <li><button type="button" class="map-icon" aria-label="Outlook · Beta adapter"><img src="/assets/outlook.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">✓</span><span class="map-tip" aria-hidden="true">Outlook<small>Beta adapter</small></span></button></li>
           <li><button type="button" class="map-icon" aria-label="Google Calendar · Beta adapter"><img src="/assets/calendar.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">✓</span><span class="map-tip" aria-hidden="true">Google Calendar<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Microsoft Teams · No adapter yet"><img src="/assets/teams.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Microsoft Teams<small>No adapter yet</small></span></button></li>
+          <li><button type="button" class="map-icon" aria-label="Microsoft Teams · Beta adapter"><img src="/assets/teams.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">&#10003;</span><span class="map-tip" aria-hidden="true">Microsoft Teams<small>Beta adapter</small></span></button></li>
           <li><button type="button" class="map-icon" aria-label="Zoom · No adapter yet"><img src="/assets/zoom.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Zoom<small>No adapter yet</small></span></button></li>
           <li><button type="button" class="map-icon" aria-label="Google Drive · Beta adapter"><img src="/assets/drive.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">✓</span><span class="map-tip" aria-hidden="true">Google Drive<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="OneDrive · No adapter yet"><img src="/assets/onedrive.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">OneDrive<small>No adapter yet</small></span></button></li>
+          <li><button type="button" class="map-icon" aria-label="OneDrive · Beta adapter"><img src="/assets/onedrive.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">&#10003;</span><span class="map-tip" aria-hidden="true">OneDrive<small>Beta adapter</small></span></button></li>
           <li><button type="button" class="map-icon" aria-label="Dropbox · No adapter yet"><img src="/assets/dropbox.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Dropbox<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Notion · No adapter yet"><img src="/assets/notion.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Notion<small>No adapter yet</small></span></button></li>
+          <li><button type="button" class="map-icon" aria-label="Notion · Beta adapter"><img src="/assets/notion.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">&#10003;</span><span class="map-tip" aria-hidden="true">Notion<small>Beta adapter</small></span></button></li>
           <li><button type="button" class="map-icon" aria-label="Confluence · No adapter yet"><img src="/assets/confluence.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Confluence<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Slack · No adapter yet"><img src="/assets/slack.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Slack<small>No adapter yet</small></span></button></li>
+          <li><button type="button" class="map-icon" aria-label="Slack · Beta adapter"><img src="/assets/slack.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">&#10003;</span><span class="map-tip" aria-hidden="true">Slack<small>Beta adapter</small></span></button></li>
           <li><button type="button" class="map-icon" aria-label="GitHub · Beta adapter"><img src="/assets/github.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">✓</span><span class="map-tip" aria-hidden="true">GitHub<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Linear · No adapter yet"><img src="/assets/linear.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Linear<small>No adapter yet</small></span></button></li>
+          <li><button type="button" class="map-icon" aria-label="Linear · Beta adapter"><img src="/assets/linear.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">&#10003;</span><span class="map-tip" aria-hidden="true">Linear<small>Beta adapter</small></span></button></li>
           <li><button type="button" class="map-icon" aria-label="Jira · No adapter yet"><img src="/assets/jira.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Jira<small>No adapter yet</small></span></button></li>
           <li><button type="button" class="map-icon" aria-label="Figma · No adapter yet"><img src="/assets/figma.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Figma<small>No adapter yet</small></span></button></li>
           <li><button type="button" class="map-icon" aria-label="Asana · No adapter yet"><img src="/assets/asana.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Asana<small>No adapter yet</small></span></button></li>
@@ -80,7 +81,7 @@
       <figure class="hub"><img src="/assets/mcp-hub.webp" alt="EverythingMCP" width="193" height="194"><figcaption>MCP endpoint</figcaption></figure>
       <img class="wires outputs" src="/assets/outputs.svg" alt="">
       <div class="harnesses map-bank">
-        <h3 id="harness-label">Harnesses</h3>
+        <h3 id="harness-label">AI tools</h3>
         <ul aria-labelledby="harness-label">
           <li><a class="map-icon" data-harness="codex" href="#access" aria-label="Try Codex permissions"><img src="/assets/codex.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Codex<small>Try permissions →</small></span></a></li>
           <li><a class="map-icon" data-harness="claude" href="#access" aria-label="Try Claude Code permissions"><img src="/assets/claude.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Claude Code<small>Try permissions →</small></span></a></li>
@@ -138,10 +139,10 @@
       </div>
     </section>
     <section id="access" class="access shell" aria-labelledby="access-title">
-      <h2 id="access-title" tabindex="-1">Choose what each harness can access.</h2>
-      <p class="access-description">Try a grant with sample accounts. In your local installation, you decide which accounts to share and can revoke access at any time.</p>
+      <h2 id="access-title" tabindex="-1">What can your AI see?</h2>
+      <p class="access-description">Try sharing a work inbox, switch to another AI tool, then compare the results. This demo uses fictional accounts and runs entirely in your browser.</p>
       <noscript><p>Enable JavaScript to change the preview, or <a href="/docs/">read the setup guide</a>.</p></noscript>
-      <label for="harness">Harness</label>
+      <label for="harness">AI tool</label>
       <div class="harness-picker">
         <img id="harness-icon" src="/assets/codex.svg" alt="" width="32" height="32">
         <select id="harness" disabled>
@@ -161,7 +162,10 @@
           <fieldset id="account-choices" disabled><legend>Accounts</legend>
             <label><input type="checkbox" value="gmail-work" checked><img src="/assets/gmail.svg" alt="" width="32" height="32"><span>Gmail · Work</span></label>
             <label><input type="checkbox" value="gmail-personal"><img src="/assets/gmail.svg" alt="" width="32" height="32"><span>Gmail · Personal</span></label>
+            <label><input type="checkbox" value="outlook-consulting"><img src="/assets/outlook.svg" alt="" width="32" height="32"><span>Outlook · Consulting</span></label>
             <label><input type="checkbox" value="github-studio" checked><img src="/assets/github.svg" alt="" width="32" height="32"><span>GitHub · Studio</span></label>
+            <label><input type="checkbox" value="gcalendar-work" checked><img src="/assets/calendar.svg" alt="" width="32" height="32"><span>Google Calendar · Work</span></label>
+            <label><input type="checkbox" value="gdrive-work"><img src="/assets/drive.svg" alt="" width="32" height="32"><span>Google Drive · Work</span></label>
           </fieldset>
           <fieldset id="operations" disabled><legend>Allowed operations</legend>
             <label><input type="checkbox" value="search" checked>Search</label>
@@ -173,17 +177,35 @@
           <ul id="shared">
             <li><img src="/assets/gmail.svg" alt="">Gmail · Work</li>
             <li><img src="/assets/github.svg" alt="">GitHub · Studio</li>
+            <li><img src="/assets/calendar.svg" alt="">Google Calendar · Work</li>
           </ul>
+          <div class="simulation" id="simulation" hidden>
+            <h3>Try a sample search</h3>
+            <input type="search" id="sample-query" placeholder="Try “Friday”" aria-label="Search permitted sample items">
+            <p id="sample-status"></p>
+            <div id="sample-results"></div>
+          </div>
         </div>
       </div>
-      <p class="trust">Provider tokens are stored encrypted on your machine. Each harness receives its own grant. Live connections are read-only by default.</p>
+      <p class="trust">Each AI tool gets its own grant. Live connections start read-only. Replies and comments require both opt-in and your approval. <a href="/docs/#connection-support">Check compatibility</a></p>
     </section>
   </div>
+  <section class="walkthrough shell" id="walkthrough" aria-labelledby="film-title">
+    <div>
+      <h2 id="film-title">From search to approval.</h2>
+      <p>Watch the local dashboard in action with sample data. A work client finds a roadmap email and drafts a reply. Revoking access clears the pending reply and records the decision in Activity.</p>
+      <a href="/docs/#get-started">Run the same demo locally</a>
+    </div>
+    <video controls playsinline preload="none" poster="/assets/demo-poster.jpg" aria-label="Silent screen recording of searching, requesting approval and revoking a demo grant">
+      <source src="/assets/demo.mp4" type="video/mp4">
+      <a href="/assets/demo.mp4">Download the demo video</a>
+    </video>
+  </section>
 </main>
 <footer class="landing-footer">
   <div class="shell">
     <div class="footer-setup"><h2>Connect your first account.</h2><a href="/docs/#get-started">Open setup guide <img src="/assets/arrow-right.svg" alt=""></a></div>
-    <div class="footer-links"><a class="brand reversed" href="/" aria-label="EverythingMCP home"><img src="/assets/brand.svg" alt="" width="32" height="32">everythingmcp</a><a href="https://github.com/joshuasknott/everythingmcp">Star on GitHub <img src="/assets/arrow-up-right.svg" alt=""></a></div>
+    <div class="footer-links"><a class="brand reversed" href="/" aria-label="EverythingMCP home"><img src="/assets/brand.svg" alt="" width="32" height="32">everythingmcp</a><a href="/docs/#privacy">Privacy and architecture</a><a href="https://github.com/joshuasknott/everythingmcp">Star on GitHub <img src="/assets/arrow-up-right.svg" alt=""></a></div>
   </div>
 </footer>
 <p id="copy-status" class="sr-only" role="status"></p>

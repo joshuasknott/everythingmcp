@@ -1,0 +1,47 @@
+name: Desktop packaging checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['desktop/**', 'everythingmcp/**', 'static/**', 'LICENSE', 'pyproject.toml', 'scripts/verify_msi.py', '.github/workflows/desktop.yml']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python setup.py bdist_msi
+          if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
+          $app = Get-Item 'build/exe.*/EverythingMCP.exe'
+          $installer = Get-Item 'dist/*.msi'
+          python ../scripts/verify_msi.py $installer.FullName $app.DirectoryName --native
+      - name: macOS disk image
+        if: runner.os == 'macOS'
+        run: |
+          python setup.py bdist_dmg
+          build/EverythingMCP.app/Contents/MacOS/EverythingMCP --self-test
+          hdiutil verify build/*.dmg
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: unsigned-${{ runner.os }}
+          path: |
+            desktop/build/*.dmg
+            desktop/dist/*.msi
+          if-no-files-found: error
+          retention-days: 5

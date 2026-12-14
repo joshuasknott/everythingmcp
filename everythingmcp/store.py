@@ -1,24 +1,56 @@
 import sqlite3, os, secrets, hashlib, json, pathlib, contextlib, time, threading
 from cryptography.fernet import Fernet
 from .adapters import ADAPTERS,CAPABILITIES,FIXTURES,ProviderError
+from .access import validate_policy, new_grant, decode_grant, allowed_item, search_result, sort_key
 
 class Denied(Exception): pass
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def uid(): return secrets.token_urlsafe(18)
 class Store:
-    def __init__(self,path,key,demo=False,live_writes=False):
-        self.path=path; self.crypto=Fernet(key); self.refresh_lock=threading.Lock()
+    def __init__(self,path,key,demo=False,live_writes=False,*,catalog=None,team_policy=None):
+        self.path=path; self.crypto=Fernet(key)
+        self.revision=uid()
+        self.catalog={} if demo else dict(catalog or {})
+        self.team_policy=team_policy
+        if team_policy is not None and (live_writes or demo):
+            raise ValueError('Team workspaces are read-only')
+        self.refresh_locks=[threading.Lock() for _ in range(64)]
         self.demo=bool(demo); self.live_writes=bool(live_writes)
         with self.db() as c:
             version=c.execute('PRAGMA user_version').fetchone()[0]
-            if version>2: raise RuntimeError('Database schema is newer than this server')
+            if version>3: raise RuntimeError('Database schema is newer than this server')
             c.executescript(pathlib.Path(__file__).with_name('schema.sql').read_text(encoding='utf-8'))
             if version<2: c.executescript((pathlib.Path(__file__).parent/'migrations'/'002_mcp_oauth.sql').read_text(encoding='utf-8'))
+            if version<3: c.executescript((pathlib.Path(__file__).parent/'migrations'/'003_access.sql').read_text(encoding='utf-8'))
+            if team_policy is not None:
+                c.execute('BEGIN IMMEDIATE')
+                for row in c.execute("SELECT * FROM active_grants").fetchall():
+                    g=decode_grant(row)
+                    try:
+                        lifetime=(g['ends_at'] or 0)-(row['created_at'] or 0)
+                        self.policy(c,g['accounts'],g['permissions'],g['restrictions'],lifetime)
+                    except ValueError:
+                        c.execute('UPDATE grants SET revoked=1 WHERE id=?',(g['id'],))
+    def enabled(self,provider):
+        return self.team_policy is None or provider in self.team_policy['providers']
+    def policy(self,c,accounts,permissions,restrictions,duration):
+        policy=validate_policy(c,accounts,permissions,restrictions,duration)
+        if self.team_policy is not None:
+            providers=dict(c.execute('SELECT id,provider FROM accounts'))
+            if any(not self.enabled(providers[k]) for k in accounts):
+                raise ValueError('Connector disabled by team policy')
+            if not set(permissions)<={'search','read'}:
+                raise ValueError('Team permissions are read-only')
+            if not 0<duration<=self.team_policy['max_seconds']:
+                raise ValueError('Choose a grant duration within the team limit')
+        return policy
     @contextlib.contextmanager
     def db(self):
         c=sqlite3.connect(self.path,timeout=10); c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON')
         try:
             with c: yield c
+            if c.total_changes:
+                self.revision=uid()
         finally: c.close()
     def has_mode(self,mode):
         with self.db() as c: return bool(c.execute('SELECT 1 FROM accounts WHERE mode=? LIMIT 1',(mode,)).fetchone())
@@ -31,20 +63,34 @@ class Store:
         result=[]
         for r in rows:
             if g is not None and r['id'] not in g['accounts']: continue
-            caps=json.loads(r['capabilities']); item={**dict(r),'capabilities':caps}
+            caps=json.loads(r['capabilities'])
+            if not self.enabled(r['provider']): caps=[]
+            if r['mode']=='live' and not self.live_writes:
+                caps=[op for op in caps if op in ('search','read')]
+            item={**dict(r),'capabilities':caps}
             if g is not None: item['allowed_operations']=[cap for cap in caps if cap in g['permissions']]
             result.append(item)
         return result
+    def adapter(self,provider):
+        if not self.enabled(provider): raise ProviderError('Connector disabled by team policy')
+        if provider in ADAPTERS: return ADAPTERS[provider]
+        if provider in self.catalog: return self.catalog[provider]
+        raise ProviderError('Connector unavailable. Check the installed catalog.')
     def connect(self,provider,label,token,write=False,oauth=None,caps=None):
         if self.demo: raise Denied('Live account connections are disabled in demo mode')
-        if provider not in ADAPTERS: raise ValueError('Unsupported connector')
+        if provider not in ADAPTERS and provider not in self.catalog: raise ValueError('Unsupported connector')
+        if not isinstance(token,str) or not token.strip() or token.startswith('emcp_'):
+            raise ValueError('Use a separate provider credential')
+        if write and not set(CAPABILITIES.get(provider,())) & {'reply','comment'}: raise Denied('Read-only connector')
         if not isinstance(label,str) or not label.strip() or len(label)>100: raise ValueError('Invalid account label')
         capabilities=caps if caps is not None else (CAPABILITIES[provider] if write else ['search','read'])
         if (write or (set(capabilities)&{'reply','comment'})) and not self.live_writes:
             raise Denied('Live writes are disabled in read-only mode')
-        identity=ADAPTERS[provider].identity(token); id=uid()
+        identity=self.adapter(provider).identity(token); id=uid()
         try:
-            with self.db() as c: c.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?)',(id,provider,label.strip(),identity,'live',json.dumps(capabilities),self.crypto.encrypt(json.dumps(oauth or {'access_token':token}).encode())))
+            with self.db() as c:
+                c.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?)',(id,provider,label.strip(),identity,'live',json.dumps(capabilities),self.crypto.encrypt(json.dumps(oauth or {'access_token':token}).encode())))
+                c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES('owner',?,'connect','ok')",(id,))
         except sqlite3.IntegrityError:
             raise ValueError('This provider account is already connected') from None
         return id
@@ -55,38 +101,90 @@ class Store:
             row=c.execute('SELECT id FROM accounts WHERE id=?',(account_id,)).fetchone()
             if not row: raise ValueError('Account not found')
             c.execute('DELETE FROM pending WHERE account_id=?',(account_id,))
-            for g in c.execute('SELECT id,accounts FROM grants').fetchall():
+            for g in c.execute('SELECT id,accounts,restrictions FROM grants').fetchall():
                 accts=[x for x in json.loads(g['accounts']) if x!=account_id]
                 if len(accts)!=len(json.loads(g['accounts'])):
-                    c.execute('UPDATE grants SET accounts=?, revoked=CASE WHEN ? THEN 1 ELSE revoked END WHERE id=?',(json.dumps(accts),1 if not accts else 0,g['id']))
+                    limits=json.loads(g['restrictions'])
+                    limits.pop(account_id,None)
+                    c.execute('UPDATE grants SET accounts=?,restrictions=?, revoked=CASE WHEN ? THEN 1 ELSE revoked END WHERE id=?',(json.dumps(accts),json.dumps(limits),1 if not accts else 0,g['id']))
+                    c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,'access','removed')",(g['id'],account_id))
+            for row in c.execute('SELECT * FROM profiles').fetchall():
+                if account_id in json.loads(row['settings'])['accounts']:
+                    c.execute('DELETE FROM profiles WHERE name=?',(row['name'],))
             c.execute('DELETE FROM accounts WHERE id=?',(account_id,))
             c.execute('INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,?,?)',('owner',account_id,'disconnect','deleted'))
         with self.db() as c:
             c.execute('VACUUM')
         return {'ok':True,'id':account_id}
-    def create_grant(self,name,accounts,permissions):
-        valid={a['id'] for a in self.accounts()}
-        if not isinstance(name,str) or not name.strip() or len(name)>100 or not isinstance(accounts,list) or not isinstance(permissions,list) or not accounts or not set(accounts)<=valid or not permissions or not set(permissions)<= {'search','read','reply','comment'}: raise ValueError('Invalid grant')
+    def create_grant(self,name,accounts,permissions,restrictions=None,duration=0,shortcut=None):
+        if not isinstance(name,str) or not name.strip() or len(name)>100: raise ValueError('Invalid grant name')
+        if shortcut is not None and (not self.demo or shortcut not in ('work','personal')):
+            raise ValueError('Unknown demo shortcut')
+        name=name.strip()
         token='emcp_'+secrets.token_urlsafe(32); id=uid()
-        with self.db() as c: c.execute('INSERT INTO grants VALUES(?,?,?,?,?,0)',(id,name,digest(token),json.dumps(accounts),json.dumps(permissions)))
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            policy=self.policy(c,accounts,permissions,restrictions,duration)
+            origin='demo:'+shortcut if shortcut else 'manual'
+            if shortcut:
+                # A shortcut has a single active slot. Rotate its in-memory
+                # credential only if the original policy is still identical.
+                row=c.execute("SELECT * FROM active_grants WHERE origin=?",(origin,)).fetchone()
+                if row:
+                    previous=decode_grant(row)
+                    if (all(previous[k]==policy[k] for k in ('accounts','permissions','restrictions'))
+                            and not previous['ends_at'] and not duration):
+                        c.execute("UPDATE grants SET digest=? WHERE id=?",(digest(token),row['id']))
+                        c.execute("INSERT INTO audit(grant_id,event,outcome) VALUES(?,'grant','rotated')",(row['id'],))
+                        return {'id':row['id'],'token':token}
+                    c.execute("UPDATE grants SET revoked=1 WHERE id=?",(row['id'],))
+            elif c.execute("SELECT 1 FROM active_grants WHERE origin IN ('manual','legacy') AND name=? COLLATE NOCASE",(name,)).fetchone():
+                raise ValueError('An active grant already has this name. Choose another name or revoke it first.')
+            new_grant(c,id,name,digest(token),policy,origin)
         return {'id':id,'token':token}
+    def save_profile(self,name,accounts,permissions,restrictions=None,duration=0):
+        if not isinstance(name,str) or not name.strip() or len(name)>80: raise ValueError('Enter a profile name')
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            policy=self.policy(c,accounts,permissions,restrictions,duration)
+            if not c.execute("INSERT OR IGNORE INTO profiles VALUES(?,?)",(name.strip(),json.dumps(policy))).rowcount:
+                raise ValueError('Profile name already in use')
+            c.execute("INSERT INTO audit(grant_id,event,outcome) VALUES('owner','profile','created')")
+        return {'ok':True}
+    def profiles(self):
+        with self.db() as c:
+            return [dict(name=r['name'],**json.loads(r['settings'])) for r in c.execute('SELECT * FROM profiles ORDER BY name')]
+    def delete_profile(self,name):
+        with self.db() as c:
+            if c.execute("DELETE FROM profiles WHERE name=?",(name,)).rowcount:
+                c.execute("INSERT INTO audit(grant_id,event,outcome) VALUES('owner','profile','deleted')")
+        return {'ok':True}
     def grants(self):
-        with self.db() as c: return [dict(r) for r in c.execute('SELECT id,name,accounts,permissions,revoked FROM grants')]
+        with self.db() as c:
+            return [dict(r) for r in c.execute('SELECT id,name,accounts,permissions,revoked,restrictions,ends_at,origin,created_at,COALESCE(ends_at<=unixepoch(),0) AS expired FROM grants ORDER BY rowid DESC')]
     def revoke(self,id):
         with self.db() as c: c.execute('UPDATE grants SET revoked=1 WHERE id=?',(id,))
+    def revoke_all(self):
+        with self.db() as c:
+            count=c.execute('UPDATE grants SET revoked=1 WHERE revoked=0').rowcount
+            c.execute("DELETE FROM mcp_consent")
+            c.execute("INSERT INTO audit(grant_id,event,outcome) VALUES('owner','revoke_all','ok')")
+        return {'count':count}
     def auth(self,t):
-        with self.db() as c: r=c.execute('SELECT * FROM grants WHERE digest=? AND revoked=0',(digest(t),)).fetchone()
-        if not r: raise Denied('Invalid or revoked grant')
-        return {**dict(r),'accounts':json.loads(r['accounts']),'permissions':json.loads(r['permissions'])}
+        with self.db() as c: r=c.execute('SELECT * FROM active_grants WHERE digest=?',(digest(t),)).fetchone()
+        if not r: raise Denied('Invalid or revoked grant. Check whether access has expired.')
+        return decode_grant(r)
     def _account(self,g,id,cap):
         if id not in g['accounts'] or cap not in g['permissions']: raise Denied('Grant does not allow account or operation')
-        with self.db() as c: r=c.execute('SELECT * FROM accounts WHERE id=?',(id,)).fetchone()
-        if not r or cap not in json.loads(r['capabilities']): raise Denied('Account lacks consent for this operation')
+        with self.db() as c:
+            r=c.execute('SELECT a.* FROM accounts a JOIN active_grants g ON g.id=? WHERE a.id=?',(g['id'],id)).fetchone()
+        if not r or not self.enabled(r['provider']) or cap not in json.loads(r['capabilities']): raise Denied('Account lacks consent for this operation')
         return r
     def _credential(self,a):
         from .oauth import exchange,credential
-        with self.refresh_lock:
+        with self.refresh_locks[hash(a['id']) % len(self.refresh_locks)]:
             with self.db() as c: current=c.execute('SELECT secret FROM accounts WHERE id=?',(a['id'],)).fetchone()
+            if current is None: raise Denied('Account disconnected')
             d=json.loads(self.crypto.decrypt(current['secret']))
             if d.get('expires',time.time()+120)<time.time()+60:
                 if not d.get('refresh_token'): raise ProviderError('Reconnect required')
@@ -95,7 +193,24 @@ class Store:
                 with self.db() as c: c.execute('UPDATE accounts SET secret=? WHERE id=?',(self.crypto.encrypt(json.dumps(new).encode()),a['id']))
                 d=new
             return d['access_token']
-    def _decorate(self,a,x): return {**x,'account_id':a['id'],'account_label':a['label'],'account_identity':a['identity'],'provider':a['provider'],'mode':a['mode']}
+    def _decorate(self,a,x): return {**{k:v for k,v in x.items() if not k.startswith('_')},'account_id':a['id'],'account_label':a['label'],'account_identity':a['identity'],'provider':a['provider'],'mode':a['mode']}
+    def diagnose(self,account_id):
+        with self.db() as c:
+            a=c.execute('SELECT * FROM accounts WHERE id=?',(account_id,)).fetchone()
+        if not a: raise ValueError('Account not found')
+        try:
+            if a['mode']=='demo':
+                if account_id=='demo-offline': raise ProviderError('Simulated provider outage')
+            elif self.adapter(a['provider']).identity(self._credential(a))!=a['identity']:
+                raise ProviderError('Account identity changed. Reconnect the original account.')
+        except (ProviderError,Denied) as exc:
+            result={'status':'unavailable','message':str(exc)}
+        except Exception:
+            result={'status':'unavailable','message':'Identity check failed. Check the connection and try again.'}
+        else:
+            result={'status':'ok','message':'Demo identity available' if a['mode']=='demo' else 'Provider confirmed the account identity'}
+        self._audit({'id':'owner'},account_id,'diagnostic',result['status'])
+        return result
     def _audit(self,g,id,event,outcome):
         with self.db() as c: c.execute('INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,?,?)',(g['id'],id,event,outcome))
     def search(self,g,q='',accounts=None,cursors=None):
@@ -117,22 +232,30 @@ class Store:
                             if envelope['account']!=id or envelope['query']!=q or envelope['grant']!=g['id']: raise ValueError()
                             cursor=envelope['cursor']
                         except Exception: raise ProviderError('Invalid or expired cursor') from None
-                    values,next=ADAPTERS[a['provider']].search(self._credential(a),q,cursor)
+                    values,next=self.adapter(a['provider']).search(self._credential(a),q,cursor)
                     if next: next=self.crypto.encrypt(json.dumps({'account':id,'query':q,'grant':g['id'],'cursor':next}).encode()).decode()
+                self._account(g,id,'search')
                 self._audit(g,id,'search','ok')
-                return [self._decorate(a,x) for x in values],{'account_id':id,'status':'ok','cursor':next}
+                can_read='read' in g['permissions'] and 'read' in json.loads(a['capabilities'])
+                return [self._decorate(a,search_result(x,can_read=can_read)) for x in values if allowed_item(g,a,x)],{'account_id':id,'status':'ok','cursor':next}
             except (Denied,ProviderError) as e:
                 self._audit(g,id,'search','unavailable'); return [],{'account_id':id,'status':'unavailable','reason':str(e)}
             except Exception:
                 self._audit(g,id,'search','error'); return [],{'account_id':id,'status':'unavailable','reason':'Provider response failed'}
         with ThreadPoolExecutor(max_workers=6) as pool: results=list(pool.map(run,dict.fromkeys(ids)))
-        return {'items':sorted([x for batch,_ in results for x in batch],key=lambda x:x['date'],reverse=True),'accounts':[s for _,s in results]}
+        return {'items':sorted([x for batch,_ in results for x in batch],key=sort_key,reverse=True),'accounts':[s for _,s in results]}
     def read(self,g,id,native):
         a=self._account(g,id,'read')
+        if a['provider']=='github' and not allowed_item(g,a,{'native_id':native}):
+            raise Denied('Item outside the permitted repositories')
         if a['mode']=='demo':
             x=next((x for x in FIXTURES.get(id,[]) if x['native_id']==native),None)
             if not x: raise ValueError('Item not found')
-        else: x=ADAPTERS[a['provider']].read(self._credential(a),native)
+        else: x=self.adapter(a['provider']).read(self._credential(a),native)
+        self._account(g,id,'read')
+        if x['native_id']!=native or not allowed_item(g,a,x):
+            self._audit(g,id,'read','denied')
+            raise Denied('Item unavailable within this grant')
         self._audit(g,id,'read','ok'); return self._decorate(a,x)
     def _preview(self,action,x,mode):
         if action=='reply':
@@ -147,18 +270,23 @@ class Store:
         a=self._account(g,id,action)
         if a['mode']=='live' and not self.live_writes: raise Denied('Live writes are disabled in read-only mode')
         x=self.read(g,id,native); preview=self._preview(action,x,a['mode']); p=uid()
-        with self.db() as c: c.execute('INSERT INTO pending VALUES(?,?,?,?,?,?,?,?,?)',(p,g['id'],id,native,action,body,int(time.time())+900,'pending',json.dumps(preview)))
-        self._audit(g,id,action,'proposed'); return {'proposal_id':p,'item':x,'action':action,'body':body,'sender':preview['sender'],'recipient':preview['recipient'],'status':'Awaiting human approval in dashboard; expires in 15 minutes'}
+        expires=min(int(time.time())+900,g['ends_at'] or float('inf'))
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            self._account(g,id,action)
+            c.execute('INSERT INTO pending VALUES(?,?,?,?,?,?,?,?,?)',(p,g['id'],id,native,action,body,expires,'pending',json.dumps(preview)))
+            c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,?,'proposed')",(g['id'],id,action))
+        return {'proposal_id':p,'item':x,'action':action,'body':body,'sender':preview['sender'],'recipient':preview['recipient'],'expires':expires,'status':'Awaiting human approval in dashboard; expires within 15 minutes'}
     def pending(self):
-        with self.db() as c: return [dict(r) for r in c.execute("SELECT p.*,a.label,a.identity,a.mode FROM pending p JOIN accounts a ON p.account_id=a.id WHERE p.state='pending' AND p.expires>? ",(int(time.time()),))]
+        with self.db() as c: return [dict(r) for r in c.execute("SELECT p.*,a.label,a.identity,a.mode,g.name AS grant_name FROM pending p JOIN accounts a ON p.account_id=a.id JOIN active_grants g ON g.id=p.grant_id WHERE p.state='pending' AND p.expires>unixepoch() ORDER BY p.expires")]
     def approve(self,id):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
-            p=c.execute("SELECT * FROM pending WHERE id=? AND state='pending' AND expires>?",(id,int(time.time()))).fetchone()
+            p=c.execute("SELECT * FROM pending WHERE id=? AND state IN ('pending','cancelled') AND expires>?",(id,int(time.time()))).fetchone()
             if not p: raise ValueError('Proposal expired or already processed')
-            g=c.execute('SELECT * FROM grants WHERE id=? AND revoked=0',(p['grant_id'],)).fetchone()
-            if not g: raise Denied('Originating grant revoked')
-            g={**dict(g),'accounts':json.loads(g['accounts']),'permissions':json.loads(g['permissions'])}
+            g=c.execute('SELECT * FROM active_grants WHERE id=?',(p['grant_id'],)).fetchone()
+            if not g or p['state']!='pending': raise Denied('Originating grant revoked or expired')
+            g=decode_grant(g)
             a=self._account(g,p['account_id'],p['action'])
             if a['mode']=='live' and not self.live_writes: raise Denied('Live writes are disabled in read-only mode')
             c.execute("UPDATE pending SET state='processing' WHERE id=?",(id,))
@@ -167,6 +295,8 @@ class Store:
             if a['mode']=='live':
                 token=self._credential(a); current=ADAPTERS[a['provider']].read(token,p['native_id'])
                 try:
+                    if current['native_id']!=p['native_id'] or not allowed_item(g,a,current):
+                        raise ProviderError('Target outside policy')
                     current_preview=self._preview(p['action'],current,'live')
                 except ProviderError:
                     outcome='target_unverified'
@@ -179,10 +309,15 @@ class Store:
                     if stored!=current_compare:
                         outcome='target_changed'
                 if outcome is None:
-                    ADAPTERS[a['provider']].action(token,p['native_id'],p['action'],p['body'])
+                    self._account(g,p['account_id'],p['action'])
+                    if p['expires']<=time.time(): raise Denied('Proposal expired')
+                    kwargs={'verified':current} if a['provider']=='gmail' else {}
+                    ADAPTERS[a['provider']].action(token,p['native_id'],p['action'],p['body'],**kwargs)
                     outcome='sent'
             else:
                 outcome='simulated'
+        except Denied:
+            outcome='cancelled'
         except Exception:
             outcome='uncertain_or_failed'
         with self.db() as c: c.execute('UPDATE pending SET state=? WHERE id=?',(outcome,id))
@@ -213,10 +348,17 @@ class Store:
         counts={}
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
-            counts['pending']=c.execute("DELETE FROM pending WHERE expires<=? OR state!='pending'",(now_ts,)).rowcount
+            # A crash during delivery has an unknown outcome. Never retry it.
+            c.execute("""INSERT INTO audit(grant_id,account_id,event,outcome)
+                         SELECT grant_id,account_id,action,'uncertain_or_failed' FROM pending
+                         WHERE state='processing' AND expires<=?""",(now_ts-3600,))
+            counts['pending']=c.execute("""DELETE FROM pending WHERE
+                (state='processing' AND expires<=?) OR
+                (state!='processing' AND (expires<=? OR state!='pending'
+                 OR grant_id NOT IN (SELECT id FROM active_grants)))""",(now_ts-3600,now_ts)).rowcount
             counts['mcp_consent']=c.execute('DELETE FROM mcp_consent WHERE expires<=?',(now_ts,)).rowcount
             counts['mcp_codes']=c.execute('DELETE FROM mcp_codes WHERE expires<=?',(now_ts,)).rowcount
-            counts['mcp_tokens']=c.execute('DELETE FROM mcp_tokens WHERE expires<=? OR consumed=1 OR grant_id IN (SELECT id FROM grants WHERE revoked=1)',(now_ts,)).rowcount
+            counts['mcp_tokens']=c.execute("DELETE FROM mcp_tokens WHERE expires<=? OR (consumed=1 AND kind='access') OR grant_id NOT IN (SELECT id FROM active_grants)",(now_ts,)).rowcount
         if vacuum and sum(counts.values())>0:
             with self.db() as c:
                 c.execute('VACUUM')

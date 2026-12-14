@@ -11,6 +11,7 @@ from mcp.server.auth.provider import (
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from .store import digest, uid, Denied
+from .access import new_grant, decode_grant
 
 SCOPE = "mcp"
 ACCESS_TTL = 3600
@@ -37,9 +38,6 @@ def valid_redirect(uri):
                     and (p.scheme=="https" or (p.scheme=="http" and p.hostname in ("127.0.0.1","localhost","::1"))))
     except ValueError:
         return False
-
-def grant_dict(row):
-    return {"id":row["grant_id"],"accounts":json.loads(row["accounts"]),"permissions":json.loads(row["permissions"])}
 
 CIMD_TTL = 300
 CIMD_MAX_BYTES = 65536
@@ -228,7 +226,7 @@ class BrokerAuth:
         if not row: raise Denied("Authorization request expired")
         return row["client_id"], AuthorizationParams.model_validate_json(row["params"])
 
-    def finish_consent(self, handle, client, accounts, permissions, approved):
+    def finish_consent(self, handle, client, accounts, permissions, approved, restrictions=None, duration=0):
         if approved:
             known={a["id"] for a in self.store.accounts()}
             if not accounts or not set(accounts)<=known or not permissions or not set(permissions)<=PERMISSIONS:
@@ -243,14 +241,16 @@ class BrokerAuth:
                 return construct_redirect_uri(str(params.redirect_uri),error="access_denied",state=params.state,iss=self.issuer)
             grant_id=uid()
             # No manual bearer credential is created for this grant.
-            c.execute("INSERT INTO grants VALUES(?,?,?,?,?,0)",(grant_id,"OAuth: "+(client.client_name or client.client_id)[:100],digest(secrets.token_urlsafe(32)),json.dumps(sorted(set(accounts))),json.dumps(sorted(set(permissions)))))
+            policy=self.store.policy(c,sorted(set(accounts)),sorted(set(permissions)),restrictions,duration)
+            new_grant(c, grant_id, "OAuth: "+(client.client_name or client.client_id)[:100],
+                      digest(secrets.token_urlsafe(32)), policy, "oauth")
             code=secrets.token_urlsafe(32)
             c.execute("INSERT INTO mcp_codes VALUES(?,?,?,?,?)",(digest(code),client.client_id,grant_id,params.model_dump_json(),now()+CODE_TTL))
         return construct_redirect_uri(str(params.redirect_uri),code=code,state=params.state,iss=self.issuer)
 
     async def load_authorization_code(self, client, authorization_code):
         with self.store.db() as c:
-            row=c.execute("SELECT mcp_codes.* FROM mcp_codes JOIN grants ON grants.id=mcp_codes.grant_id WHERE mcp_codes.digest=? AND client_id=? AND expires>? AND revoked=0",(digest(authorization_code),client.client_id,now())).fetchone()
+            row=c.execute("SELECT mcp_codes.* FROM mcp_codes JOIN active_grants AS grants ON grants.id=mcp_codes.grant_id WHERE mcp_codes.digest=? AND client_id=? AND expires>? AND revoked=0",(digest(authorization_code),client.client_id,now())).fetchone()
         if not row: return None
         p=AuthorizationParams.model_validate_json(row["params"])
         return AuthorizationCode(code=authorization_code,scopes=p.scopes or [SCOPE],expires_at=row["expires"],client_id=client.client_id,code_challenge=p.code_challenge,redirect_uri=p.redirect_uri,redirect_uri_provided_explicitly=True,resource=p.resource,subject=row["grant_id"])
@@ -265,7 +265,7 @@ class BrokerAuth:
     async def exchange_authorization_code(self, client, authorization_code):
         with self.store.db() as c:
             c.execute("BEGIN IMMEDIATE")
-            row=c.execute("SELECT mcp_codes.* FROM mcp_codes JOIN grants ON grants.id=mcp_codes.grant_id WHERE mcp_codes.digest=? AND client_id=? AND expires>? AND revoked=0",(digest(authorization_code.code),client.client_id,now())).fetchone()
+            row=c.execute("SELECT mcp_codes.* FROM mcp_codes JOIN active_grants AS grants ON grants.id=mcp_codes.grant_id WHERE mcp_codes.digest=? AND client_id=? AND expires>? AND revoked=0",(digest(authorization_code.code),client.client_id,now())).fetchone()
             if not row: raise TokenError("invalid_grant","Expired, revoked, or used code")
             p=AuthorizationParams.model_validate_json(row["params"])
             if p.resource!=self.resource: raise TokenError("invalid_grant","Resource mismatch")
@@ -274,7 +274,7 @@ class BrokerAuth:
 
     async def load_refresh_token(self, client, refresh_token):
         with self.store.db() as c:
-            row=c.execute("SELECT mcp_tokens.* FROM mcp_tokens JOIN grants ON grants.id=mcp_tokens.grant_id WHERE mcp_tokens.digest=? AND kind='refresh' AND client_id=? AND resource=? AND revoked=0 AND expires>?",(digest(refresh_token),client.client_id,self.resource,now())).fetchone()
+            row=c.execute("SELECT mcp_tokens.* FROM mcp_tokens JOIN active_grants AS grants ON grants.id=mcp_tokens.grant_id WHERE mcp_tokens.digest=? AND kind='refresh' AND client_id=? AND resource=? AND revoked=0 AND expires>?",(digest(refresh_token),client.client_id,self.resource,now())).fetchone()
         if not row: return None
         return BrokerRefreshToken(token=refresh_token,client_id=client.client_id,scopes=json.loads(row["scopes"]),expires_at=row["expires"],subject=row["grant_id"],resource=row["resource"],family=row["family"])
 
@@ -282,7 +282,7 @@ class BrokerAuth:
         reused=False
         with self.store.db() as c:
             c.execute("BEGIN IMMEDIATE")
-            row=c.execute("SELECT mcp_tokens.* FROM mcp_tokens JOIN grants ON grants.id=mcp_tokens.grant_id WHERE mcp_tokens.digest=? AND kind='refresh' AND client_id=? AND resource=? AND expires>? AND revoked=0",(digest(refresh_token.token),client.client_id,self.resource,now())).fetchone()
+            row=c.execute("SELECT mcp_tokens.* FROM mcp_tokens JOIN active_grants AS grants ON grants.id=mcp_tokens.grant_id WHERE mcp_tokens.digest=? AND kind='refresh' AND client_id=? AND resource=? AND expires>? AND revoked=0",(digest(refresh_token.token),client.client_id,self.resource,now())).fetchone()
             if not row: raise TokenError("invalid_grant","Invalid refresh token")
             if row["consumed"]:
                 # Replay detection invalidates the whole authorization grant, including any pending writes.
@@ -299,7 +299,7 @@ class BrokerAuth:
     async def load_access_token(self, token):
         if not token.startswith("emcp_at_"): return None
         with self.store.db() as c:
-            row=c.execute("SELECT mcp_tokens.* FROM mcp_tokens JOIN grants ON grants.id=mcp_tokens.grant_id WHERE mcp_tokens.digest=? AND kind='access' AND resource=? AND expires>? AND consumed=0 AND revoked=0",(digest(token),self.resource,now())).fetchone()
+            row=c.execute("SELECT mcp_tokens.* FROM mcp_tokens JOIN active_grants AS grants ON grants.id=mcp_tokens.grant_id WHERE mcp_tokens.digest=? AND kind='access' AND resource=? AND expires>? AND consumed=0 AND revoked=0",(digest(token),self.resource,now())).fetchone()
         if not row: return None
         return BrokerAccessToken(token=token,client_id=row["client_id"],scopes=json.loads(row["scopes"]),expires_at=row["expires"],resource=row["resource"],subject=row["grant_id"],family=row["family"])
 
@@ -308,9 +308,9 @@ class BrokerAuth:
             # Explicit local legacy grants remain separate from OAuth.
             return self.store.auth(token)
         with self.store.db() as c:
-            row=c.execute("SELECT mcp_tokens.*,grants.accounts,grants.permissions FROM mcp_tokens JOIN grants ON grants.id=mcp_tokens.grant_id WHERE mcp_tokens.digest=? AND kind='access' AND resource=? AND expires>? AND consumed=0 AND revoked=0",(digest(token),self.resource,now())).fetchone()
+            row=c.execute("SELECT grants.*,mcp_tokens.scopes FROM mcp_tokens JOIN active_grants AS grants ON grants.id=mcp_tokens.grant_id WHERE mcp_tokens.digest=? AND kind='access' AND resource=? AND expires>? AND consumed=0 AND revoked=0",(digest(token),self.resource,now())).fetchone()
         if not row or SCOPE not in json.loads(row["scopes"]): raise Denied("Invalid, expired or revoked MCP token")
-        return grant_dict(row)
+        return decode_grant(row)
 
     async def revoke_token(self, token):
         # One consent creates one grant; revoking either token invalidates its entire grant.

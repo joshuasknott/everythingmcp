@@ -27,3 +27,18 @@ The first comparison caught a blank Accounts capture below the fold and slightly
 On a 390-pixel phone the map flows vertically, all ten provider groups reflow into two columns and the sharing summary sits below the checkboxes. Checked the native harness selector, independent selections across harnesses, the empty sharing state, icon label dismissal, copy feedback and setup-guide anchors. The public walkthrough runs in page memory and makes no account changes. The application test suite passed all 30 tests.
 
 final result: passed
+
+## Unified broker UI and launch overhaul QA
+
+Audited the unified broker web app (`/`, `/accounts`, `/preview`, `/console`, `/consent`, `/oauth/callback/gmail?error=access_denied`) and marketing site (`/`, `/docs/`) in headless Chromium across Desktop (`1440 × 900`) and Mobile (`390 × 844`), inspecting all Round 1 and Round 2 full-page and modal screenshots directly.
+
+Round 1 caught five concrete UX and layout blemishes that were addressed in a follow-up polish pass and verified in Round 2:
+- **Stale token banner after revocation:** Fixed in `static/ui/app.js` so `renderTokenReveal()` and `refreshOwnerData()` immediately clear the one-time `"Shown once"` / `"Load in Unified inbox"` banner when the newly created grant is revoked.
+- **Consistent provider order in Grant Builder:** Updated `renderGrantBuilder()` in `static/ui/app.js` to group `"Accounts to share"` in canonical `PROVIDERS` order (`Gmail`, `Outlook`, `GitHub`, `Google Calendar`, `Google Drive`), matching `Accounts` and `/consent`.
+- **Connect an AI modal sizing:** Widened `#connect-ai-dialog` in `static/ui/app.css` so all five client tabs (`Claude Code`, `Codex CLI`, `Cursor`, `Antigravity`, `Generic OAuth / HTTP`) sit on a single row and the full `claude mcp add --transport http everythingmcp ...` command fits unclipped on desktop.
+- **Live provider readiness density:** Adjusted `.readiness-grid` and dialog spacing in `static/ui/app.css` so all five providers fit in one row on desktop (keeping `Continue with <Provider>` and `Advanced` visible without awkward mid-control clipping) and two columns on `390px` mobile.
+- **Mobile (`390 × 844`) wrapping and truncation:** Tightened topbar link label (`Preview`) to eliminate an orphan header row (reducing mobile topbar height from `225px` to `158px`), pinned `Dismiss` top-right inside `.token-reveal-top`, stacked `.audit-row` and normalized `.consent-choice-main` wrapping under `640px`, and shortened the `#q` placeholder to `"Search emails, files, events, issues…"` across `static/accounts.html` and `static/index.html`.
+
+Round 2 verification across all 40 captures (`20` Desktop + `20` Mobile) recorded `0px` horizontal overflow (`scrollWidth <= innerWidth`), `0` broken images (`brokenImgCount === 0`), `0` entries in `localStorage` and `sessionStorage`, and `0` unexpected console/page errors. The full suite (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`), `node --check` across all 6 JS files, and outside-repository wheel asset resolution from `$env:TEMP` all passed (`35/35` tests, `0` skipped).
+
+final result: passed

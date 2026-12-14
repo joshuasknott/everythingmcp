@@ -75,3 +75,23 @@ class MarketingBrowser(unittest.TestCase):
                     self.page.add_style_tag(content=f":root {{ font-size: {font_scale}% }}")
                     self.page.evaluate("document.fonts.ready")
                     self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_simulated_search_and_walkthrough(self):
+        page = self.page
+        page.goto(self.url)
+        page.locator('#sample-query').fill('Friday')
+        results = page.locator('#sample-results')
+        expect(results).to_contain_text('Friday release checklist')
+        expect(results).not_to_contain_text('Dinner')
+        page.get_by_label("Gmail · Personal", exact=True).check()
+        results.get_by_text('Dinner on Friday').click()
+        expect(results.get_by_text('Our table is booked for seven.')).to_be_visible()
+        page.locator('#operations input[value=read]').uncheck()
+        expect(results.locator('details')).to_have_count(0)
+        expect(results).not_to_contain_text('Our table')
+        page.locator('#operations input[value=search]').uncheck()
+        expect(results).to_be_empty()
+        expect(page.locator('#sample-query')).to_be_disabled()
+        video = page.locator('video')
+        self.assertTrue(video.evaluate("v => v.controls && !v.autoplay && v.poster.endsWith('demo-poster.jpg')"))
+        self.assertTrue((Path(__file__).parents[1] / 'marketing/assets/demo.mp4').stat().st_size > 100000)

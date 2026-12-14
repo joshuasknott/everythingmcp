@@ -1,0 +1,104 @@
+import json
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from cryptography.fernet import Fernet
+
+from everythingmcp.access import sort_key
+from everythingmcp.adapters import ADAPTERS
+from everythingmcp.store import Store, Denied
+
+
+class AccessTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store(str(Path(tmp.name) / 'access.sqlite'), Fernet.generate_key(), demo=True)
+        self.store.seed()
+
+    def test_limits_and_exact_reads(self):
+        for account, native, permitted, other in [
+            ('demo-work-gmail', 'g-101', 'Label_1', 'Label_2'),
+            ('demo-gdrive', 'drv-101', 'folder-1', 'unrelated'),
+            ('demo-outlook', 'o-201', 'folder-2', 'folder-1'),
+            ('demo-github', 'example/product#42', 'Example/Product', 'example/another')
+        ]:
+            for limit in [permitted, other]:
+                with self.subTest(account=account, limit=limit):
+                    token = self.store.create_grant(account + limit, [account], ['search', 'read'],
+                                                    {account: [limit]})['token']
+                    grant = self.store.auth(token)
+                    results = self.store.search(grant)['items']
+                    if limit == permitted:
+                        self.assertEqual([x['native_id'] for x in results], [native])
+                        result = self.store.read(grant, account, native)
+                        self.assertNotIn('_containers', result)
+                        self.assertTrue(result['summary'])
+                    else:
+                        self.assertEqual(results, [])
+                        with self.assertRaises(Denied):
+                            self.store.read(grant, account, native)
+
+    def test_projection_and_scoped_dispatch(self):
+        live = Store(self.store.path + '-live', Fernet.generate_key(), live_writes=True)
+        outlook = ADAPTERS['outlook']
+        with patch.object(outlook, 'identity', return_value='owner'):
+            account = live.connect('outlook', 'Inbox', 'token', write=True)
+        grant = live.auth(live.create_grant('reader', [account], ['search'], {account:['folder']})['token'])
+        message = outlook.convert({'id':'msg', 'subject':'Example', 'body':{'content':'PRIVATE'},
+                                   'bodyPreview':'snippet', 'parentFolderId':'folder', 'replyTo':[],
+                                   'from':{'emailAddress':{'address':'reply@example.test'}}})
+        self.assertEqual(message['summary'], 'PRIVATE')
+        with patch.object(outlook, 'search', return_value=([message, {**message, '_containers':None}], None)):
+            results = live.search(grant)['items']
+            self.assertEqual(len(results), 1)
+            self.assertNotIn('PRIVATE', json.dumps(results))
+            self.assertEqual(results[0]['summary'], '')
+            reader = live.auth(live.create_grant('full', [account], ['search','read'], {account:['folder']})['token'])
+            self.assertEqual(live.search(reader)['items'][0]['summary'],'snippet')
+            self.assertNotIn('reply_to', results[0])
+        writer = live.auth(live.create_grant('sender', [account], ['read','reply'], {account:['folder']})['token'])
+        with patch.object(outlook, 'read', side_effect=[message, {**message, '_containers':['another']}]), patch.object(outlook,'action') as send:
+            p = live.propose(writer, account, 'msg', 'reply', 'draft')
+            self.assertEqual(live.approve(p['proposal_id'])['status'], 'target_unverified')
+            send.assert_not_called()
+
+    def test_invalid_scopes_never_default_to_full_access(self):
+        for restriction in [[], [''], ['*'], ['../product'], ['foo/*'], ['org/..']]:
+            with self.assertRaises(ValueError):
+                self.store.create_grant('invalid', ['demo-github'], ['search'], {'demo-github':restriction})
+        with self.assertRaises(ValueError):
+            self.store.create_grant('invalid', ['demo-gcalendar'], ['search'], {'demo-gcalendar':['missing']})
+        self.assertEqual(self.store.grants(), [])
+
+    def test_expiry_and_emergency_stop(self):
+        account = 'demo-work-gmail'
+        grant = self.store.create_grant('Temporary', [account], ['read','reply'], duration=3600)
+        g = self.store.auth(grant['token'])
+        self.assertAlmostEqual(g['ends_at'], time.time()+3600, delta=3)
+        p = self.store.propose(g, account, 'g-101', 'reply', 'private reply')
+        with self.store.db() as db:
+            db.execute("UPDATE grants SET ends_at=1")
+        self.assertEqual(self.store.pending(), [])
+        with self.assertRaises(Denied):
+            self.store.approve(p['proposal_id'])
+        with self.assertRaises(Denied):
+            self.store.auth(grant['token'])
+        with self.assertRaises(Denied):
+            self.store.read(g, account, 'g-101')
+        self.store.create_grant('New', [account], ['search'])
+        with self.assertRaises(ValueError):
+            self.store.create_grant('new', [account], ['search'])
+        self.assertEqual(self.store.revoke_all()['count'], 2)
+        with self.store.db() as db:
+            self.assertEqual(db.execute('SELECT body FROM pending').fetchone()[0], '')
+        outcomes = [e['outcome'] for e in self.store.audit_log() if e['event']=='grant']
+        self.assertEqual(outcomes.count('created'), 2)
+        self.assertEqual(outcomes.count('revoked'), 2)
+
+    def test_absolute_date_order(self):
+        self.assertGreater(sort_key({'date':'2026-12-14T00:00:00Z'}), sort_key({'date':'2026-12-14T01:00:00+02:00'}))
+        self.assertLess(sort_key({'date':'unknown'}), sort_key({'date':'2026-12-14'}))
