@@ -1,4 +1,5 @@
 """Browser regressions for the standalone marketing site."""
+import json
 import os
 from contextlib import ExitStack
 from functools import partial
@@ -44,17 +45,28 @@ class MarketingBrowser(unittest.TestCase):
     def setUp(self):
         self.page = self.browser.new_page()
         self.addCleanup(self.page.close)
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.page.on("response", lambda res: self.errors.append(res.url) if res.status >= 400 else None)
+        self.page.on("request", lambda req: self.errors.append(req.url)
+                     if not req.url.startswith(self.url + "/") or req.method != "GET" else None)
 
-    def test_map_and_grants(self):
+    def tearDown(self):
+        self.assertEqual(self.errors, [], "The marketing demo should work entirely on this origin")
+
+    def test_switch_apps_and_grants(self):
         page = self.page
         page.goto(self.url)
-        for link in page.locator("[data-harness]").all():
-            link.focus()
-            page.keyboard.press("Enter")
-            expect(page.locator("#harness")).to_have_value(link.get_attribute("data-harness"))
-            expect(page.locator("#harness")).to_be_focused()
-            self.assertGreater(page.locator("#account-choices :checked").count(), 0)
         picker = page.locator("#harness")
+        picker.focus()
+        page.keyboard.press("ArrowDown")
+        expect(picker).to_have_value("claude")
+        expect(page.locator("#account-choices :checked")).to_have_count(0)
+        expect(page.locator("#shared-resources")).to_have_text("Claude Code can use Test browser.")
+        expect(page.locator("#sample-query")).to_be_disabled()
+        for value in picker.locator("option").evaluate_all("nodes => nodes.map(n => n.value)"):
+            picker.select_option(value)
+            expect(page.locator("#harness-icon")).to_have_attribute("src", "/assets/" + value + ".svg")
         picker.select_option("cursor")
         personal = page.get_by_label("Gmail · Personal", exact=True)
         personal.check()
@@ -66,9 +78,24 @@ class MarketingBrowser(unittest.TestCase):
             operation.uncheck()
         expect(page.locator("#grant-heading")).to_have_text("Cursor has no access")
 
+        picker.select_option("codex")
+        bridge = page.locator("#grant-bridge")
+        expect(bridge).not_to_be_checked()
+        bridge.check()
+        expect(page.locator("#shared-resources")).to_contain_text("Claude can also use the browser")
+        picker.select_option("claude")
+        expect(bridge).to_be_disabled()
+        picker.select_option("codex")
+        expect(bridge).to_be_checked()
+        browser = page.get_by_label("Test browser", exact=True)
+        browser.uncheck()
+        expect(bridge).to_be_disabled()
+        browser.check()
+        expect(bridge).not_to_be_checked()
+
     def test_reflow(self):
         for route in ("/", "/docs/"):
-            for width, font_scale in ((320, 100), (390, 200), (705, 100), (1366, 100)):
+            for width, font_scale in ((320, 100), (390, 200), (705, 100), (961, 100), (1366, 100)):
                 with self.subTest(route=route, width=width, font_scale=font_scale):
                     self.page.set_viewport_size({"width": width, "height": 800})
                     self.page.goto(self.url + route)
@@ -76,7 +103,73 @@ class MarketingBrowser(unittest.TestCase):
                     self.page.evaluate("document.fonts.ready")
                     self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
-    def test_simulated_search_and_walkthrough(self):
+    def test_standalone_navigation_and_guide(self):
+        page = self.page
+        pages = {}
+        links = []
+        for route in ("/", "/docs/"):
+            page.goto(self.url + route)
+            expect(page.locator("h1")).to_have_count(1)
+            ids = page.locator("[id]").evaluate_all("nodes => nodes.map(n => n.id)")
+            self.assertEqual(len(set(ids)), len(ids))
+            pages[route] = ids
+            links.extend(page.locator("a").evaluate_all("""links => links
+                .filter(a => a.origin === location.origin)
+                .map(a => [a.pathname, a.hash.slice(1)])"""))
+        for route, fragment in links:
+            self.assertIn(route, pages)
+            if fragment:
+                self.assertIn(fragment, pages[route], route)
+        for target in page.locator("[data-copy]").evaluate_all("buttons => buttons.map(n => n.dataset.copy)"):
+            self.assertIn(target, pages["/docs/"])
+        for config, prop in (("cursor-config", "url"), ("antigravity-config", "serverUrl")):
+            settings = json.loads(page.locator("#" + config).text_content())
+            self.assertEqual(settings["mcpServers"]["hitch"][prop], page.locator("#endpoint").text_content())
+
+        page.set_viewport_size({"width": 375, "height": 740})
+        toggle = page.locator("#contents-toggle")
+        toggle.click()
+        page.keyboard.press("Escape")
+        expect(toggle).to_be_focused()
+        expect(page.locator("#section-links")).not_to_be_visible()
+        toggle.click()
+        page.locator('#section-links a[href="#tools"]').click()
+        expect(page).to_have_url(self.url + "/docs/#tools")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(page.locator("#tools h2")).to_be_in_viewport()
+        page.locator("#tools summary").click()
+        expect(page.locator("#counter-schema")).to_be_visible()
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_setup_copy_with_blocked_permission_fallback(self):
+        page = self.page
+        page.add_init_script("""Object.defineProperty(navigator, 'clipboard', {value: {
+          async writeText(text) {
+            if (window.blockClipboard) throw Error('Clipboard unavailable');
+            window.copied = text;
+          }
+        }});""")
+        page.goto(self.url + "/docs/")
+        page.locator('[data-copy="codex-login"]').click()
+        self.assertEqual(page.evaluate("window.copied"), "codex mcp login hitch --oauth-client-registration dcr")
+        page.evaluate("window.blockClipboard = true")
+        page.locator('[data-copy="endpoint"]').click()
+        expect(page.locator("#copy-status")).to_contain_text("Text selected")
+        self.assertEqual(page.evaluate("getSelection().toString()"), "http://127.0.0.1:8765/mcp")
+
+    def test_without_scripting_sample_and_setup_are_readable(self):
+        page = self.browser.new_page(java_script_enabled=False)
+        self.addCleanup(page.close)
+        page.goto(self.url)
+        page.locator("details[data-report] summary").first.click()
+        expect(page.locator("[data-report] q").first).to_be_visible()
+        expect(page.locator("#review")).to_be_hidden()
+        page.get_by_role("link", name="Set up Hitch", exact=True).click()
+        expect(page.locator("#windows")).to_contain_text("hitch.exe --demo")
+        expect(page.locator('#section-links a[href="#checkout"]')).to_be_visible()
+        expect(page.locator('[data-copy="windows"]')).to_be_hidden()
+
+    def test_simulated_search(self):
         page = self.page
         page.goto(self.url)
         page.locator('#sample-query').fill('Friday')
@@ -92,6 +185,72 @@ class MarketingBrowser(unittest.TestCase):
         page.locator('#operations input[value=search]').uncheck()
         expect(results).to_be_empty()
         expect(page.locator('#sample-query')).to_be_disabled()
-        video = page.locator('video')
-        self.assertTrue(video.evaluate("v => v.controls && !v.autoplay && v.poster.endsWith('demo-poster.jpg')"))
-        self.assertTrue((Path(__file__).parents[1] / 'marketing/assets/demo.mp4').stat().st_size > 100000)
+        page.locator('#operations input[value=search]').check()
+        page.locator('#sample-query').fill('no such title')
+        expect(page.locator('#sample-status')).to_contain_text('No matching titles')
+        page.locator('#sample-query').fill('')
+        expect(results).to_contain_text('Gmail · Personal')
+
+    def test_checkout_demo_review_and_return_to_original_client(self):
+        page = self.page
+        page.goto(self.url)
+        page.locator("#try-demo").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("[data-report] q").first).to_be_visible()
+        expect(page.locator("#walkthrough")).not_to_contain_text("Personal")
+        page.locator("#review").click()
+        expect(page.locator("#share")).not_to_contain_text("@")
+        expect(page.locator(".excerpts q")).to_have_count(3)
+        page.locator("#delegate").click()
+        expect(page.locator("#job-status")).to_have_text("Two agents running.")
+        page.locator("#progress").click()
+        expect(page.locator("#jobs")).to_contain_text("409")
+        page.locator("#compare").click()
+        expect(page.locator("#finding")).to_contain_text("payment session")
+        sources = [("help@shop.example.test", "jules"), ("ops@shop.example.test", "finn"),
+                   ("store@uni.example.test", "aria")]
+        for i, (sender, recipient) in enumerate(sources):
+            page.get_by_role("button", name="Review draft from " + sender).click()
+            expect(page.locator("#scene-title")).to_have_text("Hitch")
+            expect(page.locator("#sender")).to_have_text(sender)
+            expect(page.locator("#recipient")).to_have_text(recipient + "@example.test")
+            page.locator("#reject" if i == 1 else "#accept").click()
+            expect(page.locator("#scene-title")).to_have_text("Codex")
+        expect(page.locator("#draft-list button")).to_have_count(0)
+        expect(page.locator("#draft-list")).to_contain_text("Rejected")
+        expect(page.locator("#draft-list")).to_contain_text("Approved in demo")
+        expect(page.locator("#draft-status")).to_contain_text("No real email sent")
+        page.locator("#replay").click()
+        expect(page.locator("#search")).to_be_visible()
+        expect(page.locator("#walkthrough [open]")).to_have_count(0)
+
+    def test_mobile_demo_stop_restart_and_limited_sharing(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 730})
+        page.emulate_media(reduced_motion="reduce")
+        page.goto(self.url)
+        page.locator("#review").click()
+        boxes = page.locator(".excerpts input")
+        for box in boxes.all():
+            box.uncheck()
+        expect(page.locator("#delegate")).to_be_disabled()
+        boxes.last.check()
+        expect(page.locator("#delegate")).to_have_text("Share 1 excerpt")
+        page.locator("#delegate").click()
+        page.get_by_role("button", name="Stop Devin").click()
+        page.get_by_role("button", name="Stop Antigravity").click()
+        expect(page.locator("#progress")).not_to_be_visible()
+        expect(page.locator("#job-status")).to_contain_text("Both stopped")
+        page.get_by_role("button", name="Restart Antigravity").click()
+        page.locator("#progress").click()
+        page.locator("#compare").click()
+        expect(page.locator("#finding")).to_contain_text("still need to check the code")
+        expect(page.locator("#draft-list button")).to_have_count(1)
+        page.locator("#draft-list button").click()
+        expect(page.locator("#recipient")).to_have_text("aria@example.test")
+        page.locator("#approve [data-back]").click()
+        expect(page.locator("#draft-list button")).to_have_count(1)
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.locator("#walkthrough .reset").click()
+        page.locator("#review").click()
+        expect(page.locator(".excerpts :checked")).to_have_count(3)

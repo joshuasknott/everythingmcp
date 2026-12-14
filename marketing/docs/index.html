@@ -1,157 +1,307 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Setup guide · EverythingMCP</title>
-  <meta name="description" content="Start the local demo on Windows, macOS or Linux. Configure a harness, connect a provider and choose which accounts and operations to share.">
+  <title>Hitch setup guide</title>
+  <meta name="description" content="Connect Codex or another MCP app, share only what it needs and try a sample workflow. Learn about accounts, ACP agents, model providers, tools and approvals.">
   <link rel="canonical" href="https://everythingmcp.vercel.app/docs/">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="EverythingMCP">
-  <meta property="og:title" content="Setup guide · EverythingMCP">
-  <meta property="og:description" content="Start the local demo on Windows, macOS or Linux. Configure a harness, connect a provider and choose which accounts and operations to share.">
+  <meta property="og:site_name" content="Hitch">
+  <meta property="og:title" content="Hitch setup guide">
+  <meta property="og:description" content="Connect Codex or another MCP app, share only what it needs and try a sample workflow. Learn about accounts, ACP agents, model providers, tools and approvals.">
   <meta property="og:url" content="https://everythingmcp.vercel.app/docs/">
   <meta property="og:image" content="https://everythingmcp.vercel.app/assets/social-card.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Gmail, GitHub and Outlook trains converge at the EverythingMCP signal box.">
+  <meta property="og:image:alt" content="Gmail, GitHub, Claude and a browser connect to Codex through a Hitch adapter.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Setup guide · EverythingMCP">
-  <meta name="twitter:description" content="Start the local demo on Windows, macOS or Linux. Configure a harness, connect a provider and choose which accounts and operations to share.">
-  <meta name="twitter:image" content="https://everythingmcp.vercel.app/assets/social-card.jpg">
-  <meta name="twitter:image:alt" content="Gmail, GitHub and Outlook trains converge at the EverythingMCP signal box.">
-  <link rel="icon" href="/assets/brand.png">
+  <link rel="icon" href="/assets/app-icon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/assets/brand.png" type="image/png">
+  <link rel="preload" href="/assets/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/site.css">
 </head>
 <body>
-<a class="skip" href="#guide" tabindex="0">Skip to setup guide</a>
+<a class="skip" href="#guide">Skip to setup guide</a>
 <header class="masthead shell">
-  <a class="brand" href="/" aria-label="EverythingMCP home"><img src="/assets/brand.svg" alt="">everythingmcp</a>
+  <a class="brand" href="/" aria-label="Hitch home"><img src="/assets/brand.svg" alt="" width="36" height="36">Hitch</a>
   <nav aria-label="Main navigation">
+    <a class="wide" href="/#connections">How it works</a>
+    <a class="wide" href="/#access">Permissions</a>
     <a href="/docs/" aria-current="page">Docs</a>
-    <a class="repo-link" href="https://github.com/joshuasknott/everythingmcp"><img src="/assets/github.svg" alt="">GitHub</a>
+    <a class="repo-link" href="https://github.com/joshuasknott/everythingmcp"><img src="/assets/github.svg" alt="" width="20" height="20">GitHub</a>
   </nav>
 </header>
-<main class="guide" id="guide" tabindex="-1">
-  <h1>Setup guide</h1>
-  <p class="lead">Run EverythingMCP locally. Connect AI tools to one MCP endpoint and choose which accounts each tool can use.</p>
+<main id="guide" class="guide shell">
+  <nav class="contents" aria-label="In this guide">
+    <strong>In this guide</strong>
+    <button type="button" id="contents-toggle" aria-controls="section-links" aria-expanded="false" hidden>In this guide</button>
+    <div id="section-links">
+      <a href="#get-started">Start Hitch</a>
+      <a href="#add-harness">Connect your app</a>
+      <a href="#checkout">Try the checkout example</a>
+      <a href="#connect">Link accounts</a>
+      <a href="#agents">Choose an agent or model</a>
+      <a href="#tools">Add tools and plugins</a>
+      <a href="#permissions">Manage access</a>
+      <a href="#progress">Check progress</a>
+      <a href="#troubleshooting">Troubleshoot</a>
+      <a href="#privacy">Privacy and upgrades</a>
+      <a href="#connection-support">Compatibility</a>
+    </div>
+  </nav>
+  <article>
+  <h1>Set up Hitch</h1>
+  <p class="lead">Connect the app where you work, choose what it can use and close the settings window. Hitch keeps running on your computer.</p>
   <section id="get-started">
-    <h2>Start the local demo</h2>
-    <p>Install Git and Python 3.12 or later, then clone the repository. Demo mode seeds synthetic accounts in an isolated demo database so you can explore the unified broker before connecting a live provider.</p>
+    <h2>Start Hitch with sample accounts</h2>
+    <p>Install Git and Python 3.12 or 3.13. Run these commands in a new terminal. The repository keeps its original name so existing checkouts still work.</p>
     <div class="snippet">
-      <div class="snippet-head"><h3>Clone the repository</h3><button type="button" class="copy-code" data-copy="clone" aria-label="Copy Clone the repository" hidden><span>Copy</span></button></div>
+      <div class="snippet-head"><strong>Clone the repository</strong><button type="button" class="copy-code" data-copy="clone" aria-label="Copy Clone the repository" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
       <pre><code id="clone">git clone https://github.com/joshuasknott/everythingmcp.git
 cd everythingmcp</code></pre>
     </div>
     <div class="snippet">
-      <div class="snippet-head"><h3>Windows · PowerShell</h3><button type="button" class="copy-code" data-copy="windows" aria-label="Copy Windows · PowerShell" hidden><span>Copy</span></button></div>
+      <div class="snippet-head"><strong>Windows PowerShell</strong><button type="button" class="copy-code" data-copy="windows" aria-label="Copy Windows PowerShell" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
       <pre><code id="windows">py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install .
-.\.venv\Scripts\everythingmcp.exe --demo</code></pre>
+.\.venv\Scripts\hitch.exe --demo</code></pre>
     </div>
     <div class="snippet">
-      <div class="snippet-head"><h3>macOS / Linux · Terminal</h3><button type="button" class="copy-code" data-copy="unix" aria-label="Copy macOS / Linux · Terminal" hidden><span>Copy</span></button></div>
+      <div class="snippet-head"><strong>macOS or Linux terminal</strong><button type="button" class="copy-code" data-copy="unix" aria-label="Copy macOS or Linux terminal" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
       <pre><code id="unix">python3 -m venv .venv
 .venv/bin/python -m pip install .
-.venv/bin/everythingmcp --demo</code></pre>
+.venv/bin/hitch --demo</code></pre>
     </div>
-    <p>Developing from a source checkout? Install in editable mode (<code>pip install -e .</code>) so the <code>everythingmcp</code> entrypoint picks up local changes, or run directly without installing via <code>.\.venv\Scripts\python.exe -m everythingmcp.server --demo</code> (macOS/Linux: <code>.venv/bin/python -m everythingmcp.server --demo</code>).</p>
-    <p>Enter an owner token of at least 24 characters at the terminal prompt. The startup banner prints your local dashboard URL (<code>http://127.0.0.1:8765</code>), MCP endpoint (<code>http://127.0.0.1:8765/mcp</code>), database and key paths, and provider OAuth readiness.</p>
     <ol>
-      <li>Open <a href="http://127.0.0.1:8765">the local dashboard</a> and enter your owner token. Use <strong>Overview</strong> to compare permissions and check connections. The workspace locks after 15 minutes of inactivity.</li>
-      <li><strong>Try demo quick-starts or AI Access</strong> — Use the demo quick-start buttons to launch a scoped Work or Personal AI grant straight into <strong>Unified inbox</strong>, or open <strong>AI Access</strong> to create, copy, and revoke client grants.</li>
-      <li>Search <strong>Unified inbox</strong> for “roadmap” and request approval for a reply. Open <strong>Activity</strong> to review it. Revoke the client in <strong>AI Access</strong> to cancel the draft. <a href="/#walkthrough">Watch the walkthrough</a>.</li>
-      <li><strong>Explore <code>/preview</code> anytime</strong> — Open <code>http://127.0.0.1:8765/preview</code> to test sample multi-account layouts without unlocking or creating a database. Opening <code>/console</code> jumps into the same unified app.</li>
+      <li>Choose a unique owner token of at least 24 characters when prompted. Keep it private. Never paste it into your AI app or chat.</li>
+      <li>Open <a href="http://127.0.0.1:8765/" rel="noreferrer">local Hitch settings</a> and unlock with that token. Demo mode uses separate files and blocks external account, agent and tool connections.</li>
+      <li>Keep the terminal running. You can close the settings tab after setup. An AI app you connect may still use its own sign-in, cloud service and billing.</li>
     </ol>
+    <p>For a background tray app, follow the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/desktop/README.md">desktop build guide</a>. The tray utility uses its own data folder. Don’t run both versions on the same port.</p>
   </section>
   <section id="add-harness">
-    <h2>Add your AI tool</h2>
-    <p>From the unlocked local dashboard, open <strong>Connect an AI</strong> and choose a detected client. Confirm the endpoint to add it to user settings. Reopen the client to approve the accounts it can use. Existing entries with different settings must be reviewed manually.</p>
-    <p>Use the same endpoint for each local client (<code>http://127.0.0.1:8765/mcp</code>). The examples below are setup recipes. Check <a href="#connection-support">tested compatibility</a> before connecting live accounts.</p>
+    <h2>Connect your app</h2>
+    <p>For the checkout example, first choose <strong>Agents → Set up checkout demo → Add demo connections</strong>. Otherwise you can start with the sample accounts already in <strong>Accounts</strong>.</p>
+    <p>Choose <strong>Connect app</strong> in Hitch, select a detected local app and review the settings change. Reopen the app if needed. To configure it yourself, use the instructions for your app below.</p>
     <div class="snippet">
-      <div class="snippet-head"><h3>Codex CLI</h3><button type="button" class="copy-code" data-copy="codex-config" aria-label="Copy Codex CLI" hidden><span>Copy</span></button></div>
-      <pre><code id="codex-config">codex mcp add everythingmcp --url http://127.0.0.1:8765/mcp</code></pre>
+      <div class="snippet-head"><strong>Local MCP address</strong><button type="button" class="copy-code" data-copy="endpoint" aria-label="Copy Local MCP address" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+      <pre><code id="endpoint">http://127.0.0.1:8765/mcp</code></pre>
     </div>
-    <p>To use the locally tested registration flow, run <code>codex mcp login everythingmcp --oauth-client-registration dcr</code>. Verify the name and return address in the consent window. <a href="https://developers.openai.com/codex/mcp/">Codex MCP guide</a></p>
+    <details open>
+      <summary><img src="/assets/codex.svg" alt="">Codex</summary>
     <div class="snippet">
-      <div class="snippet-head"><h3>Claude Code</h3><button type="button" class="copy-code" data-copy="claude-config" aria-label="Copy Claude Code" hidden><span>Copy</span></button></div>
-      <pre><code id="claude-config">claude mcp add --transport http everythingmcp http://127.0.0.1:8765/mcp</code></pre>
+      <div class="snippet-head"><strong>Codex CLI</strong><button type="button" class="copy-code" data-copy="codex-config" aria-label="Copy Codex CLI" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+      <pre><code id="codex-config">codex mcp add hitch --url http://127.0.0.1:8765/mcp</code></pre>
     </div>
-    <p>Open <code>/mcp</code> in Claude Code, choose EverythingMCP, and authenticate. <a href="https://code.claude.com/docs/en/mcp">Claude Code MCP guide</a></p>
+      <p>If you already added the server, skip the add command. For a fresh login with dynamic registration, use the following command. Reuse the exact server name shown in your settings, including <code>everythingmcp</code> on older installations.</p>
     <div class="snippet">
-      <div class="snippet-head"><h3>Cursor · .cursor/mcp.json</h3><button type="button" class="copy-code" data-copy="cursor-config" aria-label="Copy Cursor · .cursor/mcp.json" hidden><span>Copy</span></button></div>
+      <div class="snippet-head"><strong>Codex login</strong><button type="button" class="copy-code" data-copy="codex-login" aria-label="Copy Codex login" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+      <pre><code id="codex-login">codex mcp login hitch --oauth-client-registration dcr</code></pre>
+    </div>
+      <p><a href="https://developers.openai.com/codex/mcp/">Codex MCP guide</a></p>
+    </details>
+    <details>
+      <summary><img src="/assets/claude.svg" alt="">Claude Code</summary>
+    <div class="snippet">
+      <div class="snippet-head"><strong>Claude Code CLI</strong><button type="button" class="copy-code" data-copy="claude-config" aria-label="Copy Claude Code CLI" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+      <pre><code id="claude-config">claude mcp add --transport http hitch http://127.0.0.1:8765/mcp</code></pre>
+    </div>
+      <p>Run this in your project. Use <code>/mcp</code> in Claude Code, choose Hitch and authenticate. <a href="https://code.claude.com/docs/en/mcp">Claude Code MCP guide</a></p>
+    </details>
+    <details>
+      <summary><img src="/assets/cursor.svg" alt="">Cursor</summary>
+      <p>Add the <code>hitch</code> entry to the existing <code>mcpServers</code> object. Open MCP settings and authenticate. <a href="https://cursor.com/docs/context/mcp">MCP configuration guide</a></p>
+    <div class="snippet">
+      <div class="snippet-head"><strong>Cursor .cursor/mcp.json</strong><button type="button" class="copy-code" data-copy="cursor-config" aria-label="Copy Cursor .cursor/mcp.json" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
       <pre><code id="cursor-config">{
   "mcpServers": {
-    "everythingmcp": {
-      "url": "http://127.0.0.1:8765/mcp"
-    }
+    "hitch": { "url": "http://127.0.0.1:8765/mcp" }
   }
 }</code></pre>
     </div>
-    <p>Add the server to your project’s <code>.cursor/mcp.json</code> (inside any existing <code>mcpServers</code> object), then open MCP settings and authenticate. <a href="https://cursor.com/docs/context/mcp">Cursor MCP guide</a></p>
+    </details>
+    <details>
+      <summary><img src="/assets/antigravity.svg" alt="">Antigravity</summary>
+      <p>In your MCP settings, open the raw configuration. Add the <code>hitch</code> entry alongside existing servers. <a href="https://antigravity.google/docs/mcp/">Antigravity MCP guide</a></p>
     <div class="snippet">
-      <div class="snippet-head"><h3>Antigravity · mcp_config.json</h3><button type="button" class="copy-code" data-copy="antigravity-config" aria-label="Copy Antigravity · mcp_config.json" hidden><span>Copy</span></button></div>
+      <div class="snippet-head"><strong>Antigravity mcp_config.json</strong><button type="button" class="copy-code" data-copy="antigravity-config" aria-label="Copy Antigravity mcp_config.json" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
       <pre><code id="antigravity-config">{
   "mcpServers": {
-    "everythingmcp": {
-      "serverUrl": "http://127.0.0.1:8765/mcp"
-    }
+    "hitch": { "serverUrl": "http://127.0.0.1:8765/mcp" }
   }
 }</code></pre>
     </div>
-    <p>Add the <code>everythingmcp</code> entry to <code>~/.gemini/config/mcp_config.json</code> (or open <strong>MCP Servers → Manage MCP Servers → View raw config</strong> in Antigravity), then sign in when prompted. <a href="https://antigravity.google/docs/mcp">Antigravity MCP guide</a></p>
-    <p>On the broker’s <code>/consent</code> screen, verify the client badge, client ID, and exact return address, unlock with your owner token, and choose only the accounts and operations to share. Keep the owner token in the broker; review or revoke any grant anytime under <strong>AI Access</strong>.</p>
+    </details>
+    <details>
+      <summary>Other MCP apps</summary>
+      <p>Choose Streamable HTTP and use the local MCP address. For T3 Code, configure the underlying agent. Check your app’s support for OAuth or local bearer tokens. A hosted app cannot reach your computer’s loopback address.</p>
+    </details>
+    <p>On the Hitch consent screen, check the client ID and exact return address. Unlock only on your own Hitch origin. Choose the accounts and operations to share. A registered client’s display name alone cannot prove its identity.</p>
+    <p>For an app that supports a manual bearer token, create a separate grant in <strong>App access</strong>. Use its token in that app’s private credential settings. Keep it out of shared project files.</p>
+  </section>
+  <section id="checkout">
+    <h2>Try the checkout example</h2>
+    <p>The <a href="/#walkthrough">interactive walkthrough</a> uses fictional reports. To explore the same issue in your app, use demo mode and the extra checkout connections in <strong>Agents</strong>.</p>
+    <ol>
+      <li>Give your app search and read access to the Support Gmail, Operations Outlook, University Store Outlook and Engineering GitHub accounts. Leave Personal unchecked. To try a simulated reply, also grant reply proposals.</li>
+      <li>Share the demo agents Devin, Antigravity and Claude, plus the <code>test_checkout</code> tool. Under <strong>App access</strong>, edit this grant and let Antigravity use the browser tool. Choose <strong>Allow</strong> for these sample connections to run without a separate approval for each step.</li>
+      <li>Close Hitch settings. Try the request below in your connected app. The demo agents return scripted findings. Your app decides which MCP calls to make and how to present the results.</li>
+    </ol>
+    <div class="prompt-example">
+      <p id="checkout-prompt">Find checkout failures in Support Gmail and both Outlook inboxes. Match them to Engineering GitHub issues. Show me the excerpts and wait before sharing them. Then ask Devin to inspect the code and Antigravity to test checkout with the shared browser. Have Claude compare their findings. Draft a reply from each receiving account. Let me review before sending.</p>
+      <button type="button" class="copy-code" data-copy="checkout-prompt" aria-label="Copy example request" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button>
+    </div>
+    <p>Look for three reports that match <strong>shop/web#418</strong>. Review the actual draft and destination before confirming an owner request in <strong>Activity</strong>. Ask your original app to check the outcome. Demo replies are simulated.</p>
+    <p>To test a smaller grant, add a second app with just the browser tool. Ask it to list its available connections. Revoke this second grant and check that the first app can still search.</p>
   </section>
   <section id="connect">
-    <h2>Connect your accounts</h2>
-    <p>For <strong>Slack, Notion, Linear, GitLab or Stripe</strong>, start a live broker and choose the connector under <strong>+ Connect</strong>. Follow its token instructions. Use a restricted test key for Stripe. Manual credentials need replacement when they expire.</p>
-    <p>For Google, Microsoft or GitHub, stop the demo with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Register your own OAuth app for each provider and export its <code>EMCP_*</code> environment variables, then start the broker with a separate database and encryption key. <a href="https://github.com/joshuasknott/everythingmcp#live-provider-setup">Provider setup and callback URLs</a></p>
+    <h2>Link real accounts</h2>
+    <p>Stop the demo with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Restart using a dedicated live database and encryption key. Keep these files private. Review the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/CONNECTORS.md">connector catalogue</a> for permissions and provider-specific limits.</p>
     <div class="snippet">
-      <div class="snippet-head"><h3>Live mode · Windows</h3><button type="button" class="copy-code" data-copy="live-windows" aria-label="Copy Live mode · Windows" hidden><span>Copy</span></button></div>
-      <pre><code id="live-windows">.\.venv\Scripts\everythingmcp.exe --db live.sqlite --key live.key</code></pre>
+      <div class="snippet-head"><strong>Live mode on Windows</strong><button type="button" class="copy-code" data-copy="live-windows" aria-label="Copy Live mode on Windows" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+      <pre><code id="live-windows">.\.venv\Scripts\hitch.exe --db live.sqlite --key live.key</code></pre>
     </div>
     <div class="snippet">
-      <div class="snippet-head"><h3>Live mode · macOS / Linux</h3><button type="button" class="copy-code" data-copy="live-unix" aria-label="Copy Live mode · macOS / Linux" hidden><span>Copy</span></button></div>
-      <pre><code id="live-unix">.venv/bin/everythingmcp --db live.sqlite --key live.key</code></pre>
+      <div class="snippet-head"><strong>Live mode on macOS or Linux</strong><button type="button" class="copy-code" data-copy="live-unix" aria-label="Copy Live mode on macOS or Linux" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+      <pre><code id="live-unix">.venv/bin/hitch --db live.sqlite --key live.key</code></pre>
     </div>
-    <p>In the <strong>Accounts</strong> tab, choose <strong>+ Connect</strong> to check provider OAuth readiness, inspect the exact <code>/oauth/callback/&lt;provider&gt;</code> URL, and complete sign-in. Live connections are read-only by default; pass <code>--enable-live-writes</code> only if you want owner-approved reply or comment proposals. Stored provider tokens stay encrypted locally on your machine.</p>
+    <p>Choose <strong>Accounts → Add account</strong>. Sign in separately for each identity and give it a clear label such as “Work” or “University”. Repeat for a second account with the same provider. Each app still needs permission to use it.</p>
+    <details>
+      <summary>Google, Microsoft and GitHub</summary>
+      <p>Register an OAuth application with the provider, using the exact callback URL shown by Hitch. Set the corresponding <code>EMCP_*</code> variables privately before starting the CLI, or configure the OAuth apps in the desktop utility. See the <a href="https://github.com/joshuasknott/everythingmcp#live-provider-setup">provider setup guide</a>.</p>
+      <p>Google covers Gmail, Drive and Calendar. Microsoft covers Outlook, OneDrive metadata and recent Teams chat messages. GitHub covers issues. Make sure your provider credential has access to the intended resources.</p>
+    </details>
+    <details>
+      <summary>Slack, Notion, Linear, GitLab and Stripe</summary>
+      <p>Follow the connector’s instructions for a limited token. Use a restricted test key for Stripe. Replace manual credentials when they expire. Search coverage varies by service and can depend on the current page of results.</p>
+    </details>
+    <p>Account writes start disabled. To request owner-approved replies and issue comments with the CLI, restart with <code>--enable-live-writes</code>, connect the account with write permission and grant the app the matching proposal operation. Every send still requires approval.</p>
   </section>
-  <section id="connection-support">
-    <h2>Tested compatibility</h2>
-    <p>We tested the EverythingMCP 1.2 development build on Windows with synthetic accounts. These results describe that build. The public repository may have an earlier version.</p>
+  <section id="agents">
+    <h2>Choose an agent or model</h2>
+    <p>Connecting an app lets it ask Hitch for work. Adding an agent lets Hitch send work to that agent. You can do both, for instance to ask Claude from Codex and Codex from Claude.</p>
+    <p>In live mode, choose <strong>Agents → Add agent</strong>. Use a separate profile for each identity. Set a timeout and, where supported, choose a default model and the other model IDs apps may request.</p>
+    <h3>Local ACP agents</h3>
+    <p>Install a trusted program that speaks Agent Client Protocol v1 over standard input and output. Give Hitch the executable’s absolute path, one argument per line and a working folder you trust. Select a dedicated login home or supply the credentials the agent expects.</p>
     <ul>
-      <li><strong>Codex CLI 0.177.3</strong> completed OAuth registration and consent, listed tools, searched one Gmail label and read a message. Revoking access blocked the next call. We checked local HTTP and HTTPS through a local Caddy proxy.</li>
-      <li><strong>Claude Code 2.1.346</strong> used a manual grant to search and read a message. A scripted local model chose the tools. The broker rejected connections before access was granted and after revocation. Claude Code OAuth remains untested.</li>
-      <li><strong>Antigravity CLI 1.5.22</strong> connected with a manual grant, discovered the broker and listed tools. Revocation blocked the next connection. OAuth and tool calls still need testing.</li>
-      <li><strong>Cursor CLI 2026.12.10-bbb5732</strong> listed only <code>accounts</code>, <code>search</code> and <code>read</code> with a manual grant. The broker denied access before the grant and after revocation. This check excludes the desktop app, OAuth and tool calls.</li>
-      <li><strong>MCP Python SDK 1.29.0</strong> completed registration, consent, initialisation and search. Separate HTTPS tests verified token rotation and revocation.</li>
+      <li><a href="https://docs.devin.ai/cli/acp/zed">Devin CLI</a> uses the <code>devin</code> executable with the argument <code>acp</code>.</li>
+      <li><a href="https://antigravity.google/docs/ide/extensions/acp/">Antigravity</a> uses <code>agy</code> with the argument <code>acp</code>.</li>
+      <li>For Codex and Claude, use a compatible adapter such as <a href="https://github.com/agentclientprotocol/codex-acp">codex-acp</a> or <a href="https://github.com/agentclientprotocol/claude-agent-acp">claude-agent-acp</a>.</li>
     </ul>
-    <p><strong>Provider coverage.</strong> Tests for Gmail, Outlook, GitHub, Google Drive and Google Calendar use synthetic data or simulated provider responses. We have yet to verify live accounts. The homepage demo simulates permissions.</p>
-    <p>The development build also includes read-only connectors for Teams chats, OneDrive metadata, Slack, Notion, Linear, GitLab issues and Stripe invoices.</p>
-    <p>Teams searches the latest 20 messages in each chat, four chats per page. OneDrive reads file metadata. Notion returns up to 100 top-level blocks per page. Slack thread-only replies may be unavailable. Stripe filters the current page of invoices. A partial result may require loading another page.</p>
-    <p>A client needs Streamable HTTP and MCP OAuth support (CIMD or dynamic client registration with PKCE). End-to-end compatibility with individual commercial clients is still being tested. For T3 Code, configure MCP in its underlying agent. Cloud-hosted clients require a reviewed HTTPS reverse-proxy deployment. <a href="https://github.com/joshuasknott/everythingmcp#connect-an-mcp-app-one-endpoint">Broker configuration guide</a></p>
+    <p>On Windows, use an executable or an interpreter with the script path as an argument. Keep the model blank to use the agent’s own default. An explicit model must be available from that agent. An agent’s sign-in, policies and support for shared MCP tools can differ by installation.</p>
+    <h3>Model APIs</h3>
+    <p>OpenAI Responses and Anthropic Messages profiles need a provider API key, a model ID available to that key and an output token limit. These profiles handle text tasks. Use a compatible ACP agent when a task needs delegated tools.</p>
+    <p>API billing is separate from client subscriptions. Keep spending limits at your provider. A token limit controls the length of a response. It does not cap your total spend.</p>
+  </section>
+  <section id="tools">
+    <h2>Add tools and plugins</h2>
+    <p>Choose <strong>Tools → Add tool</strong>. Review the source, its access and what it can change before connecting it. A connection check may start a program or contact a server.</p>
+    <ul>
+      <li>For a local MCP server, select its executable and enter the arguments separately.</li>
+      <li>For a Streamable HTTP server, use HTTPS or a loopback HTTP address. Supply a dedicated server token if needed. Keep credentials out of the URL.</li>
+      <li>For a local command, describe its inputs with a JSON Schema. Hitch writes a JSON object to standard input and reads text or JSON from standard output.</li>
+    </ul>
+    <p>A plugin needs to expose one of those interfaces. Review individual tool names and schemas before sharing. If the server changes a definition, check the new version before reconnecting and sharing it again.</p>
+    <details>
+      <summary>Try a local word counter</summary>
+      <p>Save this example as <code>count_words.py</code> in a folder you trust.</p>
+    <div class="snippet">
+      <div class="snippet-head"><strong>Python example</strong><button type="button" class="copy-code" data-copy="counter-script" aria-label="Copy Python example" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+      <pre><code id="counter-script">import json
+import sys
+
+request = json.load(sys.stdin)
+print(json.dumps({"words": len(request["text"].split())}))</code></pre>
+    </div>
+      <p>Choose <strong>Local command</strong>. Name the connection “Word counter”. Set <strong>Executable</strong> to the absolute path to your Python interpreter. Under <strong>Arguments</strong>, enter the full script path on its own line without shell quotes. Set <strong>Tool name</strong> to <code>count_words</code> and describe its purpose.</p>
+    <div class="snippet">
+      <div class="snippet-head"><strong>Input schema</strong><button type="button" class="copy-code" data-copy="counter-schema" aria-label="Copy Input schema" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+      <pre><code id="counter-schema">{
+  "type": "object",
+  "properties": {
+    "text": {"type": "string", "maxLength": 1000}
+  },
+  "required": ["text"],
+  "additionalProperties": false
+}</code></pre>
+    </div>
+      <p>Review and connect the source. Share <code>count_words</code> with one app using <strong>Ask every time</strong>. Ask that app to count the words in “A small test”. Review the request in Hitch. Once approved, the result should be three.</p>
+    </details>
   </section>
   <section id="permissions">
-    <h2>Choose the smallest useful grant</h2>
-    <p>In <strong>AI Access</strong>, select accounts and, if needed, enter exact Gmail label IDs, Outlook or Drive folder IDs, Slack channel IDs, Teams chat IDs, GitLab project IDs or GitHub repositories such as <code>example/product</code>. Commas separate alternatives. Folders cover immediate children. Leaving the field blank shares the whole selected account.</p>
-    <p>Search alone returns titles and source metadata. Read allows provider snippets and full content by exact item ID where supported. Proposals require read access. Set a duration for temporary work or save a reusable profile. Applying a profile copies its settings into the form. Deleting a profile never changes an existing grant.</p>
-    <p>Use <kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> to find clients and accounts. Review all active grants in <strong>Overview</strong>. Select a client to revoke it or use <strong>Revoke all access</strong> to cancel every grant and pending approval.</p>
+    <h2>Manage access per app</h2>
+    <p>In <strong>App access</strong>, review each grant. Select <strong>New local grant</strong> for a manual client or <strong>Edit access</strong> to adjust an existing app’s agents, tools and defaults. You can share a tool without sharing any accounts.</p>
+    <ul>
+      <li><strong>Account access.</strong> Search returns titles and metadata. Read allows content and supported snippets. Narrow results by exact label, folder, channel, chat, project ID or GitHub repository where supported. Blank limits share the whole selected account. Folder limits cover direct children.</li>
+      <li><strong>Agents and tools.</strong> Choose <strong>Ask every time</strong> for a separate owner review or <strong>Allow</strong> for pre-authorised requests. Approving access to an agent can let it use its existing capabilities and incur provider charges.</li>
+      <li><strong>Agent tools.</strong> Select each tool an agent may use through Hitch. The app must also have access to that tool and request it for the task. Giving an app both connections does not automatically connect the agent to the tool.</li>
+      <li><strong>Defaults.</strong> Choose a default agent and a supported model for this app. The client can request another shared profile when needed.</li>
+    </ul>
+    <p>Limit the duration for temporary work. Use a saved profile to copy choices into another grant. Revoking one app leaves independent grants in place. <a href="/#access">Try the permissions preview</a>.</p>
+  </section>
+  <section id="progress">
+    <h2>Check progress from your app</h2>
+    <p>Ask in ordinary language. A compatible client calls the MCP tools below and checks for updates. Which tools appear depends on the grant.</p>
+    <dl>
+      <dt>Find what’s available</dt>
+      <dd><code>discover</code> lists shared profiles, models and tools. <code>accounts</code>, <code>search</code> and <code>read</code> work with exact account and item IDs. Keep the same account when replying.</dd>
+      <dt>Share excerpts and request work</dt>
+      <dd><code>preview_share</code> prepares a short-lived preview. Review sources and excerpts before the client passes the share ID to <code>start_agent</code>. <code>invoke_tool</code> runs a shared tool directly. Use <strong>Ask every time</strong> to require a trusted owner decision.</dd>
+      <dt>Compare answers or hand off a result</dt>
+      <dd>Start one task per profile. Ask the client to check <code>task_status</code> or <code>list_tasks</code>. To follow up, select completed tasks from this grant and pass their IDs to <code>start_agent</code> as <code>from_tasks</code>. The chosen results become part of the new prompt.</dd>
+      <dt>Stop or recover a task</dt>
+      <dd>Use <code>cancel_task</code> for the selected task. If a task was interrupted, check the provider and any side effects before requesting <code>retry_task</code>. Cancellation cannot undo a request already sent.</dd>
+      <dt>Review a reply or comment</dt>
+      <dd><code>propose_action</code> returns a draft for a specific source account and item. Open <strong>Activity</strong> to review the recipient and content. The client can use <code>action_status</code> to report the outcome in the conversation.</dd>
+    </dl>
+  </section>
+  <section id="troubleshooting">
+    <h2>Troubleshoot a connection</h2>
+    <details>
+      <summary>My app can’t find Hitch</summary>
+      <p>Confirm the Hitch process is running and the address in your app ends in <code>/mcp</code>. Use the port from the startup message. If you switched from demo to live mode, sign in again and approve a new grant. Check your app for an existing entry before adding another.</p>
+    </details>
+    <details>
+      <summary>An account or agent is missing</summary>
+      <p>Check the grant and expiry under <strong>App access</strong>. Look for a provider sign-in or model error in Hitch. After fixing access, refresh your app’s MCP tool list or restart the app. If just one source failed, the other results may still be usable.</p>
+    </details>
+    <details>
+      <summary>A request is waiting for approval</summary>
+      <p>Open Hitch from the tray or your local settings address. Unlock and check <strong>Activity</strong>. Verify the requesting app, exact data, tools and destination before deciding. Return to the original app and ask it to check the task or proposal ID.</p>
+    </details>
+    <details>
+      <summary>A request timed out or the computer restarted</summary>
+      <p>Reconnect to the same installation and ask your original client to list recent tasks. Review what already ran. Check your provider before retrying a paid task or a tool that can make changes. If a send outcome is uncertain, check the destination before drafting another message.</p>
+    </details>
   </section>
   <section id="privacy">
-    <h2>Privacy and architecture</h2>
-    <p>The local broker runs on your computer. An AI client connects to <code>/mcp</code> with its own grant. The broker checks the grant and the account’s capabilities, calls the provider, filters the results and returns the permitted data to that client.</p>
-    <p>Provider credentials are encrypted in SQLite. The decryption key lives in a separate local file. Account labels, identities, permissions, audit metadata, and pending draft text and previews are private data in the database. Protect both files and backups. The dashboard keeps bearer tokens in page memory.</p>
-    <p>Search terms and requests go to the relevant provider. A client can retain the results it receives. Revocation stops future access and cancels pending approvals. It cannot recall previously returned data or an operation already sent to a provider.</p>
-    <p>Use the dashboard’s <strong>Activity</strong> tab to inspect recent events and purge expired data. Disconnect an account to remove its stored credentials and withdraw its access from grants. Review authorisations at the provider if you also want to revoke upstream consent.</p>
+    <h2>Privacy and upgrades</h2>
+    <p>Hitch runs locally. The apps, agents and providers you use may process requests elsewhere and keep copies of results. Only give access to people and software you trust. Treat instructions found inside messages or tool responses as untrusted content.</p>
+    <p>Local programs run with your operating system permissions. Isolating a profile helps separate sign-ins, but it cannot restrict everything a program can read or do. Use a dedicated test environment for browser automation. Restrict sites and actions in the browser tool itself.</p>
+    <p>Hitch encrypts provider credentials. The database also contains private information, including account identities, grant settings, activity records and pending replies. Protect the database, key and backups. Disconnect accounts to remove their stored credentials. Review consent separately with each provider.</p>
+    <p>Upgrading from EverythingMCP? Keep your existing data and key together, make a verified backup first and retain your app’s server entry. The old <code>everythingmcp</code> command still works. Existing grants receive no new agent or tool permissions automatically. <a href="https://github.com/joshuasknott/everythingmcp">Read the installation and recovery guide</a>.</p>
   </section>
+  <section id="connection-support">
+    <h2>Compatibility and test coverage</h2>
+    <p>Hitch accepts MCP over Streamable HTTP. Use OAuth with a supported local client or a separate local bearer grant. Agent delegation and tool management are intended for the local, single-owner service.</p>
+    <p>The homepage is an interactive simulation. The local checkout example uses scripted agents and a sample browser result. Neither connects to customer accounts, a real store or a commercial model. Connecting an AI app still uses that app’s own model and policy.</p>
+    <p>See the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/TEST-RESULTS.md">verification record</a> for exact client versions, local tests and outstanding live checks. Provider and CLI support depends on your accounts, installed versions and organisation settings.</p>
+    <p><a href="#guide">Back to the start</a></p>
+  </section>
+  </article>
 </main>
-<footer class="landing-footer">
-  <div class="shell">
-    <div class="footer-setup"><h2>Explore account permissions.</h2><a href="/#access">Try permissions demo <img src="/assets/arrow-right.svg" alt=""></a></div>
-    <div class="footer-links"><a class="brand reversed" href="/" aria-label="EverythingMCP home"><img src="/assets/brand.svg" alt="" width="32" height="32">everythingmcp</a><a href="https://github.com/joshuasknott/everythingmcp">Star on GitHub <img src="/assets/arrow-up-right.svg" alt=""></a></div>
+<footer>
+  <div class="shell footer-links">
+    <a class="brand" href="/" aria-label="Hitch home"><img src="/assets/brand.svg" alt="" width="36" height="36">Hitch</a>
+    <a href="/docs/#privacy">Privacy</a>
+    <a href="/docs/#connection-support">Compatibility</a>
+    <a href="/docs/">Setup guide</a>
+    <a href="https://github.com/joshuasknott/everythingmcp">GitHub</a>
   </div>
 </footer>
 <p id="copy-status" class="sr-only" role="status"></p>
 <script type="module" src="/copy.js"></script>
+<script type="module" src="/docs/guide.js"></script>
 </body>
 </html>

@@ -1,215 +1,289 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>EverythingMCP · All your accounts. One MCP endpoint.</title>
-  <meta name="description" content="Connect accounts to your AI tools through one local MCP endpoint. Try the permissions demo and see which providers have beta adapters.">
+  <title>Hitch — Your whole setup, in the app you love</title>
+  <meta name="description" content="Connect accounts, AI agents and tools once. Bring them into Codex, Claude Code or another compatible app through Hitch. Try a checkout investigation with sample data.">
   <link rel="canonical" href="https://everythingmcp.vercel.app/">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="EverythingMCP">
-  <meta property="og:title" content="EverythingMCP · All your accounts. One MCP endpoint.">
-  <meta property="og:description" content="Connect accounts to your AI tools through one local MCP endpoint. Try the permissions demo and see which providers have beta adapters.">
+  <meta property="og:site_name" content="Hitch">
+  <meta property="og:title" content="Hitch — Your whole setup, in the app you love">
+  <meta property="og:description" content="Connect accounts, AI agents and tools once. Bring them into Codex, Claude Code or another compatible app through Hitch. Try a checkout investigation with sample data.">
   <meta property="og:url" content="https://everythingmcp.vercel.app/">
   <meta property="og:image" content="https://everythingmcp.vercel.app/assets/social-card.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Gmail, GitHub and Outlook trains converge at the EverythingMCP signal box.">
+  <meta property="og:image:alt" content="Gmail, GitHub, Claude and a browser connect to Codex through a Hitch adapter.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="EverythingMCP · All your accounts. One MCP endpoint.">
-  <meta name="twitter:description" content="Connect accounts to your AI tools through one local MCP endpoint. Try the permissions demo and see which providers have beta adapters.">
-  <meta name="twitter:image" content="https://everythingmcp.vercel.app/assets/social-card.jpg">
-  <meta name="twitter:image:alt" content="Gmail, GitHub and Outlook trains converge at the EverythingMCP signal box.">
-  <link rel="icon" href="/assets/brand.png">
+  <link rel="icon" href="/assets/app-icon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/assets/brand.png" type="image/png">
+  <link rel="preload" href="/assets/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/site.css">
 </head>
 <body class="landing">
-<a class="skip" href="#main" tabindex="0">Skip to content</a>
-<header class="cover">
-  <div class="sky">
-    <div class="topline shell">
-      <a class="brand reversed" href="/" aria-label="EverythingMCP home"><img src="/assets/brand.svg" alt="" width="52" height="52">everythingmcp</a>
-      <nav aria-label="Main navigation">
-        <a href="/docs/">Docs</a>
-        <a class="repo-link" href="https://github.com/joshuasknott/everythingmcp"><img src="/assets/github.svg" alt="">GitHub</a>
-      </nav>
-    </div>
-    <div class="hero shell">
-      <h1>All your accounts. <br>One MCP endpoint.</h1>
-      <p>Give your AI access to work email, keep personal messages private, and change permissions from one local dashboard.</p>
-      <div class="hero-actions">
-        <a class="start" href="#access">Try permissions demo <img src="/assets/arrow-right.svg" alt=""></a>
-        <a class="guide-link" href="/docs/#get-started">Set up locally <span aria-hidden="true">→</span></a>
-        <a class="guide-link" href="#walkthrough">Watch the demo</a>
-      </div>
-    </div>
-  </div>
-  <img class="rail-yard" src="/assets/rail-yard.webp" alt="Gmail, GitHub and Outlook trains converge at the EverythingMCP signal box." width="811" height="316" fetchpriority="high">
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead shell">
+  <a class="brand" href="/" aria-label="Hitch home"><img src="/assets/brand.svg" alt="" width="36" height="36">Hitch</a>
+  <nav aria-label="Main navigation">
+    <a class="wide" href="/#connections">How it works</a>
+    <a class="wide" href="/#access">Permissions</a>
+    <a href="/docs/">Docs</a>
+    <a class="repo-link" href="https://github.com/joshuasknott/everythingmcp"><img src="/assets/github.svg" alt="" width="20" height="20">GitHub</a>
+  </nav>
 </header>
-<main id="main" tabindex="-1">
-  <section class="connections shell" id="connections" aria-labelledby="map-title">
-    <h2 id="map-title">One connection for your AI tools.</h2>
-    <p>Twelve connectors are available for local testing, including GitLab and Stripe. Pick an AI tool to try a sample permission set.</p>
-    <p class="map-key"><span class="beta-mark" aria-hidden="true">✓</span> Beta adapter <span class="key-divider" aria-hidden="true">/</span> Unmarked providers have no adapter yet.</p>
-    <div class="map">
-      <div class="providers map-bank">
-        <h3 id="provider-label">Providers</h3>
-        <ul aria-labelledby="provider-label">
-          <li><button type="button" class="map-icon" aria-label="Gmail · Beta adapter"><img src="/assets/gmail.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">✓</span><span class="map-tip" aria-hidden="true">Gmail<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Outlook · Beta adapter"><img src="/assets/outlook.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">✓</span><span class="map-tip" aria-hidden="true">Outlook<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Google Calendar · Beta adapter"><img src="/assets/calendar.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">✓</span><span class="map-tip" aria-hidden="true">Google Calendar<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Microsoft Teams · Beta adapter"><img src="/assets/teams.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">&#10003;</span><span class="map-tip" aria-hidden="true">Microsoft Teams<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Zoom · No adapter yet"><img src="/assets/zoom.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Zoom<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Google Drive · Beta adapter"><img src="/assets/drive.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">✓</span><span class="map-tip" aria-hidden="true">Google Drive<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="OneDrive · Beta adapter"><img src="/assets/onedrive.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">&#10003;</span><span class="map-tip" aria-hidden="true">OneDrive<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Dropbox · No adapter yet"><img src="/assets/dropbox.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Dropbox<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Notion · Beta adapter"><img src="/assets/notion.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">&#10003;</span><span class="map-tip" aria-hidden="true">Notion<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Confluence · No adapter yet"><img src="/assets/confluence.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Confluence<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Slack · Beta adapter"><img src="/assets/slack.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">&#10003;</span><span class="map-tip" aria-hidden="true">Slack<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="GitHub · Beta adapter"><img src="/assets/github.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">✓</span><span class="map-tip" aria-hidden="true">GitHub<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Linear · Beta adapter"><img src="/assets/linear.svg" alt="" width="48" height="48"><span class="beta-mark" aria-hidden="true">&#10003;</span><span class="map-tip" aria-hidden="true">Linear<small>Beta adapter</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Jira · No adapter yet"><img src="/assets/jira.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Jira<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Figma · No adapter yet"><img src="/assets/figma.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Figma<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Asana · No adapter yet"><img src="/assets/asana.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Asana<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Trello · No adapter yet"><img src="/assets/trello.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Trello<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Airtable · No adapter yet"><img src="/assets/airtable.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Airtable<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="Salesforce · No adapter yet"><img src="/assets/salesforce.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Salesforce<small>No adapter yet</small></span></button></li>
-          <li><button type="button" class="map-icon" aria-label="HubSpot · No adapter yet"><img src="/assets/hubspot.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">HubSpot<small>No adapter yet</small></span></button></li>
-        </ul>
+<main id="main">
+  <section class="hero shell" aria-labelledby="intro">
+    <div class="introduction">
+      <h1 id="intro">Your whole setup,<br> in the app you love.</h1>
+      <p>Hitch brings your accounts, AI agents and tools into Codex, Claude Code or any compatible app. You choose what each app can use.</p>
+      <div class="hero-actions">
+        <a href="/docs/#get-started" class="button primary">Set up Hitch</a>
+        <a href="#walkthrough" id="try-demo" class="button secondary">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M5 3q0-1.8 1.8-.8L18 9q1.6 1 0 2L6.8 17.8Q5 18.8 5 17Z"/></svg>
+          Try the demo
+        </a>
       </div>
-      <img class="wires inputs" src="/assets/inputs.svg" alt="">
-      <figure class="hub"><img src="/assets/mcp-hub.webp" alt="EverythingMCP" width="193" height="194"><figcaption>MCP endpoint</figcaption></figure>
-      <img class="wires outputs" src="/assets/outputs.svg" alt="">
-      <div class="harnesses map-bank">
-        <h3 id="harness-label">AI tools</h3>
-        <ul aria-labelledby="harness-label">
-          <li><a class="map-icon" data-harness="codex" href="#access" aria-label="Try Codex permissions"><img src="/assets/codex.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Codex<small>Try permissions →</small></span></a></li>
-          <li><a class="map-icon" data-harness="claude" href="#access" aria-label="Try Claude Code permissions"><img src="/assets/claude.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Claude Code<small>Try permissions →</small></span></a></li>
-          <li><a class="map-icon" data-harness="antigravity" href="#access" aria-label="Try Antigravity permissions"><img src="/assets/antigravity.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Antigravity<small>Try permissions →</small></span></a></li>
-          <li><a class="map-icon" data-harness="t3-code" href="#access" aria-label="Try T3 Code permissions"><img src="/assets/t3-code.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">T3 Code<small>Try permissions →</small></span></a></li>
-          <li><a class="map-icon" data-harness="devin" href="#access" aria-label="Try Devin permissions"><img src="/assets/devin.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Devin<small>Try permissions →</small></span></a></li>
-          <li><a class="map-icon" data-harness="grok" href="#access" aria-label="Try Grok Build permissions"><img src="/assets/grok.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Grok Build<small>Try permissions →</small></span></a></li>
-          <li><a class="map-icon" data-harness="hermes-agent" href="#access" aria-label="Try Hermes Agent permissions"><img src="/assets/hermes-agent.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Hermes Agent<small>Try permissions →</small></span></a></li>
-          <li><a class="map-icon" data-harness="cursor" href="#access" aria-label="Try Cursor permissions"><img src="/assets/cursor.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">Cursor<small>Try permissions →</small></span></a></li>
-          <li><a class="map-icon" data-harness="github-copilot" href="#access" aria-label="Try GitHub Copilot permissions"><img src="/assets/github-copilot.svg" alt="" width="48" height="48"><span class="map-tip" aria-hidden="true">GitHub Copilot<small>Try permissions →</small></span></a></li>
-        </ul>
+      <div class="adapter" aria-hidden="true">
+        <picture>
+          <source media="(max-width: 60rem)" srcset="/assets/adapter.svg#down">
+          <img src="/assets/adapter.svg" width="640" height="288" alt="">
+        </picture>
+        <img class="cap mail" src="/assets/gmail.svg" alt="">
+        <img class="cap code" src="/assets/github.svg" alt="">
+        <img class="cap agent" src="/assets/claude.svg" alt="">
+        <img class="cap tool" src="/assets/browser.svg" alt="">
       </div>
     </div>
-  </section>
-  <div class="product-band">
-    <section class="screen shell" aria-labelledby="accounts-heading">
-      <div class="screen-head">
-        <div class="brand"><img src="/assets/brand.svg" alt="" width="52" height="52">everythingmcp</div>
-        <div class="product-endpoint"><div>Local MCP endpoint<code id="endpoint">http://127.0.0.1:8765/mcp</code></div>
-          <button type="button" data-copy="endpoint" hidden aria-label="Copy MCP endpoint"><img src="/assets/copy.svg" alt=""><span>Copy</span></button>
+    <section id="walkthrough" class="example" aria-label="Interactive checkout investigation" aria-describedby="demo-notice">
+      <header>
+        <h2 id="scene-title" tabindex="-1"><img src="/assets/codex.svg" width="24" height="24" alt=""><span>Codex</span></h2>
+        <span id="demo-notice">Demo with sample data</span>
+        <button type="button" class="reset" aria-label="Restart demo" title="Restart demo" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v6h6M3.5 11a8.5 8.5 0 1 1 1.1 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </header>
+      <div id="scene-updates" role="status" class="sr-only"></div>
+      <div class="scene" id="search">
+        <p class="prompt">Find checkout failures in my work Gmail and both Outlook inboxes. Match them to issues in my work GitHub.</p>
+        <p>I found <strong>three reports</strong> that match issue <strong>#418</strong>. Checkout fails when customers use a saved card.</p>
+        <div class="sources">
+          <details name="source" data-report>
+            <summary><img src="/assets/gmail.svg" alt="Gmail"><strong>Support</strong><span>Checkout failure on mobile</span></summary>
+            <p><q>My saved card gives an expired session at checkout.</q></p>
+            <p>From <b>jules@example.test</b> to <b>help@shop.example.test</b></p>
+          </details>
+          <details name="source" data-report>
+            <summary><img src="/assets/outlook.svg" alt="Outlook"><strong>Operations</strong><span>Checkout failure since Monday</span></summary>
+            <p><q>Paying with a saved card failed twice. A new card worked.</q></p>
+            <p>From <b>finn@example.test</b> to <b>ops@shop.example.test</b></p>
+          </details>
+          <details name="source" data-report>
+            <summary><img src="/assets/outlook.svg" alt="Outlook"><strong>University</strong><span>Checkout failure at the bookshop</span></summary>
+            <p><q>At checkout I get a 409 with my saved card.</q></p>
+            <p>From <b>aria@example.test</b> to <b>store@uni.example.test</b></p>
+          </details>
+          <details name="source">
+            <summary><img src="/assets/github.svg" alt="GitHub"><strong>Engineering</strong><span>#418 Saved-card checkout returns 409</span></summary>
+            <p>shop/web#418 · Checkout reuses a stale payment session after a card is selected.</p>
+          </details>
+        </div>
+        <div class="scene-actions">
+          <button type="button" class="button dark" id="review" hidden>Review excerpts</button>
+          <span class="scene-note">Nothing shared with other agents.</span>
+        </div>
+        <noscript>Enable JavaScript to try the next step, or <a href="/docs/">open the guide</a>.</noscript>
+      </div>
+      <div class="scene" id="share" hidden>
+        <p class="prompt">Ask Devin to check the code and Antigravity to reproduce the bug with my test browser.</p>
+        <p>Choose the excerpts and their source references to share with both agents, along with issue #418.</p>
+        <fieldset class="excerpts">
+          <legend class="sr-only">Excerpts to share</legend>
+        </fieldset>
+        <div class="scene-actions">
+          <button type="button" class="button dark" id="delegate">Share excerpts</button>
+          <button type="button" class="text-button" data-back="search">Back to reports</button>
         </div>
       </div>
-      <div class="screen-title"><h2 id="accounts-heading">Accounts</h2><a class="connect" href="/docs/#connect">+ Connect</a></div>
-      <div id="directory">
-        <section class="service">
-          <div class="stripe" aria-hidden="true"><i class="red"></i><i class="blue"></i><i class="green"></i><i class="yellow"></i></div>
-          <h3><img src="/assets/gmail.svg" alt="">Gmail</h3>
-          <p><strong>alex@acme.co</strong><small>Work</small></p>
-          <p><strong>alex@gmail.com</strong><small>Personal</small></p>
-        </section>
-        <section class="service">
-          <div class="stripe" aria-hidden="true"><i class="ink"></i></div>
-          <h3><img src="/assets/github.svg" alt="">GitHub</h3>
-          <p><strong>@acme-alex</strong><small>Studio</small></p>
-          <p><strong>@alexchen</strong><small>Personal</small></p>
-        </section>
-        <section class="service">
-          <div class="stripe" aria-hidden="true"><i class="sky"></i></div>
-          <h3><img src="/assets/outlook.svg" alt="">Outlook</h3>
-          <p><strong>alex@uni.edu</strong><small>University</small></p>
-          <p><strong>alex@north.co</strong><small>Consulting</small></p>
-        </section>
-        <section class="service">
-          <div class="stripe" aria-hidden="true"><i class="indigo"></i><i class="yellow"></i></div>
-          <h3><img src="/assets/calendar.svg" alt="">Google Calendar</h3>
-          <p><strong>alex@acme.co</strong><small>Work</small></p>
-          <p><strong>family@gmail.com</strong><small>Family</small></p>
-        </section>
-        <section class="service">
-          <div class="stripe" aria-hidden="true"><i class="green"></i><i class="yellow"></i><i class="blue"></i></div>
-          <h3><img src="/assets/drive.svg" alt="">Google Drive</h3>
-          <p><strong>alex@acme.co</strong><small>Work</small></p>
-          <p><strong>archive@gmail.com</strong><small>Archive</small></p>
-        </section>
+      <div class="scene" id="investigate" hidden>
+        <p class="prompt" id="sent-prompt"></p>
+        <div id="jobs" aria-live="polite">
+          <article>
+            <img src="/assets/devin.svg" alt="">
+            <h3>Devin</h3>
+            <small>Work profile · Sample model · Code</small>
+            <p>Inspecting the payment session in shop/web…</p>
+            <button class="text-button" type="button">Stop Devin</button>
+          </article>
+          <article>
+            <img src="/assets/antigravity.svg" alt="">
+            <h3>Antigravity</h3>
+            <small>QA profile · Sample model · Test browser</small>
+            <p>Reproducing the timeout on shop.example.test…</p>
+            <button class="text-button" type="button">Stop Antigravity</button>
+          </article>
+        </div>
+        <div class="scene-actions">
+          <button type="button" class="button dark" id="progress">Check progress</button>
+          <button type="button" class="button dark" id="compare" hidden>Ask Claude to compare</button>
+          <span class="scene-note" id="job-status"></span>
+        </div>
+      </div>
+      <div class="scene" id="draft" hidden>
+        <p class="prompt">Draft a reply to each selected report from the right inbox. Wait for my review.</p>
+        <p class="finding"><img src="/assets/claude.svg" alt=""> <strong>Claude</strong> <span>Review profile · Sample model</span></p>
+        <p id="finding"></p>
+        <div id="draft-list"></div>
+        <div class="scene-actions">
+          <span class="scene-note" id="draft-status"></span>
+          <button type="button" class="button dark" id="replay" hidden>Play again</button>
+        </div>
+      </div>
+      <div class="scene" id="approve" hidden>
+        <h3>Review as the owner</h3>
+        <p>Open the request in Hitch and unlock it to confirm the sender and destination. This demo won’t send email.</p>
+        <div class="proposal">
+          <p>From <b id="sender"></b></p>
+          <p>To <b id="recipient"></b></p>
+          <h4 id="subject"></h4>
+          <p id="message"></p>
+        </div>
+        <div class="scene-actions">
+          <button type="button" class="button primary" id="accept">Simulate approval</button>
+          <button type="button" class="text-button" id="reject">Reject</button>
+          <button type="button" class="text-button" data-back="draft">Back</button>
+        </div>
       </div>
     </section>
-    <section id="access" class="access shell" aria-labelledby="access-title">
-      <h2 id="access-title" tabindex="-1">What can your AI see?</h2>
-      <p class="access-description">Try sharing a work inbox, switch to another AI tool, then compare the results. This demo uses fictional accounts and runs entirely in your browser.</p>
-      <noscript><p>Enable JavaScript to change the preview, or <a href="/docs/">read the setup guide</a>.</p></noscript>
-      <label for="harness">AI tool</label>
-      <div class="harness-picker">
-        <img id="harness-icon" src="/assets/codex.svg" alt="" width="32" height="32">
-        <select id="harness" disabled>
-          <option value="codex">Codex</option>
-          <option value="claude">Claude Code</option>
-          <option value="antigravity">Antigravity</option>
-          <option value="t3-code">T3 Code</option>
-          <option value="devin">Devin</option>
-          <option value="grok">Grok Build</option>
-          <option value="hermes-agent">Hermes Agent</option>
-          <option value="cursor">Cursor</option>
-          <option value="github-copilot">GitHub Copilot</option>
-        </select>
+  </section>
+  <div class="paper">
+    <section class="connections shell" id="connections" aria-labelledby="connections-heading">
+      <h2 id="connections-heading">Connect once. Take it with you.</h2>
+      <p>Hitch runs in the background on your computer. Close the settings window and carry on in your favourite app through one MCP connection.</p>
+      <div class="uses">
+        <article>
+          <div class="logos" aria-hidden="true">
+            <img src="/assets/gmail.svg" alt=""><img src="/assets/outlook.svg" alt=""><img src="/assets/github.svg" alt=""><img src="/assets/slack.svg" alt="">
+          </div>
+          <h3>Accounts</h3>
+          <p>Search across work and university inboxes. See the source of each result and draft a reply from the account that received it.</p>
+          <a href="/docs/#connect">Explore account connections</a>
+        </article>
+        <article>
+          <div class="logos" aria-hidden="true">
+            <img src="/assets/codex.svg" alt=""><img src="/assets/claude.svg" alt=""><img src="/assets/antigravity.svg" alt=""><img src="/assets/devin.svg" alt="">
+          </div>
+          <h3>AI providers and agents</h3>
+          <p>Ask Claude for a second opinion from Codex. Pick a profile and supported model, check progress and pass selected findings to another agent.</p>
+          <a href="/docs/#agents">See how delegation works</a>
+        </article>
+        <article>
+          <div class="logos" aria-hidden="true">
+            <img src="/assets/browser.svg" alt="">
+            <svg viewBox="0 0 32 32" fill="none"><rect x="1" y="3" width="30" height="26" rx="6" fill="#213054"/><path d="m8 11 5 5-5 5m9 0h7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg viewBox="0 0 32 32" fill="none"><path d="M3 6H12a5 5 0 1 1 10 0h7v8a5 5 0 1 0 0 10v6H19a4 4 0 1 0-8 0H3v-8a4 4 0 1 1 0-8Z" fill="#6855db"/></svg>
+          </div>
+          <h3>Tools and plugins</h3>
+          <p>Connect a browser tool once. Let two agents use it on a test site, then remove access for one while the other keeps working.</p>
+          <a href="/docs/#tools">Share a tool</a>
+        </article>
       </div>
-      <div class="permissions">
-        <div class="grant-controls">
-          <fieldset id="account-choices" disabled><legend>Accounts</legend>
-            <label><input type="checkbox" value="gmail-work" checked><img src="/assets/gmail.svg" alt="" width="32" height="32"><span>Gmail · Work</span></label>
-            <label><input type="checkbox" value="gmail-personal"><img src="/assets/gmail.svg" alt="" width="32" height="32"><span>Gmail · Personal</span></label>
-            <label><input type="checkbox" value="outlook-consulting"><img src="/assets/outlook.svg" alt="" width="32" height="32"><span>Outlook · Consulting</span></label>
-            <label><input type="checkbox" value="github-studio" checked><img src="/assets/github.svg" alt="" width="32" height="32"><span>GitHub · Studio</span></label>
-            <label><input type="checkbox" value="gcalendar-work" checked><img src="/assets/calendar.svg" alt="" width="32" height="32"><span>Google Calendar · Work</span></label>
-            <label><input type="checkbox" value="gdrive-work"><img src="/assets/drive.svg" alt="" width="32" height="32"><span>Google Drive · Work</span></label>
-          </fieldset>
-          <fieldset id="operations" disabled><legend>Allowed operations</legend>
-            <label><input type="checkbox" value="search" checked>Search</label>
-            <label><input type="checkbox" value="read" checked>Read items</label>
-          </fieldset>
+    </section>
+  </div>
+  <section id="access" class="access shell" aria-labelledby="access-title">
+    <h2 id="access-title">What can each app see?</h2>
+    <p>Switch apps or change a permission. See which accounts, agents and tools are available in this example. Your choices stay on this page.</p>
+    <noscript><p>Enable JavaScript to change access in the demo, or <a href="/docs/#permissions">read about permissions</a>.</p></noscript>
+    <div class="permissions">
+      <div class="grant-controls">
+        <div class="harness-picker">
+          <label for="harness">App</label>
+          <div class="picker">
+            <img id="harness-icon" src="/assets/codex.svg" alt="" width="24" height="24">
+            <select id="harness" disabled>
+              <option value="codex">Codex</option>
+              <option value="claude">Claude Code</option>
+              <option value="cursor">Cursor</option>
+              <option value="antigravity">Antigravity</option>
+              <option value="t3-code">T3 Code</option>
+              <option value="devin">Devin</option>
+              <option value="grok">Grok Build</option>
+              <option value="hermes-agent">Hermes Agent</option>
+              <option value="github-copilot">GitHub Copilot</option>
+            </select>
+          </div>
         </div>
-        <div class="summary" role="status" aria-atomic="true">
+        <fieldset id="account-choices" disabled>
+          <legend>Accounts</legend>
+          <label><input type="checkbox" value="gmail-work" checked><img src="/assets/gmail.svg" alt=""><span>Gmail · Work</span></label>
+          <label><input type="checkbox" value="gmail-personal"><img src="/assets/gmail.svg" alt=""><span>Gmail · Personal</span></label>
+          <label><input type="checkbox" value="outlook-consulting"><img src="/assets/outlook.svg" alt=""><span>Outlook · Consulting</span></label>
+          <label><input type="checkbox" value="github-studio" checked><img src="/assets/github.svg" alt=""><span>GitHub · Studio</span></label>
+          <label><input type="checkbox" value="gcalendar-work" checked><img src="/assets/calendar.svg" alt=""><span>Calendar · Work</span></label>
+          <label><input type="checkbox" value="gdrive-work"><img src="/assets/drive.svg" alt=""><span>Drive · Work</span></label>
+        </fieldset>
+        <fieldset id="operations" disabled>
+          <legend>Account permissions</legend>
+          <label><input type="checkbox" value="search" checked>Search</label>
+          <label><input type="checkbox" value="read" checked>Read items</label>
+        </fieldset>
+        <fieldset id="resources" disabled>
+          <legend>Agent and tool access</legend>
+          <label><input type="checkbox" value="claude"><img src="/assets/claude.svg" alt=""><span>Claude · Review</span></label>
+          <label><input type="checkbox" value="browser"><img src="/assets/browser.svg" alt=""><span>Test browser</span></label>
+          <label class="delegate-tool"><input type="checkbox" id="grant-bridge">Let Claude use the test browser</label>
+        </fieldset>
+      </div>
+      <div class="summary">
+        <div role="status" aria-atomic="true">
           <h3 id="grant-heading">Codex can search and read</h3>
           <ul id="shared">
             <li><img src="/assets/gmail.svg" alt="">Gmail · Work</li>
             <li><img src="/assets/github.svg" alt="">GitHub · Studio</li>
-            <li><img src="/assets/calendar.svg" alt="">Google Calendar · Work</li>
+            <li><img src="/assets/calendar.svg" alt="">Calendar · Work</li>
           </ul>
-          <div class="simulation" id="simulation" hidden>
-            <h3>Try a sample search</h3>
-            <input type="search" id="sample-query" placeholder="Try “Friday”" aria-label="Search permitted sample items">
-            <p id="sample-status"></p>
-            <div id="sample-results"></div>
-          </div>
+          <p id="shared-resources"></p>
+        </div>
+        <div id="simulation" hidden>
+          <label for="sample-query">Search permitted sample items</label>
+          <input type="search" id="sample-query" placeholder="Try “Friday”">
+          <p id="sample-status" role="status"></p>
+          <div id="sample-results"></div>
         </div>
       </div>
-      <p class="trust">Each AI tool gets its own grant. Live connections start read-only. Replies and comments require both opt-in and your approval. <a href="/docs/#connection-support">Check compatibility</a></p>
-    </section>
-  </div>
-  <section class="walkthrough shell" id="walkthrough" aria-labelledby="film-title">
-    <div>
-      <h2 id="film-title">From search to approval.</h2>
-      <p>Watch the local dashboard in action with sample data. A work client finds a roadmap email and drafts a reply. Revoking access clears the pending reply and records the decision in Activity.</p>
-      <a href="/docs/#get-started">Run the same demo locally</a>
     </div>
-    <video controls playsinline preload="none" poster="/assets/demo-poster.jpg" aria-label="Silent screen recording of searching, requesting approval and revoking a demo grant">
-      <source src="/assets/demo.mp4" type="video/mp4">
-      <a href="/assets/demo.mp4">Download the demo video</a>
-    </video>
+    <p class="trust">Each app gets its own access. This preview only uses sample data. <a href="/docs/#connection-support">Check compatibility</a></p>
+  </section>
+  <section class="get-started">
+    <div class="shell">
+      <div>
+        <h2>Try Hitch on your computer.</h2>
+        <p>Start with sample accounts before connecting a live provider.</p>
+        <a href="/docs/#get-started" class="button primary">Open setup guide</a>
+      </div>
+      <div class="endpoint">
+        <h3>Local MCP address</h3>
+        <div>
+          <code id="endpoint">http://127.0.0.1:8765/mcp</code>
+          <button type="button" class="copy-code" data-copy="endpoint" hidden aria-label="Copy MCP endpoint"><img src="/assets/copy.svg" alt=""><span>Copy</span></button>
+        </div>
+        <p>Use this address after starting Hitch on the same computer.</p>
+      </div>
+    </div>
   </section>
 </main>
-<footer class="landing-footer">
-  <div class="shell">
-    <div class="footer-setup"><h2>Connect your first account.</h2><a href="/docs/#get-started">Open setup guide <img src="/assets/arrow-right.svg" alt=""></a></div>
-    <div class="footer-links"><a class="brand reversed" href="/" aria-label="EverythingMCP home"><img src="/assets/brand.svg" alt="" width="32" height="32">everythingmcp</a><a href="/docs/#privacy">Privacy and architecture</a><a href="https://github.com/joshuasknott/everythingmcp">Star on GitHub <img src="/assets/arrow-up-right.svg" alt=""></a></div>
+<footer>
+  <div class="shell footer-links">
+    <a class="brand" href="/" aria-label="Hitch home"><img src="/assets/brand.svg" alt="" width="36" height="36">Hitch</a>
+    <a href="/docs/#privacy">Privacy</a>
+    <a href="/docs/#connection-support">Compatibility</a>
+    <a href="/docs/">Setup guide</a>
+    <a href="https://github.com/joshuasknott/everythingmcp">GitHub</a>
   </div>
 </footer>
 <p id="copy-status" class="sr-only" role="status"></p>
 <script type="module" src="/copy.js"></script>
+<script type="module" src="/story.js"></script>
 <script type="module" src="/preview.js"></script>
 </body>
 </html>

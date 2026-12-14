@@ -1,4 +1,6 @@
-const map = document.querySelector(".map");
+const resources = [...document.querySelectorAll("#resources input[value]")];
+const bridge = document.querySelector("#grant-bridge");
+const resourceSummary = document.querySelector("#shared-resources");
 const harness = document.querySelector("#harness");
 const harnessIcon = document.querySelector("#harness-icon");
 const accounts = [...document.querySelectorAll("#account-choices input")];
@@ -38,7 +40,8 @@ function simulate() {
     const source = document.createElement("small");
     name.textContent = title;
     source.textContent = accounts.find(input => input.value === id).closest("label").querySelector("span").textContent;
-    row.append(name, source);
+    name.append(source);
+    row.append(name);
     if (read) {
       const body = document.createElement("p");
       body.textContent = text;
@@ -53,8 +56,8 @@ query.addEventListener("input", simulate);
 
 // Each preview starts with a different grant. The broker creates real grants only after consent.
 const grants = {
-  codex: { accounts: ["gmail-work", "github-studio", "gcalendar-work"], operations: ["search", "read"] },
-  claude: { accounts: ["gmail-work", "gdrive-work"], operations: ["read"] },
+  codex: { accounts: ["gmail-work", "github-studio", "gcalendar-work"], operations: ["search", "read"], resources: ["claude", "browser"] },
+  claude: { accounts: [], operations: [], resources: ["browser"] },
   antigravity: { accounts: ["gmail-work", "github-studio", "gdrive-work"], operations: ["search", "read"] },
   "t3-code": { accounts: ["github-studio"], operations: ["search", "read"] },
   devin: { accounts: ["github-studio", "gdrive-work"], operations: ["read"] },
@@ -71,9 +74,19 @@ function renderAccess() {
   harnessIcon.src = "/assets/" + harness.value + ".svg";
   for (const input of accounts) input.checked = grant.accounts.includes(input.value);
   for (const input of operations) input.checked = grant.operations.includes(input.value);
+  for (const input of resources) input.checked = (grant.resources ?? []).includes(input.value);
+  const extras = resources.filter(input => input.checked).map(input => input.closest("label").querySelector("span").textContent);
+  bridge.disabled = extras.length !== resources.length;
+  bridge.checked = !bridge.disabled && grant.bridge;
+  resourceSummary.textContent = extras.length
+    ? name + " can use " + extras.join(" and ") + "."
+    : "No agents or tools shared.";
+  if (!bridge.disabled) resourceSummary.textContent += bridge.checked
+    ? " Claude can also use the browser for this app."
+    : " Claude cannot use the browser.";
   shared.replaceChildren();
   if (!grant.accounts.length || !grant.operations.length) {
-    heading.textContent = name + " has no access";
+    heading.textContent = name + (extras.length ? " has no account access" : " has no access");
     const empty = document.createElement("li");
     empty.className = "empty";
     empty.textContent = grant.accounts.length ? "Choose an operation to grant access." : "Choose an account to share.";
@@ -92,55 +105,14 @@ function renderAccess() {
 harness.disabled = false;
 document.querySelectorAll(".permissions fieldset").forEach(fieldset => { fieldset.disabled = false; });
 harness.addEventListener("change", renderAccess);
-document.querySelector(".grant-controls").addEventListener("change", () => {
+document.querySelector(".grant-controls").addEventListener("change", event => {
+  if (event.target === harness) return;
   grants[harness.value] = {
     accounts: accounts.filter(input => input.checked).map(input => input.value),
-    operations: operations.filter(input => input.checked).map(input => input.value)
+    operations: operations.filter(input => input.checked).map(input => input.value),
+    resources: resources.filter(input => input.checked).map(input => input.value),
+    bridge: resources.every(input => input.checked) && bridge.checked
   };
   renderAccess();
 });
 renderAccess();
-
-let openIcon;
-function closeTip() {
-  if (!openIcon) return;
-  openIcon.classList.remove("is-open");
-  openIcon.classList.add("dismissed");
-  openIcon = null;
-}
-
-map.addEventListener("click", event => {
-  const icon = event.target.closest(".map-icon");
-  const wasOpen = icon === openIcon;
-  closeTip();
-  if (!icon) return;
-  if (icon.dataset.harness) {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    harness.value = icon.dataset.harness;
-    renderAccess();
-    // Follow the native fragment, then put keyboard users at the selected control.
-    requestAnimationFrame(() => harness.focus({ preventScroll: true }));
-    return;
-  }
-  if (wasOpen) return;
-  icon.classList.remove("dismissed");
-  icon.classList.add("is-open");
-  openIcon = icon;
-});
-
-for (const icon of map.querySelectorAll(".map-icon")) {
-  icon.addEventListener("pointerenter", () => {
-    if (openIcon !== icon) closeTip();
-    icon.classList.remove("dismissed");
-  });
-  icon.addEventListener("focus", () => icon.classList.remove("dismissed"));
-  icon.addEventListener("blur", () => { if (icon === openIcon) closeTip(); });
-}
-document.addEventListener("pointerdown", event => {
-  if (!event.target.closest(".map-icon")) closeTip();
-});
-document.addEventListener("keydown", event => {
-  if (event.key !== "Escape") return;
-  closeTip();
-  map.querySelectorAll(".map-icon:hover, .map-icon:focus").forEach(icon => icon.classList.add("dismissed"));
-});
