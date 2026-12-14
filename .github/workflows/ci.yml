@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: hitch-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     strategy:
@@ -26,6 +33,9 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Run test suite (default OS encoding)
         run: python -m tests_ci
+      - name: Run the closed-window checkout acceptance test
+        if: matrix.python-version == '3.13'
+        run: python scripts/check_hitch.py
       - name: Check frontend syntax
         uses: actions/setup-node@v4
         with:

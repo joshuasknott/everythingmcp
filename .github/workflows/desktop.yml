@@ -2,7 +2,7 @@ name: Desktop packaging checks
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['desktop/**', 'everythingmcp/**', 'static/**', 'LICENSE', 'pyproject.toml', 'scripts/verify_msi.py', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'everythingmcp/**', 'static/**', 'marketing/assets/brand.png', 'LICENSE', 'pyproject.toml', 'scripts/verify_msi.py', 'scripts/check_package.py', '.github/workflows/desktop.yml']
 permissions:
   contents: read
 jobs:
@@ -35,6 +35,7 @@ jobs:
         run: |
           python setup.py bdist_dmg
           build/Hitch.app/Contents/MacOS/Hitch --self-test
+          python ../scripts/check_package.py build/Hitch.app/Contents/MacOS/HitchCLI
           hdiutil verify build/*.dmg
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'

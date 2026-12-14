@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
@@ -42,6 +43,9 @@ def verify(package, build, native=False):
             command.append('--native-test')
         subprocess.run(command,cwd=target,check=True,timeout=75,creationflags=subprocess.CREATE_NO_WINDOW)
         print('Extracted application passed', 'including native checks' if native else 'basic checks')
+        if native:
+            subprocess.run([sys.executable,str(Path(__file__).with_name('check_package.py').resolve()),
+                            str(target/'HitchCLI.exe')],check=True,timeout=240,creationflags=subprocess.CREATE_NO_WINDOW)
         print('MSI SHA-256',digest(package))
 
 
