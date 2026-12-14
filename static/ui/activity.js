@@ -62,11 +62,13 @@ async function decide(ui, task, decision, button) {
     if (task.retry_of) {
       nodes.push(el('p', 'Retry of ' + task.retry_of + '. Confirm the original request had no side effects before approving another attempt.', 'alert-warning'));
     }
+    let warning = 'Hitch will send these arguments to the tool. Check the destination, cost and possible changes before allowing the call.';
+    if (task.kind === 'agent') {
+      warning = 'Hitch will share this prompt and its context with the selected provider. Usage may be billed.';
+      if (task.provider === 'acp') warning += ' The local agent can use its own tools and permissions.';
+    }
+    nodes.unshift(el('p', state.status.demo ? 'This simulation makes no external requests.' : warning, state.status.demo ? 'alert-info' : 'alert-warning'));
     nodes.push(payload(task, state.accounts));
-    const warning = task.kind === 'agent'
-      ? 'Hitch will share this prompt and any attached context with the selected agent. Its own tools may run, and usage may be billed.'
-      : 'Hitch will send these arguments to this tool. Check the destination and possible changes before allowing the call.';
-    nodes.push(el('p', state.status.demo ? 'This simulation makes no external requests.' : warning, state.status.demo ? 'alert-info' : 'alert-warning'));
   } else {
     nodes.push(el('p', cancel
       ? 'Hitch will stop this task and any tool calls it started. An external action already dispatched could still finish.'

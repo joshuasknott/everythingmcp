@@ -300,6 +300,12 @@ input[type=checkbox] { width: 1.06rem; height: 1.06rem; margin: 0; flex: none; a
 .token-reveal-code { display: block; padding: .6rem .78rem; border-radius: .55rem; border: 1px solid var(--border); background: var(--surface); overflow-wrap: anywhere; }
 #grant-builder-card { scroll-margin: 5.5rem; }
 #grant-builder-card p { font-size: .87rem; }
+.draft-summary { padding: .9rem 1rem; border-radius: .62rem; background: var(--paper); }
+.draft-summary .row-between { gap: .4rem .75rem; }
+.draft-summary > p { margin-top: .24rem; }
+.draft-summary .stack { margin-top: .9rem; gap: .6rem; }
+.draft-summary .stack h3 { font-size: .9rem; }
+.draft-summary .shared-line:last-child { padding-bottom: 0; }
 .profile-box summary { font-size: .875rem; font-weight: 580; color: var(--blue); }
 .profile-box .stack { padding-block: .75rem; }
 .scope-provider-box { gap: .4rem; }
@@ -334,8 +340,15 @@ input[type=checkbox] { width: 1.06rem; height: 1.06rem; margin: 0; flex: none; a
 .agent-shares legend { font-size: .86rem; font-weight: 595; padding-inline: .3rem; }
 .share-link { display: flex; gap: .55rem; align-items: center; min-height: 2.12rem; font-size: .86rem; cursor: pointer; }
 .grant-card > .btn { align-self: flex-start; }
-@media (min-width: 981px) {
-  .access-grid > .stack:first-child { position: sticky; top: 5rem; max-height: calc(100dvh - 6rem); overflow-y: auto; padding: .3rem; }
+@media (min-width: 981px) and (min-height: 380px) {
+  /* Leave room for the main panel's bottom padding at the end of a long form. */
+  #grant-directory {
+    --grant-top: 1rem;
+    position: sticky; top: var(--grant-top); max-height: calc(100dvh - var(--grant-top) - 4rem);
+    overflow-y: auto; padding: .3rem; scroll-padding-top: 3.5rem;
+  }
+  #grant-directory > .row-between { position: sticky; top: -.3rem; padding: .3rem 0 .6rem; background: var(--surface); }
+  #notice:not([hidden]) ~ #panel-access #grant-directory { --grant-top: 5rem; }
 }
 @media (max-width: 500px) {
   .sharing-choice { grid-template-columns: minmax(0, 1fr); padding-left: .3rem; }

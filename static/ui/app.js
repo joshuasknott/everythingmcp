@@ -1,5 +1,5 @@
 import { renderTasks } from './activity.js';
-import { sharingEditor, sharingSummary, hasAccess, confirmAccess, editAccess } from './sharing.js';
+import { sharingEditor, sharingSummary, hasAccess, confirmAccess, editAccess, draftSummary } from './sharing.js';
 import { overview } from './overview.js';
 import { setupDialog, renderConnections, previewCatalogue } from './connections.js';
 import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourceLink } from './dom.js';
@@ -422,6 +422,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
 
   function setTab(tabName, updateHash = true) {
     const resolved = Object.hasOwn(TAB_MAP, tabName) ? tabName : 'accounts';
+    if (resolved !== state.activeTab && byId('notice').matches('.notice-info, .notice-success')) clearNotice();
     state.activeTab = resolved;
     document.title = byId(TAB_MAP[resolved].btnId).innerText.split('\n')[0] + ' · Hitch';
 
@@ -442,6 +443,13 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       }
     }
   }
+
+  const compactTabs = matchMedia('(max-width: 880px)');
+  function reflectTabOrientation() {
+    document.querySelector('.tabs-inner').setAttribute('aria-orientation', compactTabs.matches ? 'horizontal' : 'vertical');
+  }
+  reflectTabOrientation();
+  compactTabs.addEventListener('change', reflectTabOrientation);
 
   for (const [key, cfg] of Object.entries(TAB_MAP)) {
     byId(cfg.btnId).addEventListener('click', () => setTab(key));
@@ -1705,21 +1713,26 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
     }
     durationField.append(duration);
     if (state.status?.team) durationField.append(el('small', 'Team policy limits access to approved connectors and time-limited read-only grants.', 'field-hint'));
-    const settings = () => {
+    const readDraft = () => {
       const accounts = [...form.querySelectorAll('[name="grant-account"]:checked:not(:disabled)')].map(i => i.value);
       const permissions = [...form.querySelectorAll('[name="grant-perm"]:checked:not(:disabled)')].map(i => i.value);
       const access = editor.read();
-      if (!accounts.length && !hasAccess(access)) throw new Error('Select at least one account, agent or tool to share.');
-      if (accounts.length && !permissions.length) throw new Error('Select at least one operation.');
-      if (accounts.length && !permissions.includes('read') && permissions.some(op => ['reply', 'comment'].includes(op))) {
-        throw new Error('Select read to let Hitch verify the destination of proposed replies and comments.');
-      }
       const restrictions = {};
       for (const account of accounts) {
         const value = limitInputs.get(account)?.value.trim();
         if (value) restrictions[account] = value.split(',').map(x => x.trim());
       }
       return { accounts, permissions:accounts.length ? permissions : [], restrictions, duration:Number(duration.value), access };
+    };
+    const settings = () => {
+      const policy = readDraft();
+      const {accounts, permissions, access} = policy;
+      if (!accounts.length && !hasAccess(access)) throw new Error('Select at least one account, agent or tool to share.');
+      if (accounts.length && !permissions.length) throw new Error('Select at least one operation.');
+      if (accounts.length && !permissions.includes('read') && permissions.some(op => ['reply', 'comment'].includes(op))) {
+        throw new Error('Select read to let Hitch verify the destination of proposed replies and comments.');
+      }
+      return policy;
     };
     const profileBox = el('details', undefined, 'profile-box');
     profileBox.append(el('summary', 'Permission profiles'));
@@ -1777,7 +1790,8 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
     controls.append(profileSelect, remove, profileName, save);
     profileBox.append(controls);
     scopeWrap.append(el('small', 'Enter IDs separated by commas. Blank shares the whole account. Folders include direct children only.', 'field-hint'));
-    form.append(nameField, profileBox, scopeWrap, opsWrap, editor.panel, durationField, submitBtn);
+    form.append(nameField, profileBox, scopeWrap, opsWrap, editor.panel, durationField);
+    form.append(draftSummary(ui, form, nameInput, readDraft), submitBtn);
     form.addEventListener('submit', event => {
       event.preventDefault();
       runWithNotice(async () => {

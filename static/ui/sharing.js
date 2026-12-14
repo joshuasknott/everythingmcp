@@ -171,7 +171,7 @@ export function sharingSummary(hitch, access) {
   return box;
 }
 
-export function confirmAccess(ui, name, access, {editing = false, policy} = {}) {
+function policyDetails(ui, access, policy) {
   const nodes = [];
   if (policy?.accounts?.length) {
     nodes.push(el('h3', 'Accounts'));
@@ -182,9 +182,53 @@ export function confirmAccess(ui, name, access, {editing = false, policy} = {}) 
       accounts.append(el('p', item.label + ' (' + item.identity + ')' +
         (limits?.length ? ' · only ' + limits.join(', ') : ''), 'account-chip'));
     }
-    nodes.push(accounts, el('p', 'Operations · ' + policy.permissions.join(', '), 'field-hint'));
+    nodes.push(accounts, el('p', 'Operations · ' + (policy.permissions.join(', ') || 'None selected'), 'field-hint'));
   }
   nodes.push(sharingSummary(ui.state.hitch, access));
+  return nodes;
+}
+
+// Keep the selected identities and tool relationships close to the final
+// button, even when the owner has a long catalogue or a small screen.
+export function draftSummary(ui, form, nameInput, read) {
+  const card = el('section', undefined, 'draft-summary');
+  const header = el('div', undefined, 'row-between');
+  const name = el('strong');
+  const counts = el('p', undefined, 'field-hint');
+  counts.setAttribute('role', 'status');
+  const details = el('div', undefined, 'stack');
+  details.id = 'selected-grant-details';
+  details.hidden = true;
+  const toggle = el('button', undefined, 'inline-action');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-controls', details.id);
+  header.append(name, toggle);
+  card.append(header, counts, details);
+
+  function update() {
+    const policy = read();
+    const {accounts, access} = policy;
+    const agents = Object.keys(access.agents || {});
+    const tools = Object.keys(access.tools || {});
+    card.hidden = !accounts.length && !agents.length && !tools.length;
+    if (card.hidden) details.hidden = true;
+    name.textContent = nameInput.value.trim() || 'Selected access';
+    const label = (items, unit) => items.length + ' ' + unit + (items.length === 1 ? '' : 's');
+    const text = [label(accounts,'account'), label(agents,'agent'), label(tools,'tool')].join(' · ');
+    if (counts.textContent !== text) counts.textContent = text;
+    toggle.textContent = details.hidden ? 'Show details' : 'Hide details';
+    toggle.setAttribute('aria-expanded', String(!details.hidden));
+    details.replaceChildren(...(details.hidden ? [] : policyDetails(ui, access, policy)));
+  }
+  toggle.addEventListener('click', () => { details.hidden = !details.hidden; update(); });
+  form.addEventListener('change', update);
+  form.addEventListener('input', event => { if (event.target.type === 'text') update(); });
+  update();
+  return card;
+}
+
+export function confirmAccess(ui, name, access, {editing = false, policy} = {}) {
+  const nodes = policyDetails(ui, access, policy);
   if (hasAccess(access)) {
     const allowed = [...Object.values(access.agents), ...Object.values(access.tools)].includes('allow');
     const intro = allowed ? 'Items marked Allow can run without asking. ' : 'Each request will wait for your approval in Activity. ';
