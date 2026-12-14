@@ -200,7 +200,7 @@ class Runtime:
                 row = find_task(db, task_id, grant['id'])
                 children = [summary(r) for r in db.execute("""SELECT * FROM hitch_tasks
                     WHERE parent=? AND grant_id=? ORDER BY rowid""", (task_id, grant['id']))]
-                if row['state'] not in ('running', 'queued') or time.monotonic() >= deadline or any(
+                if self.closed.is_set() or row['state'] not in ('running', 'queued') or time.monotonic() >= deadline or any(
                         c['state']=='awaiting_approval' for c in children):
                     result = self._details(row)
                     if children:

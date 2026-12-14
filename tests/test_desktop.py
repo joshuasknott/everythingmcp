@@ -1,4 +1,6 @@
 from datetime import date, timedelta
+from concurrent.futures import ThreadPoolExecutor
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -13,6 +15,30 @@ from everythingmcp.store import Store, Denied
 
 
 class DesktopTests(unittest.TestCase):
+    def test_quit_releases_idle_management_watch_and_lease(self):
+        with TemporaryDirectory() as tmp:
+            path, key = Path(tmp)/'demo.sqlite', Fernet.generate_key()
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                with LocalServer(path,key,port=0,demo=True) as broker:
+                    grant=broker.store.create_grant('Reader',['demo-work-gmail'],['read'])
+                    def watch(route,token):
+                        return httpx.post(broker.url+route, headers={'Authorization':'Bearer '+token},
+                                          json={'revision':broker.store.revision},timeout=6,trust_env=False)
+                    watches=[workers.submit(watch,'/api/owner/watch',broker.owner),
+                             workers.submit(watch,'/api/watch',grant['token'])]
+                    deadline=time.monotonic()+3
+                    while len(broker.server.server_state.tasks)<2 and time.monotonic()<deadline:
+                        time.sleep(.02)
+                    self.assertTrue(all(not f.done() for f in watches))
+                    self.assertGreaterEqual(len(broker.server.server_state.tasks),2)
+                    start=time.monotonic()
+                self.assertLess(time.monotonic()-start,3)
+                self.assertFalse(broker.thread.is_alive())
+                for watch in watches:
+                    self.assertEqual(watch.result().status_code,200)
+            with LocalServer(path,key,port=0,demo=True) as restarted:
+                self.assertEqual(restarted.store.auth(grant['token'])['id'],grant['id'])
+
     def test_seven_daily_backups_recovery_and_rotation(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

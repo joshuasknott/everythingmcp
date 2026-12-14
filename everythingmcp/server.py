@@ -388,6 +388,14 @@ def _status_page(title,badge_text,heading,message,actions,*,ok=False,status=200,
     )
     return HTMLResponse(html,status_code=status,headers=headers)
 
+class HitchServer(uvicorn.Server):
+    async def shutdown(self, sockets=None):
+        # Uvicorn drains HTTP requests *before* ASGI lifespan shutdown. Release
+        # watches and task polls now so Quit never waits out an open browser tab.
+        self.config.app.state.runtime.closed.set()
+        await super().shutdown(sockets=sockets)
+
+
 def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
     base_origin=origin.rstrip('/')
     runtime=Runtime(store,base_origin)
@@ -603,7 +611,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                 # No secrets in URLs or notifications. A new snapshot always
                 # requires a separate owner-authenticated request.
                 for _ in range(80):
-                    if store.revision!=a.get('revision') or await request.is_disconnected():
+                    if runtime.closed.is_set() or store.revision!=a.get('revision') or await request.is_disconnected():
                         break
                     await asyncio.sleep(.25)
                 data={'revision':store.revision}
@@ -691,7 +699,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                 # Do not expose a global change counter to a scoped grant.
                 # Recheck on commit, returning early only for changes to this grant.
                 for _ in range(80):
-                    if await request.is_disconnected(): break
+                    if runtime.closed.is_set() or await request.is_disconnected(): break
                     if revision!=store.revision or (grant['ends_at'] and grant['ends_at']<=time.time()):
                         revision=store.revision
                         current=store.auth(bearer(request))
@@ -904,6 +912,14 @@ def main():
     except UnicodeEncodeError:
         enc=sys.stdout.encoding or 'ascii'
         print(banner.encode(enc,errors='replace').decode(enc),flush=True)
-    uvicorn.run(create_app(store,admin,origin,args.allow_mcp_origin),host='127.0.0.1',port=args.port,access_log=False,proxy_headers=False)
+    config=uvicorn.Config(create_app(store,admin,origin,args.allow_mcp_origin),host='127.0.0.1',
+                          port=args.port,access_log=False,proxy_headers=False,workers=1,ws='none')
+    server=HitchServer(config)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:
+        raise SystemExit('Could not start Hitch')
 
 if __name__=='__main__': main()

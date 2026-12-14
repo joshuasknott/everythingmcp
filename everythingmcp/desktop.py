@@ -18,7 +18,7 @@ import uvicorn
 
 from .backup import automatic_backup, restore_snapshot, _verify_db_and_key
 from .oauth import CONFIG
-from .server import STATIC, INFO, create_app
+from .server import STATIC, INFO, HitchServer, create_app
 from .updates import stage_update
 from .upstream import load_catalog
 from .store import Store
@@ -158,7 +158,7 @@ class LocalServer:
         self.url = 'http://127.0.0.1:' + str(self.sock.getsockname()[1])
         config = uvicorn.Config(create_app(self.store,self.owner,self.url),log_config=None,access_log=False,
                                 proxy_headers=False,loop='asyncio',http='h11',ws='none')
-        self.server = uvicorn.Server(config)
+        self.server = HitchServer(config)
         self.thread = threading.Thread(target=self.server.run,kwargs={'sockets':[self.sock]},daemon=True)
 
     def __enter__(self):
