@@ -148,6 +148,15 @@ footer { background: white; border-top: 1px solid var(--line); }
 .excerpts label { display: flex; align-items: flex-start; gap: .75em; padding: .78em .2em; font-size: .93em; }
 .excerpts input { margin-top: .1em; }
 .excerpts strong { display: block; }
+#references { font-size: .91em; }
+#references summary { padding: .3em 0; color: var(--blue); font-weight: 590; list-style: none; }
+#references summary::before { content: "+"; display: inline-block; width: 1.25em; }
+#references[open] summary::before { content: "−"; }
+#references summary:hover { text-decoration: underline; text-underline-offset: .2em; }
+#references ul { list-style: none; }
+#references li { margin-top: .85em; }
+#references strong, #references small { display: block; }
+#references small { font-size: .9em; color: var(--muted); }
 #jobs article { display: grid; grid-template-columns: 1.6rem 1fr; align-items: center; gap: .12rem .75rem; padding-block: .75rem; }
 #jobs img { width: 1.55rem; }
 #jobs h3, #jobs small, #jobs p, #jobs button { grid-column: 2; }

@@ -68,17 +68,17 @@
         <p class="prompt">Find checkout failures in my work Gmail and both Outlook inboxes. Match them to issues in my work GitHub.</p>
         <p>I found <strong>three reports</strong> that match issue <strong>#418</strong>. Checkout fails when customers use a saved card.</p>
         <div class="sources">
-          <details name="source" data-report>
+          <details name="source" data-report="checkout-gmail" data-profile="Work · Support">
             <summary><img src="/assets/gmail.svg" alt="Gmail"><strong>Support</strong><span>Checkout failure on mobile</span></summary>
             <p><q>My saved card gives an expired session at checkout.</q></p>
             <p>From <b>jules@example.test</b> to <b>help@shop.example.test</b></p>
           </details>
-          <details name="source" data-report>
+          <details name="source" data-report="checkout-outlook" data-profile="Work · Operations">
             <summary><img src="/assets/outlook.svg" alt="Outlook"><strong>Operations</strong><span>Checkout failure since Monday</span></summary>
             <p><q>Paying with a saved card failed twice. A new card worked.</q></p>
             <p>From <b>finn@example.test</b> to <b>ops@shop.example.test</b></p>
           </details>
-          <details name="source" data-report>
+          <details name="source" data-report="checkout-university" data-profile="University · Store">
             <summary><img src="/assets/outlook.svg" alt="Outlook"><strong>University</strong><span>Checkout failure at the bookshop</span></summary>
             <p><q>At checkout I get a 409 with my saved card.</q></p>
             <p>From <b>aria@example.test</b> to <b>store@uni.example.test</b></p>
@@ -96,10 +96,22 @@
       </div>
       <div class="scene" id="share" hidden>
         <p class="prompt">Ask Devin to check the code and Antigravity to reproduce the bug with my test browser.</p>
-        <p>Choose the excerpts and their source references to share with both agents, along with issue #418.</p>
+        <p>Both agents will get issue #418 and the excerpts you select, including source details.</p>
         <fieldset class="excerpts">
           <legend class="sr-only">Excerpts to share</legend>
         </fieldset>
+        <details id="references">
+          <summary>Inspect issue #418 and source details</summary>
+          <p>Each excerpt includes its account, item ID, title and sample link.</p>
+          <ul>
+            <li>
+              <strong>GitHub · Work · Engineering</strong>
+              <p>shop/web#418 · Saved-card checkout returns 409</p>
+              <q>Checkout reuses a stale payment session after a card is selected.</q>
+              <small>checkout-github · https://code.example.test/shop/web/issues/418</small>
+            </li>
+          </ul>
+        </details>
         <div class="scene-actions">
           <button type="button" class="button dark" id="delegate">Share excerpts</button>
           <button type="button" class="text-button" data-back="search">Back to reports</button>
@@ -119,7 +131,7 @@
             <img src="/assets/antigravity.svg" alt="">
             <h3>Antigravity</h3>
             <small>QA profile · Sample model · Test browser</small>
-            <p>Reproducing the timeout on shop.example.test…</p>
+            <p>Testing a saved card on shop.example.test…</p>
             <button class="text-button" type="button">Stop Antigravity</button>
           </article>
         </div>
@@ -252,7 +264,7 @@
         </div>
       </div>
     </div>
-    <p class="trust">Each app gets its own access. This preview only uses sample data. <a href="/docs/#connection-support">Check compatibility</a></p>
+    <p class="trust">This preview only uses sample data. <a href="/docs/#approval-video">Watch an owner approval in Hitch</a>.</p>
   </section>
   <section class="get-started">
     <div class="shell">

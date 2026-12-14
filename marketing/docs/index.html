@@ -154,7 +154,7 @@ cd everythingmcp</code></pre>
     </div>
     <p>Look for three reports that match <strong>shop/web#418</strong>. Review the actual draft and destination before confirming an owner request in <strong>Activity</strong>. Ask your original app to check the outcome. Demo replies are simulated.</p>
     <p>To test a smaller grant, add a second app with just the browser tool. Ask it to list its available connections. Revoke this second grant and check that the first app can still search.</p>
-    <h3>Watch an owner approval</h3>
+    <h3 id="approval-video">Watch an owner approval</h3>
     <figure>
       <video controls playsinline preload="none" width="1280" height="960" aria-label="Share a browser tool and review a proposed reply in Hitch" poster="/assets/demo-poster.jpg">
         <source src="/assets/demo.mp4" type="video/mp4">
@@ -195,7 +195,7 @@ cd everythingmcp</code></pre>
   <section id="agents">
     <h2>Choose an agent or model</h2>
     <p>Connecting an app lets it ask Hitch for work. Adding an agent lets Hitch send work to that agent. You can do both, for instance to ask Claude from Codex and Codex from Claude.</p>
-    <p>In live mode, choose <strong>Agents → Add agent</strong>. Use a separate profile for each identity. Set a timeout and, where supported, choose a default model and the other model IDs apps may request.</p>
+    <p>In live mode, choose <strong>Agents → Add agent</strong>. Use a separate profile for each identity. Set a timeout and, where supported, choose a default model and the other model IDs apps may request. Run <strong>Check connection</strong> before sharing a profile. This checks access without asking for a model response. It cannot verify the user behind every login.</p>
     <h3>Local ACP agents</h3>
     <p>Install a trusted program that speaks Agent Client Protocol v1 over standard input and output. Give Hitch the executable’s absolute path, one argument per line and a working folder you trust. Select a dedicated login home or supply the credentials the agent expects.</p>
     <ul>
@@ -203,20 +203,36 @@ cd everythingmcp</code></pre>
       <li><a href="https://antigravity.google/docs/ide/extensions/acp/">Antigravity</a> uses <code>agy</code> with the argument <code>acp</code>.</li>
       <li>For Codex and Claude, use a compatible adapter such as <a href="https://github.com/agentclientprotocol/codex-acp">codex-acp</a> or <a href="https://github.com/agentclientprotocol/claude-agent-acp">claude-agent-acp</a>.</li>
     </ul>
-    <p>On Windows, use an executable or an interpreter with the script path as an argument. Keep the model blank to use the agent’s own default. An explicit model must be available from that agent. An agent’s sign-in, policies and support for shared MCP tools can differ by installation.</p>
+    <p>On Windows, use an executable or an interpreter with the script path as an argument. Keep the model blank to use the agent’s own default. An explicit model must be available from that agent. An agent’s sign-in, policies and support for shared MCP tools can differ by installation. Never give a delegated agent an existing client configuration with wider Hitch access. See the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/agents.md">per-agent setup instructions</a> for sign-in options, model selection and tool limits.</p>
     <h3>Model APIs</h3>
-    <p>OpenAI Responses and Anthropic Messages profiles need a provider API key, a model ID available to that key and an output token limit. These profiles handle text tasks. Use a compatible ACP agent when a task needs delegated tools.</p>
+    <p>OpenAI Responses and Claude Messages profiles need a provider API key, a model ID available to that key and an output token limit. For Claude, use an Anthropic key scoped to a single workspace. These profiles handle text tasks. Use a compatible ACP agent when a task needs delegated tools.</p>
     <p>API billing is separate from client subscriptions. Keep spending limits at your provider. A token limit controls the length of a response. It does not cap your total spend.</p>
   </section>
   <section id="tools">
     <h2>Add tools and plugins</h2>
-    <p>Choose <strong>Tools → Add tool</strong>. Review the source, its access and what it can change before connecting it. A connection check may start a program or contact a server.</p>
+    <p>In live mode, choose <strong>Tools → Add tool</strong>. Review the source, its access and what it can change before connecting it. A connection check may start a program or contact a server.</p>
     <ul>
       <li>For a local MCP server, select its executable and enter the arguments separately.</li>
       <li>For a Streamable HTTP server, use HTTPS or a loopback HTTP address. Supply a dedicated server token if needed. Keep credentials out of the URL.</li>
       <li>For a local command, describe its inputs with a JSON Schema. Hitch writes a JSON object to standard input and reads text or JSON from standard output.</li>
     </ul>
     <p>A plugin needs to expose one of those interfaces. Review individual tool names and schemas before sharing. If the server changes a definition, check the new version before reconnecting and sharing it again.</p>
+    <details>
+      <summary>Import a plugin manifest</summary>
+      <p>Set <strong>Connection type</strong> to <strong>Plugin manifest</strong>. Choose a local JSON file or paste it into the form. Each file describes one connection with a <code>label</code> and a <code>config</code>. Set <code>kind</code> to <code>http</code>, <code>stdio</code> or <code>local</code>.</p>
+      <p>Here is an HTTP example. Replace the reserved example address with an MCP endpoint you trust. Keep credentials out of shared files.</p>
+      <div class="snippet">
+        <div class="snippet-head"><strong>Example manifest</strong><button type="button" class="copy-code" data-copy="plugin-manifest" aria-label="Copy example manifest" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+        <pre><code id="plugin-manifest">{
+  "label": "Staging tools",
+  "config": {
+    "kind": "http",
+    "url": "https://staging.example.test/mcp"
+  }
+}</code></pre>
+      </div>
+      <p>Review the entire file, including the destination or program and all arguments. Connecting can contact a server or launch a program with your user permissions. After connecting, share individual tools in <strong>App access</strong>.</p>
+    </details>
     <details>
       <summary>Try a local word counter</summary>
       <p>Save this example as <code>count_words.py</code> in a folder you trust.</p>
@@ -260,9 +276,9 @@ print(json.dumps({"words": len(request["text"].split())}))</code></pre>
     <p>Ask in ordinary language. A compatible client calls the MCP tools below and checks for updates. Which tools appear depends on the grant.</p>
     <dl>
       <dt>Find what’s available</dt>
-      <dd><code>discover</code> lists shared profiles, models and tools. <code>accounts</code>, <code>search</code> and <code>read</code> work with exact account and item IDs. Keep the same account when replying.</dd>
+      <dd><code>discover</code> lists shared profiles, models and tools. <code>accounts</code>, <code>search</code> and <code>read</code> work with exact account and item IDs. Keep the same account when replying. If two matches could be the intended source, ask which identity to use before drafting.</dd>
       <dt>Share excerpts and request work</dt>
-      <dd><code>preview_share</code> prepares a preview valid for up to 10 minutes. Review the sources and excerpts before the client passes the share ID to <code>start_agent</code>. <code>invoke_tool</code> runs a shared tool directly. Use <strong>Ask every time</strong> for mandatory owner approval. Clients can also set <code>review</code> to <code>true</code> for one task. Approval requests for tasks expire after at most 15 minutes.</dd>
+      <dd><code>preview_share</code> prepares a preview valid for up to 10 minutes. Review the sources and excerpts before the client passes the share ID to <code>start_agent</code>. A preview alone cannot verify what your client showed you. <code>invoke_tool</code> runs a shared tool directly. Use <strong>Ask every time</strong> for mandatory owner approval. Clients can also set <code>review</code> to <code>true</code> for one task. Approval requests for tasks expire after at most 15 minutes.</dd>
       <dt>Compare answers or hand off a result</dt>
       <dd>Start one task per profile. Ask the client to check <code>task_status</code> or <code>list_tasks</code>. Task results stay available for up to 24 hours. To follow up, select completed tasks from this grant and pass their IDs to <code>start_agent</code> as <code>from_tasks</code>. Check the recipient before sharing. The chosen results become part of the new prompt.</dd>
       <dt>Stop or recover a task</dt>

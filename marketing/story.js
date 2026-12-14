@@ -19,6 +19,7 @@ const results = [
 ];
 const pending = jobs.map(job => job.querySelector("p").textContent);
 
+const references = find("#references");
 const reports = [...demo.querySelectorAll("[data-report]")].map((source, index) => {
   const [customer, account] = source.querySelectorAll("b");
   const label = document.createElement("label");
@@ -33,9 +34,17 @@ const reports = [...demo.querySelectorAll("[data-report]")].map((source, index) 
   details.append(identity, " ", source.querySelector("q").cloneNode(true));
   label.append(check, details);
   find(".excerpts").append(label);
+  const subject = source.querySelector("summary span").textContent;
+  const reference = document.createElement("li");
+  const profile = document.createElement("strong");
+  profile.textContent = icon.alt + " · " + source.dataset.profile;
+  const link = document.createElement("small");
+  link.textContent = "https://mail.example.test/" + source.dataset.report + "/report-7";
+  reference.append(profile, subject, link);
+  references.querySelector("ul").append(reference);
   return {
     customer: customer.textContent, account: account.textContent,
-    subject: source.querySelector("summary span").textContent, check, icon,
+    subject, check, icon, reference,
     opening: [
       "Thanks for flagging the expired session on mobile.",
       "Thanks for testing a new card and sharing what worked.",
@@ -62,6 +71,7 @@ function show(id, message) {
 
 function updateSelection() {
   selected = reports.filter(report => report.check.checked);
+  for (const report of reports) report.reference.hidden = !report.check.checked;
   delegate.disabled = !selected.length;
   delegate.textContent = selected.length
     ? "Share " + selected.length + (selected.length === 1 ? " excerpt" : " excerpts")
@@ -70,6 +80,7 @@ function updateSelection() {
 
 function restart() {
   decisions.clear();
+  references.open = false;
   for (const report of reports) report.check.checked = true;
   for (const source of demo.querySelectorAll(".sources details")) source.open = false;
   show("search", "Example restarted. Three reports found.");
