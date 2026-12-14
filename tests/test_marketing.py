@@ -95,13 +95,20 @@ class MarketingBrowser(unittest.TestCase):
 
     def test_reflow(self):
         for route in ("/", "/docs/"):
-            for width, font_scale in ((320, 100), (390, 200), (705, 100), (961, 100), (1366, 100)):
+            for width, font_scale in ((320, 100), (320, 200), (390, 200), (705, 100),
+                                      (961, 100), (961, 200), (1366, 100)):
                 with self.subTest(route=route, width=width, font_scale=font_scale):
                     self.page.set_viewport_size({"width": width, "height": 800})
                     self.page.goto(self.url + route)
                     self.page.add_style_tag(content=f":root {{ font-size: {font_scale}% }}")
                     self.page.evaluate("document.fonts.ready")
                     self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    if route == "/":
+                        # A narrow, enlarged view must still leave room for each source title.
+                        self.assertTrue(self.page.locator(".sources summary span").evaluate_all(
+                            "titles => titles.every(t => t.clientWidth >= t.parentElement.clientWidth / 2)"))
+                        self.assertTrue(self.page.locator("#scene-title, .logos").evaluate_all(
+                            "items => items.every(i => i.scrollWidth <= i.clientWidth + 1)"))
 
     def test_standalone_navigation_and_guide(self):
         page = self.page

@@ -11,7 +11,7 @@
   --paper: #f2f5fd;
   --line: #dce1ee;
   --green: #077a60;
-  --inset: clamp(1rem, 4.8vw, 4.5rem);
+  --inset: clamp(min(1rem, 5vw), 4.8vw, 4.5rem);
   font: 100%/1.52 Inter, system-ui, sans-serif;
   color: var(--ink);
   background: white;
@@ -172,8 +172,8 @@ footer { background: white; border-top: 1px solid var(--line); }
 }
 .uses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.4rem clamp(1.8rem, 5vw, 5rem); margin-top: clamp(2rem, 4.8vw, 4rem); }
 .uses article { display: flex; flex-direction: column; align-items: start; }
-.logos { display: flex; gap: .9rem; align-items: center; margin-bottom: 1.3rem; }
-.logos img, .logos svg { width: 2rem; height: 2rem; }
+.logos { max-width: 100%; display: flex; gap: .9rem; align-items: center; margin-bottom: 1.3rem; }
+.logos img, .logos svg { width: 2rem; height: 2rem; min-width: 0; object-fit: contain; }
 .uses p { color: var(--muted); margin-block: .8rem 1rem; line-height: 1.65; }
 .uses a { margin-top: auto; font-weight: 570; }
 .permissions {
@@ -346,6 +346,17 @@ code, kbd { font: .92em/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
   .scene .prompt { max-width: 97%; }
   .scene-actions { gap: .7rem; }
   .scene-actions .button { font-size: .92rem; }
+  .uses article { display: flex; }
+  .uses .logos { max-width: 100%; display: flex; margin-bottom: .8rem; }
+  .permissions > div { padding: 1.1rem; }
+  .permissions fieldset label { min-height: 2.7rem; }
+}
+@media (max-width: 21rem) {
+  .hero-actions .button { padding-inline: .72rem; font-size: .875rem; }
+  .hero-actions .button svg { display: none; }
+}
+.example, .permissions, .grant-controls { container-type: inline-size; }
+@container (max-width: 25rem) {
   .sources summary { grid-template-columns: 1.25rem 1fr auto; gap: .1rem .6rem; }
   .sources summary img, .sources summary::after { grid-row: 1/3; }
   .sources summary::after { grid-column: 3; }
@@ -353,19 +364,23 @@ code, kbd { font: .92em/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
   .sources details p { margin-left: 2rem; }
   #draft-list > div { grid-template-columns: 1.25rem 1fr; gap: .15rem .6rem; }
   #draft-list :is(button, span) { grid-column: 2; justify-self: start; }
-  .uses article { display: flex; }
-  .uses .logos { display: flex; margin-bottom: .8rem; }
-  .permissions > div { padding: 1.1rem; }
-  .permissions fieldset label { min-height: 2.7rem; }
 }
-@media (max-width: 21rem) {
-  .hero-actions .button { padding-inline: .72rem; font-size: .875rem; }
-  .hero-actions .button svg { display: none; }
+@container (max-width: 19rem) {
   .example > header { flex-wrap: wrap; gap: 0 .35rem; }
   #demo-notice { order: 2; flex-basis: 100%; padding-bottom: .4rem; }
   .harness-picker { display: block; }
   .picker { margin-top: .5rem; }
   .permissions > div { padding: .9rem; }
+}
+@container (max-width: 13rem) {
+  .example > header, .scene { --pad: .6rem; }
+  .permissions fieldset label { gap: .4rem; }
+  .permissions fieldset img { display: none; }
+  .picker img { display: none; }
+  .picker select { font-size: .9rem; padding-inline: .25em; }
+  .permissions > div { padding-inline: .6rem; }
+  .scene .prompt, .proposal { padding-inline: .7em; }
+  .sources details p { margin-left: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .scene { animation: change-scene .18s ease-out; }
