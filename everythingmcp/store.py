@@ -53,6 +53,17 @@ class Store:
         return self.team_policy is None or provider in self.team_policy['providers']
     def policy(self,c,accounts,permissions,restrictions,duration,access=None):
         policy=validate_policy(c,accounts,permissions,restrictions,duration,access)
+        requested={'reply','comment'}.intersection(permissions)
+        if requested:
+            selected=set(accounts)
+            eligible=set()
+            for row in c.execute('SELECT id,mode,capabilities FROM accounts'):
+                if row['id'] not in selected: continue
+                if row['mode']=='live' and not self.live_writes:
+                    raise ValueError('Live write permissions are disabled in read-only mode')
+                eligible.update(json.loads(row['capabilities']))
+            if not requested <= eligible:
+                raise ValueError('Choose accounts with consent for the requested actions')
         if self.team_policy is not None:
             if policy['access']: raise ValueError('Delegation is disabled by team policy')
             providers=dict(c.execute('SELECT id,provider FROM accounts'))

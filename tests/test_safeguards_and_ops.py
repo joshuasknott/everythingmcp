@@ -96,13 +96,25 @@ class SafeguardsAndOpsTests(unittest.TestCase):
             scopes('github', {'scope': ''}, ['read:user'])
 
     def test_readonly_beta_blocks_live_writes(self):
-        store = Store(str(self.root / 'ro.sqlite'), Fernet.generate_key(), demo=False, live_writes=False)
+        key = Fernet.generate_key()
+        store = Store(str(self.root / 'ro.sqlite'), key, demo=False, live_writes=False)
         with patch.object(adapters.ADAPTERS['outlook'], 'identity', return_value='id1 / me@example.test'):
             with self.assertRaises(Denied):
                 store.connect('outlook', 'Work Outlook', 'tok', write=True)
             acct_id = store.connect('outlook', 'Work Outlook', 'tok', write=False)
-        grant = store.create_grant('cli', [acct_id], ['search', 'read', 'reply'])
+        with self.assertRaisesRegex(ValueError,'read-only'):
+            store.create_grant('cli', [acct_id], ['search','read','reply'])
+        enabled=Store(store.path,key,live_writes=True)
+        with self.assertRaisesRegex(ValueError,'consent'):
+            enabled.create_grant('cli', [acct_id], ['search','read','reply'])
+        with patch.object(adapters.ADAPTERS['outlook'],'identity',return_value='id2 / other@example.test'):
+            acct_id=enabled.connect('outlook','Approved','other',write=True)
+        grant=enabled.create_grant('cli',[acct_id],['search','read','reply'])
+        for operation in (store.create_grant,store.save_profile):
+            with self.assertRaisesRegex(ValueError,'read-only'):
+                operation('another',[acct_id],['read','reply'])
         g = store.auth(grant['token'])
+        self.assertIn('reply',g['permissions'])
         with self.assertRaises(Denied):
             store.propose(g, acct_id, 'msg-1', 'reply', 'hello')
         app=create_app(store,OWNER,'http://127.0.0.1:8765')

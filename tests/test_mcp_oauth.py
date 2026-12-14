@@ -44,7 +44,7 @@ class OAuthTests(unittest.TestCase):
     def register(self,name='Test MCP client',method='none',redirect=REDIRECT):
         r=self.client.post('/register',json={'client_name':name,'redirect_uris':[redirect],'token_endpoint_auth_method':method,'scope':'mcp','grant_types':['authorization_code','refresh_token'],'response_types':['code']})
         self.assertEqual(r.status_code,201,r.text);return r.json()
-    def authorize(self,client,accounts,permissions,decision='approve',connections=None):
+    def authorize(self,client,accounts,permissions,decision='approve',connections=None,expect_error=None):
         verifier=secrets.token_urlsafe(48);state=secrets.token_urlsafe(18)
         params={'client_id':client['client_id'],'redirect_uri':REDIRECT,'response_type':'code','scope':'mcp','state':state,'resource':self.resource,'code_challenge':challenge(verifier),'code_challenge_method':'S256'}
         res=self.client.get('/authorize',params=params);self.assertEqual(res.status_code,302,res.text)
@@ -60,6 +60,11 @@ class OAuthTests(unittest.TestCase):
                 self.assertIn(f'name="{key}" value="{value}"',page.text)
             form.update(connections)
         approved=self.client.post('/consent',data=form,headers={'Origin':self.base})
+        if expect_error:
+            self.assertEqual(approved.status_code,400)
+            self.assertIn(expect_error,approved.text)
+            self.assertNotIn('location',approved.headers)
+            return
         self.assertEqual(approved.status_code,303,approved.text)
         q=parse_qs(urlsplit(approved.headers['location']).query)
         self.assertEqual(q['state'],[state]); self.assertEqual(q['iss'],[self.issuer])
@@ -101,6 +106,13 @@ class OAuthTests(unittest.TestCase):
         result=self.call(token,'invoke_tool',{'tool_id':tool,'arguments':{}})
         self.assertEqual(result['state'],'awaiting_approval')
         self.assertEqual(self.call(token,'cancel_task',{'id':result['id']})['state'],'cancelled')
+
+    def test_readonly_consent_cannot_save_a_later_write(self):
+        # An existing write-enabled account has been reopened in read-only mode.
+        with self.store.db() as db:
+            db.execute("UPDATE accounts SET mode='live' WHERE id=?",(WORK[0],))
+        self.authorize(self.register(),[WORK[0]],['read','reply'],expect_error='disabled in read-only mode')
+        self.assertFalse(self.store.grants())
 
     def test_discovery_and_modern_protocol(self):
         r=self.rpc('','server/discover');self.assertEqual(r.status_code,401)
