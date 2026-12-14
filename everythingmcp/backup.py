@@ -78,6 +78,13 @@ def _verify_db_and_key(db_path, key_bytes):
         if 'mcp_clients' in tables:
             for (meta,) in conn.execute('SELECT encrypted_metadata FROM mcp_clients').fetchall():
                 fernet.decrypt(meta)
+        if 'hitch_connections' in tables:
+            for table, columns in [('hitch_connections', 'config'), ('hitch_previews', 'data'),
+                                   ('hitch_tasks', 'payload,output,events')]:
+                for values in conn.execute(f'SELECT {columns} FROM {table}'):
+                    for blob in values:
+                        if blob is not None:
+                            fernet.decrypt(blob)
     return version
 
 

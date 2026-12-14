@@ -204,8 +204,8 @@ class SafeguardsAndOpsTests(unittest.TestCase):
         grant = store.create_grant('reader', [acct_id], ['search', 'read'])
 
         manifest = backup_installation(db_path, key_path, backup_dir)
-        self.assertEqual(manifest['schema_version'], 3)
-        self.assertEqual(verify_backup(backup_dir)['schema_version'], 3)
+        self.assertEqual(manifest['schema_version'], 4)
+        self.assertEqual(verify_backup(backup_dir)['schema_version'], 4)
 
         restored_db = self.root / 'restored' / 'live.sqlite'
         restored_key = self.root / 'restored' / 'live.key'

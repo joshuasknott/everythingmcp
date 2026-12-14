@@ -18,24 +18,26 @@ class Store:
         self.demo=bool(demo); self.live_writes=bool(live_writes)
         with self.db() as c:
             version=c.execute('PRAGMA user_version').fetchone()[0]
-            if version>3: raise RuntimeError('Database schema is newer than this server')
+            if version>4: raise RuntimeError('Database schema is newer than this server')
             c.executescript(pathlib.Path(__file__).with_name('schema.sql').read_text(encoding='utf-8'))
             if version<2: c.executescript((pathlib.Path(__file__).parent/'migrations'/'002_mcp_oauth.sql').read_text(encoding='utf-8'))
             if version<3: c.executescript((pathlib.Path(__file__).parent/'migrations'/'003_access.sql').read_text(encoding='utf-8'))
+            if version<4: c.executescript((pathlib.Path(__file__).parent/'migrations'/'004_hitch.sql').read_text(encoding='utf-8'))
             if team_policy is not None:
                 c.execute('BEGIN IMMEDIATE')
                 for row in c.execute("SELECT * FROM active_grants").fetchall():
                     g=decode_grant(row)
                     try:
                         lifetime=(g['ends_at'] or 0)-(row['created_at'] or 0)
-                        self.policy(c,g['accounts'],g['permissions'],g['restrictions'],lifetime)
+                        self.policy(c,g['accounts'],g['permissions'],g['restrictions'],lifetime,g['access'])
                     except ValueError:
                         c.execute('UPDATE grants SET revoked=1 WHERE id=?',(g['id'],))
     def enabled(self,provider):
         return self.team_policy is None or provider in self.team_policy['providers']
-    def policy(self,c,accounts,permissions,restrictions,duration):
-        policy=validate_policy(c,accounts,permissions,restrictions,duration)
+    def policy(self,c,accounts,permissions,restrictions,duration,access=None):
+        policy=validate_policy(c,accounts,permissions,restrictions,duration,access)
         if self.team_policy is not None:
+            if policy['access']: raise ValueError('Delegation is disabled by team policy')
             providers=dict(c.execute('SELECT id,provider FROM accounts'))
             if any(not self.enabled(providers[k]) for k in accounts):
                 raise ValueError('Connector disabled by team policy')
@@ -101,12 +103,16 @@ class Store:
             row=c.execute('SELECT id FROM accounts WHERE id=?',(account_id,)).fetchone()
             if not row: raise ValueError('Account not found')
             c.execute('DELETE FROM pending WHERE account_id=?',(account_id,))
-            for g in c.execute('SELECT id,accounts,restrictions FROM grants').fetchall():
+            for g in c.execute('SELECT id,accounts,restrictions,access FROM grants').fetchall():
                 accts=[x for x in json.loads(g['accounts']) if x!=account_id]
                 if len(accts)!=len(json.loads(g['accounts'])):
                     limits=json.loads(g['restrictions'])
                     limits.pop(account_id,None)
-                    c.execute('UPDATE grants SET accounts=?,restrictions=?, revoked=CASE WHEN ? THEN 1 ELSE revoked END WHERE id=?',(json.dumps(accts),json.dumps(limits),1 if not accts else 0,g['id']))
+                    empty=not accts and not json.loads(g['access'])
+                    c.execute("""UPDATE grants SET accounts=?,restrictions=?,
+                        permissions=CASE WHEN ? THEN '[]' ELSE permissions END,
+                        revoked=CASE WHEN ? THEN 1 ELSE revoked END WHERE id=?""",
+                        (json.dumps(accts),json.dumps(limits),not accts,empty,g['id']))
                     c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,'access','removed')",(g['id'],account_id))
             for row in c.execute('SELECT * FROM profiles').fetchall():
                 if account_id in json.loads(row['settings'])['accounts']:
@@ -116,7 +122,7 @@ class Store:
         with self.db() as c:
             c.execute('VACUUM')
         return {'ok':True,'id':account_id}
-    def create_grant(self,name,accounts,permissions,restrictions=None,duration=0,shortcut=None):
+    def create_grant(self,name,accounts,permissions,restrictions=None,duration=0,shortcut=None,access=None):
         if not isinstance(name,str) or not name.strip() or len(name)>100: raise ValueError('Invalid grant name')
         if shortcut is not None and (not self.demo or shortcut not in ('work','personal')):
             raise ValueError('Unknown demo shortcut')
@@ -124,7 +130,7 @@ class Store:
         token='emcp_'+secrets.token_urlsafe(32); id=uid()
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
-            policy=self.policy(c,accounts,permissions,restrictions,duration)
+            policy=self.policy(c,accounts,permissions,restrictions,duration,access)
             origin='demo:'+shortcut if shortcut else 'manual'
             if shortcut:
                 # A shortcut has a single active slot. Rotate its in-memory
@@ -132,7 +138,7 @@ class Store:
                 row=c.execute("SELECT * FROM active_grants WHERE origin=?",(origin,)).fetchone()
                 if row:
                     previous=decode_grant(row)
-                    if (all(previous[k]==policy[k] for k in ('accounts','permissions','restrictions'))
+                    if (all(previous[k]==policy[k] for k in ('accounts','permissions','restrictions','access'))
                             and not previous['ends_at'] and not duration):
                         c.execute("UPDATE grants SET digest=? WHERE id=?",(digest(token),row['id']))
                         c.execute("INSERT INTO audit(grant_id,event,outcome) VALUES(?,'grant','rotated')",(row['id'],))
@@ -142,11 +148,11 @@ class Store:
                 raise ValueError('An active grant already has this name. Choose another name or revoke it first.')
             new_grant(c,id,name,digest(token),policy,origin)
         return {'id':id,'token':token}
-    def save_profile(self,name,accounts,permissions,restrictions=None,duration=0):
+    def save_profile(self,name,accounts,permissions,restrictions=None,duration=0,access=None):
         if not isinstance(name,str) or not name.strip() or len(name)>80: raise ValueError('Enter a profile name')
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
-            policy=self.policy(c,accounts,permissions,restrictions,duration)
+            policy=self.policy(c,accounts,permissions,restrictions,duration,access)
             if not c.execute("INSERT OR IGNORE INTO profiles VALUES(?,?)",(name.strip(),json.dumps(policy))).rowcount:
                 raise ValueError('Profile name already in use')
             c.execute("INSERT INTO audit(grant_id,event,outcome) VALUES('owner','profile','created')")
@@ -161,7 +167,7 @@ class Store:
         return {'ok':True}
     def grants(self):
         with self.db() as c:
-            return [dict(r) for r in c.execute('SELECT id,name,accounts,permissions,revoked,restrictions,ends_at,origin,created_at,COALESCE(ends_at<=unixepoch(),0) AS expired FROM grants ORDER BY rowid DESC')]
+            return [dict(r,access=json.loads(r['access'])) for r in c.execute('SELECT id,name,accounts,permissions,access,revoked,restrictions,ends_at,origin,created_at,COALESCE(ends_at<=unixepoch(),0) AS expired FROM grants ORDER BY rowid DESC')]
     def revoke(self,id):
         with self.db() as c: c.execute('UPDATE grants SET revoked=1 WHERE id=?',(id,))
     def revoke_all(self):
@@ -329,6 +335,7 @@ class Store:
             c.execute('BEGIN IMMEDIATE')
             p=c.execute("SELECT * FROM pending WHERE id=? AND state='pending'",(id,)).fetchone()
             if not p: raise ValueError('Proposal expired or already processed')
+            c.execute("UPDATE pending SET state='rejected' WHERE id=?",(id,))
             c.execute('DELETE FROM pending WHERE id=?',(id,))
             c.execute('INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,?,?)',(p['grant_id'],p['account_id'],p['action'],'rejected'))
         return {'status':'rejected'}
@@ -348,6 +355,11 @@ class Store:
         counts={}
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
+            for table in ('hitch_tasks','hitch_previews','hitch_receipts'):
+                count=c.execute(f"""DELETE FROM {table} WHERE expires<=?
+                    OR grant_id NOT IN (SELECT id FROM active_grants)""",(now_ts,)).rowcount
+                if count: counts[table]=count
+            c.execute("""UPDATE pending SET state='expired' WHERE state='pending' AND expires<=?""",(now_ts,))
             # A crash during delivery has an unknown outcome. Never retry it.
             c.execute("""INSERT INTO audit(grant_id,account_id,event,outcome)
                          SELECT grant_id,account_id,action,'uncertain_or_failed' FROM pending

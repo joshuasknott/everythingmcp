@@ -226,10 +226,11 @@ class BrokerAuth:
         if not row: raise Denied("Authorization request expired")
         return row["client_id"], AuthorizationParams.model_validate_json(row["params"])
 
-    def finish_consent(self, handle, client, accounts, permissions, approved, restrictions=None, duration=0):
+    def finish_consent(self, handle, client, accounts, permissions, approved, restrictions=None, duration=0, access=None):
         if approved:
             known={a["id"] for a in self.store.accounts()}
-            if not accounts or not set(accounts)<=known or not permissions or not set(permissions)<=PERMISSIONS:
+            if ((not accounts and not access) or not set(accounts)<=known or
+                    (accounts and not permissions) or not set(permissions)<=PERMISSIONS):
                 raise ValueError("Select at least one account and permission")
         with self.store.db() as c:
             c.execute("BEGIN IMMEDIATE")
@@ -241,7 +242,8 @@ class BrokerAuth:
                 return construct_redirect_uri(str(params.redirect_uri),error="access_denied",state=params.state,iss=self.issuer)
             grant_id=uid()
             # No manual bearer credential is created for this grant.
-            policy=self.store.policy(c,sorted(set(accounts)),sorted(set(permissions)),restrictions,duration)
+            policy=self.store.policy(c, sorted(set(accounts)), sorted(set(permissions)) if accounts else [],
+                                     restrictions,duration,access)
             new_grant(c, grant_id, "OAuth: "+(client.client_name or client.client_id)[:100],
                       digest(secrets.token_urlsafe(32)), policy, "oauth")
             code=secrets.token_urlsafe(32)

@@ -223,7 +223,7 @@ class OAuthTests(unittest.TestCase):
         migrated=Store(str(path),key)
         self.assertEqual(migrated.auth('legacy-token')['accounts'],PERSONAL)
         with migrated.db() as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],3)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],4)
             self.assertEqual(db.execute('SELECT count(*) FROM mcp_clients').fetchone()[0],0)
     def test_python_mcp_sdk_interoperability(self):
         class Storage:

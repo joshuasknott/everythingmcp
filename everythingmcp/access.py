@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import json
 import re
+from .registry import validate_access, encode
 
 
 LIMITS = {
@@ -18,9 +19,11 @@ LIMITS = {
 OPERATIONS = ("search", "read", "reply", "comment")
 
 
-def validate_policy(db, accounts, permissions, restrictions=None, duration=0):
-    if not all(isinstance(v, list) and v and all(isinstance(x, str) for x in v)
-               for v in (accounts, permissions)):
+def validate_policy(db, accounts, permissions, restrictions=None, duration=0, access=None):
+    access = validate_access(db, access)
+    if (not all(isinstance(v, list) and all(isinstance(x, str) for x in v)
+                for v in (accounts, permissions))
+            or bool(accounts) != bool(permissions) or not (accounts or access)):
         raise ValueError("Choose accounts and permissions")
     providers = dict(db.execute("SELECT id,provider FROM accounts"))
     if not set(accounts) <= providers.keys() or not set(permissions) <= set(OPERATIONS):
@@ -49,21 +52,21 @@ def validate_policy(db, accounts, permissions, restrictions=None, duration=0):
             values.add(entry)
         limits[account] = sorted(values)
     return dict(accounts=list(dict.fromkeys(accounts)), permissions=list(dict.fromkeys(permissions)),
-                restrictions=limits, duration=duration)
+                restrictions=limits, duration=duration, access=access)
 
 
 def new_grant(db, grant_id, name, digest, policy, origin):
     db.execute(
-        """INSERT INTO grants(id,name,digest,accounts,permissions,restrictions,ends_at,origin,created_at)
-           VALUES(?,?,?,?,?,?,unixepoch()+NULLIF(?,0),?,unixepoch())""",
+        """INSERT INTO grants(id,name,digest,accounts,permissions,restrictions,ends_at,origin,created_at,access)
+           VALUES(?,?,?,?,?,?,unixepoch()+NULLIF(?,0),?,unixepoch(),?)""",
         (grant_id, name, digest, json.dumps(policy["accounts"]), json.dumps(policy["permissions"]),
-         json.dumps(policy["restrictions"]), policy["duration"], origin),
+         json.dumps(policy["restrictions"]), policy["duration"], origin, encode(policy.get("access", {}))),
     )
 
 
 def decode_grant(row):
     return {"id": row["id"], "ends_at": row["ends_at"],
-            **{key: json.loads(row[key]) for key in ("accounts", "permissions", "restrictions")}}
+            **{key: json.loads(row[key]) for key in ("accounts", "permissions", "restrictions", "access")}}
 
 
 def allowed_item(grant, account, item):
