@@ -1,6 +1,7 @@
 import { renderTasks } from './activity.js';
 import { sharingEditor, sharingSummary, hasAccess, confirmAccess, editAccess } from './sharing.js';
-import { setupDialog, renderConnections, demoSetup } from './connections.js';
+import { overview } from './overview.js';
+import { setupDialog, renderConnections, previewCatalogue } from './connections.js';
 import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from './dom.js';
 
 (() => {
@@ -40,6 +41,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       name: 'Codex CLI',
       accounts: ['preview-gmail-0', 'preview-github-0', 'preview-gcalendar-0'],
       permissions: ['search', 'read'],
+      access: {agents:{'preview-claude':'ask'}, tools:{'preview-browser':'ask'}, default_agent:'preview-claude'},
       revoked: 0
     },
     {
@@ -47,6 +49,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       name: 'Claude Code',
       accounts: ['preview-gmail-0', 'preview-gdrive-0'],
       permissions: ['search', 'read'],
+      access: {agents:{'preview-code':'ask'}, tools:{'preview-browser':'ask'}, agent_tools:{'preview-code':['preview-browser']}},
       revoked: 0
     },
     {
@@ -84,7 +87,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     clientId: '',
     clientExpires: null,
     pending: [],
-    hitch: null,
+    hitch: isPreview ? previewCatalogue : null,
     audit: [],
     demoBannerDismissed: false,
     lastCreatedGrant: null,
@@ -1447,7 +1450,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         revBtn.addEventListener('click', () => runWithNotice(async () => {
           if (isPreview) {
             g.revoked = 1;
-            renderAccess();
+            renderAll();
             showNotice('Preview grant "' + g.name + '" marked revoked.', 'info');
             return;
           }
@@ -1483,7 +1486,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         restoreBtn.type = 'button';
         restoreBtn.addEventListener('click', () => {
           g.revoked = 0;
-          renderAccess();
+          renderAll();
         });
         head.append(restoreBtn);
       }
@@ -1518,7 +1521,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       if (perms.length) card.append(opsRow);
       if (state.hitch?.enabled && (state.hitch.agents.length || state.hitch.tools.length)) {
         card.append(sharingSummary(state.hitch, access));
-        if (!revoked) card.append(actionButton('Edit access', () => editAccess(ui, g)));
+        if (!revoked && !isPreview) card.append(actionButton('Edit access', () => editAccess(ui, g)));
       }
       listEl.append(card);
     }
@@ -1546,7 +1549,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       demoBtn.type = 'button';
       demoBtn.addEventListener('click', () => {
         state.previewGrants = INITIAL_PREVIEW_GRANTS.map(g => ({ ...g, accounts: [...g.accounts], permissions: [...g.permissions] }));
-        renderAccess();
+        renderAll();
       });
       builder.append(demoBtn);
       return;
@@ -2418,111 +2421,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
   }
 
   function renderOverview() {
-    const panel = byId('overview-content');
-    panel.replaceChildren();
-    byId('revoke-all').hidden = true;
-    if (!isPreview && !state.ownerToken) return;
-    const accounts = isPreview ? state.previewAccounts : state.accounts;
-    const grants = (isPreview ? state.previewGrants : state.grants).filter(g => !g.revoked && !g.expired);
-    byId('revoke-all').hidden = isPreview || !grants.length;
-    if (state.pending.length + pendingTasks().length) {
-      panel.append(actionButton('Review pending actions (' + (state.pending.length + pendingTasks().length) + ')', () => setTab('activity'), 'btn btn-primary'));
-    }
-    const expiring = grants.filter(g => g.ends_at && g.ends_at * 1000 < Date.now() + 86400000);
-    for (const g of expiring) panel.append(actionButton(g.name + ' expires ' + new Date(g.ends_at * 1000).toLocaleString(), () => revealEntry('access', 'grantId', g.id)));
-    if (state.hitch?.enabled && state.status?.demo && (!state.hitch.agents.length || !state.hitch.tools.length)) {
-      const demo = el('div', undefined, 'demo-banner');
-      const description = el('div', undefined, 'demo-banner-copy');
-      description.append(el('h2', 'Try the checkout investigation'), el('p', 'Add sample inboxes, GitHub accounts, agents and a browser tool to test from your app.'));
-      demo.append(description, demoSetup(ui));
-      panel.append(demo);
-    }
-    if (!grants.length) {
-      const guide = el('div', undefined, 'setup-guide');
-      guide.append(el('h2', accounts.length ? 'Choose what to share' : 'Get your first client connected'));
-      const steps = el('ol');
-      for (const [text, go] of [
-        ['Add an account', () => setTab('accounts')],
-        ['Add an agent', () => setTab('agents')],
-        ['Add a tool', () => setTab('tools')],
-        ['Connect app', () => byId('open-connect-ai').click()],
-        ['Review permissions', () => setTab('access')]
-      ]) {
-        const row = el('li');
-        row.append(actionButton(text, go));
-        steps.append(row);
-      }
-      guide.append(steps);
-      panel.append(guide);
-    }
-    if (!accounts.length) return;
-    const scroll = el('div', undefined, 'matrix-wrap');
-    scroll.tabIndex = 0;
-    const table = el('table', undefined, 'access-matrix');
-    table.createCaption().textContent = 'Account access';
-    const head = table.createTHead().insertRow();
-    head.append(el('th', 'Account'), el('th', 'Last check'));
-    const columns = grants.map(g => ({
-      ...g, ids: Array.isArray(g.accounts) ? g.accounts : JSON.parse(g.accounts),
-      ops: Array.isArray(g.permissions) ? g.permissions : JSON.parse(g.permissions),
-      limits: asObject(g.restrictions)
-    }));
-    for (const g of columns) {
-      const th = el('th');
-      th.append(actionButton(g.name, () => revealEntry('access', 'grantId', g.id), 'matrix-link'));
-      head.append(th);
-    }
-    const body = table.createTBody();
-    for (const a of accounts) {
-      const row = body.insertRow();
-      const th = el('th');
-      th.scope = 'row';
-      const label = el('div', undefined, 'matrix-account');
-      const title = el('div');
-      title.append(el('strong', a.label), el('small', a.identity, 'field-hint'));
-      label.append(makeIcon(providerMeta(a.provider).icon), title);
-      th.append(label);
-      row.append(th);
-      const health = row.insertCell();
-      const recent = state.audit.find(e => e.account_id === a.id && ['diagnostic', 'search', 'read'].includes(e.event) && e.outcome !== 'denied');
-      if (isPreview) health.append(el('span', 'Sample', 'pill'));
-      else {
-        const test = actionButton(recent ? (recent.outcome === 'ok' ? 'Available' : 'Check again') : 'Check now', async button => {
-          const reset = setBusy(button, true, 'Checking…');
-          try {
-            const result = await ownerCall('diagnose', { id: a.id });
-            await refreshOwnerData(true);
-            showNotice(a.label + ' · ' + result.message, result.status === 'ok' ? 'success' : 'warn');
-          } finally { reset(); }
-        }, 'check-account ' + (!recent ? '' : recent.outcome === 'ok' ? 'check-ok' : 'check-warn'));
-        test.title = 'Verify identity for ' + a.label;
-        health.append(test);
-        if (recent) health.append(el('small', formatDate(recent.at.replace(' ', 'T') + 'Z'), 'field-hint'));
-      }
-      for (const grant of columns) {
-        const cell = row.insertCell();
-        const ops = grant.ids.includes(a.id) ? grant.ops.filter(op => a.capabilities.includes(op)) : [];
-        if (!ops.length) {
-          cell.append(el('span', 'No access', 'field-hint'));
-          continue;
-        }
-        for (const op of ops) cell.append(el('span', op === 'reply' || op === 'comment' ? 'Propose ' + op : op, 'matrix-op'));
-        if (grant.limits[a.id]) cell.append(el('small', 'Only ' + grant.limits[a.id].join(', '), 'field-hint'));
-      }
-    }
-    scroll.append(table);
-    panel.append(scroll);
-    if (state.audit.length) {
-      const activity = el('section', undefined, 'overview-activity');
-      activity.append(el('h2', 'Recent activity'));
-      for (const e of state.audit.slice(0, 4)) {
-        const line = el('div');
-        line.append(el('time', formatDate(e.at.replace(' ', 'T') + 'Z')), el('span', e.grant_name || 'Owner'),
-          el('span', e.account_label || 'Workspace'), el('strong', e.event + ' · ' + e.outcome));
-        activity.append(line);
-      }
-      panel.append(activity);
-    }
+    overview(ui, providerMeta, state.pending.length + pendingTasks().length);
   }
 
   byId('revoke-all').addEventListener('click', () => runWithNotice(async () => {

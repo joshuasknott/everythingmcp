@@ -1,4 +1,4 @@
-import { byId, el, glyph, setBusy, asObject } from './dom.js';
+import { byId, el, glyph, makeIcon, setBusy, asObject } from './dom.js';
 import { connectionForm } from './connection-forms.js';
 
 const types = {
@@ -14,6 +14,17 @@ const demoTools = [{
   description:'Check the saved card flow on a test site.',
   input_schema:{type:'object',properties:{saved_card:{type:'boolean'}},additionalProperties:false}
 }];
+export const previewCatalogue = {enabled:true, agents:demoProfiles, tools:demoTools, tasks:[]};
+
+// A user-chosen label cannot verify the identity of a local ACP executable.
+// Use brand marks only for fixed examples and known API connectors.
+const exampleIcons = new Map([
+  ['Antigravity (demo)', 'antigravity'], ['Devin (demo)', 'devin'], ['Claude (demo)', 'claude']
+]);
+export function agentIcon(agent) {
+  const logo = agent.kind === 'anthropic' ? 'claude' : agent.kind === 'demo' ? exampleIcons.get(agent.label) : '';
+  return logo ? makeIcon('/ui/assets/' + logo + '.svg') : glyph('agents');
+}
 
 export function setupDialog() {
   const dialog = byId('setup-dialog');
@@ -47,7 +58,7 @@ function titleBlock(label, caption, icon) {
   const title = el('div', undefined, 'connection-title');
   const summary = el('div');
   summary.append(el('h2', label), el('p', caption, 'field-hint'));
-  title.append(glyph(icon), summary);
+  title.append(icon, summary);
   return title;
 }
 
@@ -132,16 +143,26 @@ function renderAgent(ui, agent) {
   const card = el('article', undefined, 'connection');
   card.dataset.agentId = agent.id;
   const head = el('div', undefined, 'connection-head');
-  head.append(titleBlock(agent.label, types[agent.kind] || agent.kind, 'agents'), actionsFor(ui, agent, 'agent'));
-  const description = el('dl', undefined, 'proposal-meta');
+  head.append(titleBlock(agent.label, types[agent.kind] || agent.kind, agentIcon(agent)), actionsFor(ui, agent, 'agent'));
+  const description = el('dl', undefined, 'agent-spec');
+  function add(title, value) {
+    const pair = el('div');
+    pair.append(el('dt', title, 'field-hint'), el('dd', value));
+    description.append(pair);
+  }
   const defaults = agent.model || (agent.kind === 'acp' ? 'Agent default' : 'Provider default');
-  description.append(el('dt', 'Default model'), el('dd', defaults));
+  add('Default model', defaults);
+  if (agent.timeout) add('Timeout', agent.timeout + ' seconds');
+  if (agent.max_output_tokens) add('Output limit', agent.max_output_tokens + ' tokens per request');
+  if (agent.supports_tools) {
+    const grants = ui.isPreview ? ui.state.previewGrants : ui.state.grants;
+    const selected = new Set(grants.filter(g => !g.revoked && !g.expired)
+      .flatMap(g => asObject(g.access).agent_tools?.[agent.id] || []));
+    const tools = ui.state.hitch.tools.filter(tool => selected.has(tool.id));
+    add('Shared tools', tools.map(tool => tool.label + ' / ' + tool.name).join(', ') || 'None');
+  } else add('Shared tools', 'Unsupported');
   const others = agent.models.filter(id => id !== agent.model);
-  if (others.length) description.append(el('dt', 'Other models'), el('dd', others.join(', ')));
-  if (agent.timeout) description.append(el('dt', 'Timeout'), el('dd', agent.timeout + ' seconds'));
-  if (agent.max_output_tokens) description.append(el('dt', 'Output limit'), el('dd', agent.max_output_tokens + ' tokens per request'));
-  const tools = agent.supports_tools ? 'Choose individual tools in App access' : 'Unavailable for this provider';
-  description.append(el('dt', 'Shared tools'), el('dd', tools));
+  if (others.length) add('Other models', others.join(', '));
   card.append(head, description, sharingState(ui, 'agents', agent.id));
   return card;
 }
@@ -151,7 +172,7 @@ function renderSource(ui, source) {
   const head = el('div', undefined, 'connection-head');
   const count = source.tools.length;
   const caption = (types[source.kind] || source.kind) + ' · ' + count + (count === 1 ? ' tool' : ' tools');
-  head.append(titleBlock(source.label, caption, source.kind === 'local' ? 'laptop' : 'server'), actionsFor(ui, source, 'source'));
+  head.append(titleBlock(source.label, caption, glyph(source.kind === 'local' ? 'laptop' : 'server')), actionsFor(ui, source, 'source'));
   card.append(head);
   for (const tool of source.tools) {
     const row = el('div', undefined, 'tool-entry');
@@ -190,8 +211,8 @@ export function demoSetup(ui) {
 export function renderConnections(ui) {
   const {state, isPreview, showSetup, actionButton, setTab} = ui;
   const {hitch} = state;
-  const profiles = isPreview ? demoProfiles : hitch?.agents || [];
-  const tools = isPreview ? demoTools : hitch?.tools || [];
+  const profiles = hitch?.agents || [];
+  const tools = hitch?.tools || [];
   const sources = new Map();
   for (const tool of tools) {
     if (!sources.has(tool.source_id)) {
