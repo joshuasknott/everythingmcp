@@ -590,13 +590,14 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
   async function launchDemoGrant(kind) {
     if (!state.ownerToken || !state.status?.demo) return;
     const isWork = kind === 'work';
-    const targetIds = state.accounts
-      .filter(a => isWork ? ['demo-work-gmail', 'demo-outlook', 'demo-github', 'demo-gcalendar', 'demo-gdrive', 'demo-offline'].includes(a.id) : a.id === 'demo-personal-gmail')
-      .map(a => a.id);
+    const targets = state.accounts.filter(a => isWork
+      ? ['demo-work-gmail', 'demo-outlook', 'demo-github', 'demo-gcalendar', 'demo-gdrive', 'demo-offline'].includes(a.id)
+      : a.id === 'demo-personal-gmail');
+    const targetIds = targets.map(a => a.id);
     if (!targetIds.length) throw new Error('No matching demo accounts found.');
 
     const label = isWork ? 'Work AI (demo)' : 'Personal AI (demo)';
-    const perms = isWork ? ['search', 'read', 'reply', 'comment'] : ['search', 'read', 'reply'];
+    const perms = ['search', 'read', 'reply', 'comment'].filter(op => targets.some(a => a.capabilities.includes(op)));
     const created = await ownerCall('grant', { name: label, accounts: targetIds, permissions: perms, shortcut: kind });
     await refreshOwnerData();
 
@@ -1536,15 +1537,29 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       listEl.append(card);
     }
 
-    // A grant list update must not erase a partially edited local grant.
-    const signature = JSON.stringify([accts, state.profiles, state.status, state.hitch?.agents, state.hitch?.tools]);
+    // Another device may change grants or profiles while the owner is typing.
+    // Refresh the chooser independently. Never apply a new profile by name.
+    const signature = JSON.stringify([accts, state.status, state.hitch?.agents, state.hitch?.tools]);
     if (!byId('grant-builder-card').childElementCount || builderSignature !== signature) {
       renderGrantBuilder(accts);
       builderSignature = signature;
     }
+    refreshProfileOptions();
   }
 
   let builderSignature = null;
+
+  function refreshProfileOptions(selected) {
+    const picker = byId('profile-select');
+    if (!picker) return;
+    const current = selected ?? picker.value;
+    const names = state.profiles.map(profile => profile.name);
+    if (picker.length !== names.length + 1 || names.some((name, i) => name !== picker.options[i + 1].value)) {
+      picker.replaceChildren(new Option('Apply a saved profile…', ''), ...names.map(name => new Option(name, name)));
+    }
+    picker.value = names.includes(current) ? current : '';
+    byId('remove-profile').disabled = !picker.value;
+  }
 
   function renderGrantBuilder(accts) {
     const builder = byId('grant-builder-card');
@@ -1637,7 +1652,6 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     }
 
     const opsWrap = el('div', undefined, 'stack');
-    opsWrap.hidden = !accts.length;
     opsWrap.append(el('span', 'Allowed operations', 'field'),
       el('small', 'Applies only to selected accounts.', 'field-hint'));
     const writeBlocked = state.status && !state.status.live_writes && !state.status.demo;
@@ -1660,6 +1674,23 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       label.append(cb, text);
       opsWrap.append(label);
     }
+    function refreshOperations() {
+      const checked = [...scopeWrap.querySelectorAll('[name="grant-account"]:checked:not(:disabled)')];
+      const ids = new Set(checked.map(input => input.value));
+      opsWrap.hidden = !ids.size;
+      const supported = new Set(accts.filter(a => ids.has(a.id)).flatMap(a => a.capabilities));
+      for (const cb of opsWrap.querySelectorAll('input')) {
+        if (!['reply', 'comment'].includes(cb.value)) continue;
+        cb.disabled = writeBlocked || !supported.has(cb.value);
+        if (cb.disabled) cb.checked = false;
+        const label = cb.closest('label');
+        label.classList.toggle('is-disabled', cb.disabled);
+        label.querySelector('small').textContent = cb.disabled && !writeBlocked
+          ? 'Unavailable for these accounts' : opsMeta.find(op => op.id === cb.value).sub;
+      }
+    }
+    scopeWrap.addEventListener('change', refreshOperations);
+    refreshOperations();
 
     const submitBtn = el('button', 'Create scoped grant', 'btn btn-primary');
     submitBtn.type = 'submit';
@@ -1677,25 +1708,33 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     const settings = () => {
       const accounts = [...form.querySelectorAll('[name="grant-account"]:checked:not(:disabled)')].map(i => i.value);
       const permissions = [...form.querySelectorAll('[name="grant-perm"]:checked:not(:disabled)')].map(i => i.value);
+      const access = editor.read();
+      if (!accounts.length && !hasAccess(access)) throw new Error('Select at least one account, agent or tool to share.');
+      if (accounts.length && !permissions.length) throw new Error('Select at least one operation.');
+      if (accounts.length && !permissions.includes('read') && permissions.some(op => ['reply', 'comment'].includes(op))) {
+        throw new Error('Select read to let Hitch verify the destination of proposed replies and comments.');
+      }
       const restrictions = {};
       for (const account of accounts) {
         const value = limitInputs.get(account)?.value.trim();
         if (value) restrictions[account] = value.split(',').map(x => x.trim());
       }
-      return { accounts, permissions:accounts.length ? permissions : [], restrictions, duration:Number(duration.value), access:editor.read() };
+      return { accounts, permissions:accounts.length ? permissions : [], restrictions, duration:Number(duration.value), access };
     };
     const profileBox = el('details', undefined, 'profile-box');
     profileBox.append(el('summary', 'Permission profiles'));
     const controls = el('div', undefined, 'stack');
     const profileSelect = el('select');
+    profileSelect.id = 'profile-select';
     profileSelect.setAttribute('aria-label', 'Saved profile');
-    profileSelect.add(new Option('Apply a saved profile…', ''));
-    for (const profile of state.profiles) profileSelect.add(new Option(profile.name, profile.name));
     const remove = actionButton('Delete profile', async () => {
-      if (!profileSelect.value || !await askConfirm({ title: 'Delete this profile?', bodyNodes: [el('p', 'Existing grants will keep their permissions.')], confirmText: 'Delete profile', danger: true })) return;
-      await ownerCall('delete_profile', { name: profileSelect.value });
+      const name = profileSelect.value;
+      if (!name || !await askConfirm({ title: 'Delete ' + name + '?', bodyNodes: [el('p', 'Existing grants will keep their permissions.')], confirmText: 'Delete profile', danger: true })) return;
+      if (!form.isConnected || profileSelect.value !== name) return;
+      await ownerCall('delete_profile', { name });
       await refreshOwnerData();
     });
+    remove.id = 'remove-profile';
     remove.disabled = true;
     profileSelect.addEventListener('change', () => {
       const selected = state.profiles.find(p => p.name === profileSelect.value);
@@ -1705,8 +1744,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         cb.checked = selected.accounts.includes(cb.value);
         cb.dispatchEvent(new Event('change'));
         const input = limitInputs.get(cb.value);
-        if (input) input.value = (selected.restrictions[cb.value] || []).join(', ');
+        if (input) input.value = (selected.restrictions?.[cb.value] || []).join(', ');
       }
+      refreshOperations();
       for (const cb of form.querySelectorAll('[name="grant-perm"]')) cb.checked = !cb.disabled && selected.permissions.includes(cb.value);
       editor.apply(selected.access || {});
       duration.value = String(selected.duration);
@@ -1714,16 +1754,25 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     });
     const profileName = el('input');
     profileName.placeholder = 'New profile name';
+    profileName.maxLength = 80;
     profileName.setAttribute('aria-label', 'New profile name');
-    const save = actionButton('Save current permissions', async () => {
+    const save = actionButton('Save current permissions', async button => {
       const name = profileName.value.trim();
+      if (!name) {
+        profileName.focus();
+        throw new Error('Enter a name for this permission profile.');
+      }
       const policy = settings();
-      await ownerCall('save_profile', { name, ...policy });
-      if (!state.profiles.some(p => p.name === name)) state.profiles.push({ name, ...policy });
-      profileSelect.add(new Option(name, name, true, true));
-      profileName.value = '';
-      remove.disabled = false;
-      showNotice('Profile saved. Apply it to another client whenever you like.', 'success');
+      const done = setBusy(button, true, 'Saving…');
+      try {
+        await ownerCall('save_profile', { name, ...policy });
+        if (!state.profiles.some(p => p.name === name)) state.profiles.push({ name, ...policy });
+        if (form.isConnected) {
+          refreshProfileOptions(name);
+          if (profileName.value.trim() === name) profileName.value = '';
+        }
+        showNotice('Profile saved. Apply it to another client whenever you like.', 'success');
+      } finally { done(); }
     });
     controls.append(profileSelect, remove, profileName, save);
     profileBox.append(controls);
@@ -1733,18 +1782,12 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       event.preventDefault();
       runWithNotice(async () => {
         const name = nameInput.value.trim();
-        const policy = settings();
-        const { accounts: selectedAccts, permissions: selectedPerms } = policy;
         if (!name) {
           nameInput.focus();
           throw new Error('Enter a client name for this grant.');
         }
-        if (!selectedAccts.length && !hasAccess(policy.access)) {
-          throw new Error('Select at least one account, agent or tool to share.');
-        }
-        if (selectedAccts.length && !selectedPerms.length) {
-          throw new Error('Select at least one operation.');
-        }
+        const policy = settings();
+        const { accounts: selectedAccts, permissions: selectedPerms } = policy;
         const done = setBusy(submitBtn, true, 'Creating…');
         try {
           if (hasAccess(policy.access) && (!await confirmAccess(ui, name, policy.access, {policy}) || !form.isConnected)) return;

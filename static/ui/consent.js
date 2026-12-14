@@ -61,6 +61,15 @@
       if (target) target.focus();
       return;
     }
+    const read = permInputs.find(input => input.value === 'read');
+    const requestsWrite = permInputs.some(input => input.checked && ['reply', 'comment'].includes(input.value));
+    if (hasAccount && requestsWrite && !read?.checked) {
+      event.preventDefault();
+      errorEl.textContent = 'Select read to let Hitch verify the destination of proposed replies and comments.';
+      errorEl.hidden = false;
+      read?.focus();
+      return;
+    }
 
     errorEl.hidden = true;
     errorEl.textContent = '';
