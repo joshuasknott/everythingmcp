@@ -26,11 +26,13 @@ class MarketingBrowser(unittest.TestCase):
         cleanup = ExitStack()
         cls.addClassCleanup(cleanup.close)
         runtime = cleanup.enter_context(sync_playwright())
+        engine=os.getenv('HITCH_TEST_BROWSER','chromium')
         try:
-            cls.browser = runtime.chromium.launch(executable_path=os.getenv("EMCP_TEST_CHROMIUM"))
+            executable = os.getenv("EMCP_TEST_CHROMIUM") if engine=='chromium' else None
+            cls.browser = getattr(runtime,engine).launch(executable_path=executable)
         except Error as exc:
             if "Executable doesn't exist" in str(exc):
-                raise unittest.SkipTest("Install Playwright Chromium to run marketing browser tests") from exc
+                raise unittest.SkipTest(f"Install Playwright {engine} to run marketing browser tests") from exc
             raise
         cleanup.callback(cls.browser.close)
         directory = Path(__file__).resolve().parents[1] / "marketing"

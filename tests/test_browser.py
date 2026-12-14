@@ -1,4 +1,4 @@
-"""Real-browser end-to-end acceptance tests using Playwright Chromium."""
+"""Real-browser end-to-end acceptance tests using Playwright."""
 import base64
 import hashlib
 import json
@@ -112,24 +112,25 @@ def _create_consent_request(base_url, redirect_uri, client_name="Browser QA Clie
 class Browser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        executable, available = _resolve_chromium()
+        engine=os.getenv('HITCH_TEST_BROWSER','chromium')
+        executable, available = _resolve_chromium() if engine=='chromium' else (None,True)
         if not available:
             raise unittest.SkipTest("No installed Chromium; set EMCP_TEST_CHROMIUM or install Playwright Chromium")
         stack = ExitStack()
         cls.addClassCleanup(stack.close)
         runtime = stack.enter_context(sync_playwright())
         try:
-            cls.browser = runtime.chromium.launch(headless=True, executable_path=executable)
+            cls.browser = getattr(runtime,engine).launch(headless=True, executable_path=executable)
         except PlaywrightError as exc:
             if "Executable doesn't exist" in str(exc):
-                raise unittest.SkipTest("Install Playwright Chromium to run browser tests") from exc
+                raise unittest.SkipTest(f"Install Playwright {engine} to run browser tests") from exc
             raise
         stack.callback(cls.browser.close)
 
     def _new_page(self, width=1440, height=900):
         context = self.browser.new_context(
             viewport={"width": width, "height": height},
-            permissions=["clipboard-read", "clipboard-write"],
+            permissions=["clipboard-read", "clipboard-write"] if self.browser.browser_type.name=='chromium' else [],
         )
         self.addCleanup(context.close)
         page = context.new_page()
