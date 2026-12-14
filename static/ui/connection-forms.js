@@ -77,7 +77,34 @@ function variables() {
   return {rows, read};
 }
 
-function executable(form, preset) {
+function detectedPath(detected, command, args) {
+  const area = el('div', undefined, 'detected-path');
+  const path = el('code', [detected.command, ...detected.args].join('\n'));
+  const apply = el('button', 'Use detected path', 'btn btn-secondary btn-sm');
+  apply.type = 'button';
+  let prior;
+  const reset = () => {
+    prior = null;
+    apply.textContent = 'Use detected path';
+  };
+  apply.addEventListener('click', () => {
+    if (prior) {
+      [command.value, args.value] = prior;
+      reset();
+    } else {
+      prior = [command.value, args.value];
+      command.value = detected.command;
+      args.value = detected.args.join('\n');
+      apply.textContent = 'Undo detected path';
+    }
+  });
+  command.addEventListener('input', reset);
+  args.addEventListener('input', reset);
+  area.append(apply, el('small', 'Sign-in unverified', 'field-hint'), path);
+  return area;
+}
+
+function executable(form, preset, detected) {
   const command = textInput({required: true, placeholder: 'Absolute path to the executable'});
   const args = lines('One argument per line', 2);
   args.value = preset?.arg || '';
@@ -87,6 +114,7 @@ function executable(form, preset) {
   const guide = preset?.program
     ? 'Point to your installed ' + preset.program + ' executable. For a script, choose its interpreter and put the script path first in Arguments.'
     : 'Use an absolute path. On Windows select an .exe or .com file. For a script, use its interpreter and put the script path first in Arguments.';
+  if (detected?.command) form.append(detectedPath(detected, command, args));
   form.append(
     formField('Executable', command, guide),
     formField('Arguments', args, 'One argument per line, without shell quotes. Put credentials in environment variables.'),
@@ -106,7 +134,7 @@ function executable(form, preset) {
   return read;
 }
 
-function agentSettings(form, preset, providers) {
+function agentSettings(form, preset, providers, detected) {
   const viaAcp = preset.kind === 'acp';
   const guide = providers.find(p => p.kind === preset.kind)?.guide;
   const intro = el('div', undefined, 'connection-intro');
@@ -119,7 +147,7 @@ function agentSettings(form, preset, providers) {
   const key = textInput({type: 'password', required: true});
   const cap = numeric(2048, 16, 64000);
   if (viaAcp) {
-    command = executable(form, preset);
+    command = executable(form, preset, detected);
     const login = group('Sign-in options');
     if (preset.signIn) login.fields.append(el('p', preset.signIn, 'field-hint'));
     login.fields.append(
@@ -295,7 +323,7 @@ export function connectionForm(ui, role) {
     const plugin = picker.value === 'plugin';
     nameField.hidden = plugin;
     label.disabled = plugin;
-    if (agent) read = agentSettings(fields, types[picker.value], state.hitch.providers || []);
+    if (agent) read = agentSettings(fields, types[picker.value], state.hitch.providers || [], state.hitch.installed?.[picker.value]);
     else read = plugin ? pluginSettings(fields) : toolSettings(fields, picker.value);
   }
   picker.addEventListener('change', render);

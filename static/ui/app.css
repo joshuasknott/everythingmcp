@@ -271,6 +271,8 @@ input[type=checkbox] { width: 1.06rem; height: 1.06rem; margin: 0; flex: none; a
 .settings-form textarea { min-height: 3.9rem; font: .85rem/1.45 ui-monospace, monospace; }
 .connection-intro { padding: .77rem .87rem; border-radius: .58rem; background: var(--paper); }
 .connection-intro img, .connection-intro .glyph { width: 1.55rem; height: 1.55rem; flex: none; }
+.detected-path { display: flex; flex-wrap: wrap; align-items: center; gap: .42rem .72rem; }
+.detected-path code { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .78rem; }
 .env-row { display: grid; gap: .48rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .env-rows > .btn { align-self: start; }
 @media (max-width: 680px) {
