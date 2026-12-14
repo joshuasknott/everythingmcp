@@ -271,6 +271,9 @@ class Browser(unittest.TestCase):
         page.locator("#accounts-demo-slot").get_by_role("button", name="Explore Work AI in Inbox").click()
 
         page.get_by_text("Q4 roadmap review").wait_for()
+        source = page.locator('.message-card', has_text='Q4 roadmap review').locator('.message-source')
+        expect(source).to_contain_text('Work Gmail')
+        expect(source).to_contain_text('work@example.test')
         page.get_by_text("Simulated provider outage", exact=False).wait_for()
         self.assertEqual(page.get_by_text("Weekend plans").count(), 0)
 
@@ -294,7 +297,7 @@ class Browser(unittest.TestCase):
         page.locator(".message-card", has_text="Q4 roadmap review").get_by_role("button", name="Open item").click()
         page.locator("#detail textarea").fill("Demo only reply")
         page.get_by_role("button", name="Request approval").click()
-        page.get_by_text("Awaiting human approval", exact=False).wait_for()
+        expect(page.locator('.proposal-receipt')).to_contain_text('Review requested for work@example.test')
 
         # Approvals & Audit approve flow via #confirm-dialog
         page.locator("#manage").click()
@@ -506,9 +509,8 @@ class Browser(unittest.TestCase):
         page.locator(".message-card", has_text="Q4 roadmap review").get_by_role("button", name="Open item").click()
         page.locator("#detail textarea").fill("Proposal to reject")
         page.get_by_role("button", name="Request approval").click()
-        page.get_by_text("Awaiting human approval", exact=False).wait_for()
-
-        page.locator("#manage").click()
+        expect(page.locator('.proposal-receipt')).to_contain_text('Review requested for work@example.test')
+        page.get_by_role('button', name='Open Activity').click()
         expect(page.locator("#pending-list")).to_contain_text("Proposal to reject")
         page.get_by_role("button", name="Reject").click()
         self._confirm_dialog(page, "Confirm reject")
@@ -684,6 +686,16 @@ class Browser(unittest.TestCase):
         self.assertEqual(access['default_agent'], '')
         self.assertEqual(list(access['tools'].values()), ['ask'])
         self.assertEqual(store.auth(original['token'])['access'], {})
+        page.locator('.grant-card', has_text='Tool user').get_by_role('button', name='Edit access').click()
+        dialog.get_by_label(label, exact=True).select_option('ask')
+        dialog.get_by_role('button', name='Review changes').click()
+        expect(page.locator('#confirm-dialog-title')).to_contain_text('Tool user')
+        page.evaluate("() => { const now = Date.now(); Date.now = () => now + 901000; document.dispatchEvent(new Event('visibilitychange')); }")
+        expect(page.locator('#ownerToken')).to_be_visible()
+        self.assertNotIn('Tool user', page.content())
+        self.assertNotIn(token, page.content())
+        self.assertNotIn('test_checkout', page.content())
+        self.assertEqual(store.auth(token)['access'], access)
         self._assert_no_browser_storage(page)
 
     def test_demo_shortcut_does_not_expand_after_setup(self):

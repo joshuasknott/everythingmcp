@@ -74,6 +74,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     activeTab: 'accounts',
     ownerToken: '',
     ownerEpoch: 0,
+    ownerRequests: new AbortController(),
     status: null,
     readiness: null,
     accounts: [],
@@ -216,6 +217,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     if (!credential) throw new Error('Unlock Hitch with your owner token first.');
     const epoch = state.ownerEpoch;
     const response = await fetch('/api/owner/' + op, {
+      signal: state.ownerRequests.signal,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -291,6 +293,8 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     if (confirmDialog.open) confirmDialog.close();
     delete confirmDialog.dataset.proposalId;
     delete confirmDialog.dataset.taskId;
+    byId('confirm-dialog-title').textContent = 'Confirm action';
+    byId('confirm-dialog-ok').textContent = 'Confirm';
     byId('confirm-dialog-body').replaceChildren();
     const res = confirmResolver;
     confirmResolver = null;
@@ -548,6 +552,8 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
   function lockOwner(fromUnauthorized) {
     state.ownerEpoch++;
     state.snapshotEpoch++;
+    state.ownerRequests.abort(new StaleSession());
+    state.ownerRequests = new AbortController();
     state.ownerToken = '';
     state.status = null;
     state.readiness = null;
@@ -563,6 +569,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     ownerTokenInput.type = 'password';
     toggleOwnerBtn.textContent = 'Show';
     finishConfirm(false);
+    setConnectDialogError('');
     ui.closeSetup();
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
     for (const id of ['confirm-dialog-body', 'find-results', 'grant-builder-card', 'grants-list', 'pending-list', 'task-list', 'audit-list', 'connect-dialog-body', 'connect-ai-body', 'setup-body', 'agent-list', 'source-list']) byId(id).replaceChildren();
@@ -788,6 +795,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
 
   byId('connect-dialog-close').addEventListener('click', closeConnectDialog);
   connectDialog.addEventListener('close', () => {
+    if (connectDialog.open) return;
     byId('connect-dialog-body').replaceChildren();
     const statusBox = byId('connect-dialog-status');
     statusBox.replaceChildren();
@@ -924,16 +932,17 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     }
 
     byId('connect-dialog-title').textContent = 'Add account';
-    body.append(el('p', 'Checking provider OAuth configuration…', 'muted'));
+    const loading = el('p', 'Checking provider OAuth configuration…', 'muted');
+    body.append(loading);
     connectDialog.showModal();
 
     try {
       const readiness = await ownerCall('readiness', {});
-      if (!connectDialog.open) return;
+      if (!connectDialog.open || !loading.isConnected) return;
       state.readiness = readiness;
       renderLiveConnectDialog(readiness);
     } catch (err) {
-      if (!connectDialog.open) return;
+      if (!connectDialog.open || !loading.isConnected) return;
       body.replaceChildren();
       setConnectDialogError(err.message || 'Unable to load provider readiness.');
     }
@@ -1059,10 +1068,10 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         }
         const done = setBusy(oauthBtn, true, 'Starting OAuth…');
         try {
-          const res = await ownerCall('oauth_start', { provider: p.id, label, write: writeCheck.checked });
-          if (connectDialog.open) location.assign(res.url);
+          const res = await ownerCall('oauth_start', { provider: p.id, label, write: !writeCheck.disabled && writeCheck.checked });
+          if (connectDialog.open && oauthForm.isConnected) location.assign(res.url);
         } catch (err) {
-          setConnectDialogError(err.message || 'Could not start provider OAuth.');
+          if (oauthForm.isConnected) setConnectDialogError(err.message || 'Could not start provider OAuth.');
           done();
         }
       });
@@ -1106,12 +1115,12 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         const done = setBusy(manualBtn, true, 'Verifying…');
         try {
           tokenInput.value = '';
-          await ownerCall('connect', { provider: p.id, label, token: tok, write: writeCheck.checked });
+          await ownerCall('connect', { provider: p.id, label, token: tok, write: !writeCheck.disabled && writeCheck.checked });
           await refreshOwnerData();
-          closeConnectDialog();
+          if (manualForm.isConnected) closeConnectDialog();
           showNotice('Connected ' + label + ' (' + p.name + ').', 'success');
         } catch (err) {
-          setConnectDialogError(err.message || 'Verification failed.');
+          if (manualForm.isConnected) setConnectDialogError(err.message || 'Verification failed.');
         } finally {
           done();
         }
@@ -1782,7 +1791,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     byId('searchForm').hidden = true;
     byId('statuses').replaceChildren();
     byId('more-slot').replaceChildren();
-        byId('detail').replaceChildren();
+    byId('detail').replaceChildren();
     renderInboxEmptyState();
   }
 
@@ -1865,6 +1874,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     byId('clear-client').hidden = false;
     byId('client-connected-pill').textContent = 'Connected · ' + state.clientAccounts.length + (state.clientAccounts.length === 1 ? ' account' : ' accounts');
 
+    const labels = state.clientAccounts.map(account => account.label);
     for (const acct of state.clientAccounts) {
       const meta = providerMeta(acct.provider);
       const pill = el('label', undefined, 'filter-pill');
@@ -1874,7 +1884,10 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       cb.disabled = !acct.allowed_operations.includes('search');
       cb.checked = !cb.disabled;
       cb.addEventListener('change', () => runWithNotice(() => searchInbox(false)));
-      pill.append(cb, makeIcon(meta.icon), el('span', acct.label + ' · ' + acct.mode));
+      const identity = labels.indexOf(acct.label) !== labels.lastIndexOf(acct.label)
+        ? acct.identity : acct.mode;
+      pill.append(cb, makeIcon(meta.icon), el('span', acct.label + ' · ' + identity));
+      pill.title = [acct.identity, meta.name, acct.mode].join(' · ');
       container.append(pill);
     }
   }
@@ -2000,7 +2013,8 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
 
         const top = el('div', undefined, 'message-card-top');
         const source = el('span', undefined, 'message-source');
-        source.append(makeIcon(meta.icon), el('span', item.account_label + ' · ' + meta.name + ' · ' + item.mode));
+        const origin = [item.account_label, item.account_identity, meta.name, item.mode].filter(Boolean);
+        source.append(makeIcon(meta.icon), el('span', origin.join(' · ')));
         top.append(source, el('time', formatDate(item.date), 'message-date'));
 
         const excerpt = (item.summary || '').slice(0, 220);
@@ -2070,7 +2084,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
 
       const top = el('div', undefined, 'row-between');
       const badge = el('span', undefined, 'pill pill-navy');
-      badge.append(makeIcon(meta.icon), el('span', a.account_identity + ' · ' + a.mode));
+      badge.append(makeIcon(meta.icon), el('span', [a.account_label, a.account_identity, a.mode].filter(Boolean).join(' · ')));
       const closeBtn = el('button', 'Close', 'btn btn-ghost btn-sm');
       closeBtn.type = 'button';
       closeBtn.addEventListener('click', () => {
@@ -2078,13 +2092,14 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         state.activeItemKey = '';
         detailRoot.replaceChildren();
         for (const c of byId('results').querySelectorAll('.message-card')) c.classList.remove('is-active');
+        if (triggerBtn?.isConnected) triggerBtn.focus();
       });
       top.append(badge, closeBtn);
 
       card.append(top, el('h2', a.title));
 
       const metaRow = el('div', undefined, 'row-wrap');
-      if (a.sender) metaRow.append(el('span', 'From: ' + a.sender, 'field-hint'));
+      if (a.sender) metaRow.append(el('span', 'From ' + a.sender, 'field-hint'));
       if (a.date) metaRow.append(el('span', formatDate(a.date), 'field-hint'));
       if (typeof a.url === 'string' && a.url.startsWith('https://')) {
         const ext = el('a', 'Open source', 'btn btn-ghost btn-sm');
@@ -2108,12 +2123,20 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         const textarea = el('textarea');
         textarea.placeholder = 'Write a reply or comment…';
         textarea.setAttribute('aria-label', 'Reply or comment body');
+        textarea.maxLength = 20000;
+        const receipt = el('div', undefined, 'proposal-receipt row-wrap');
+        receipt.setAttribute('role', 'status');
+        receipt.hidden = true;
 
         const sendBtn = el('button', 'Request approval', 'btn btn-primary');
         sendBtn.type = 'button';
         sendBtn.addEventListener('click', () => runWithNotice(async () => {
           if (epoch !== state.clientEpoch || generation !== state.detailEpoch) throw new StaleSession();
           const bodyVal = textarea.value;
+          if (!bodyVal.trim()) {
+            textarea.focus();
+            throw new Error('Enter a reply or comment to request approval.');
+          }
           const doneSend = setBusy(sendBtn, true, 'Submitting…');
           try {
             const result = await clientCall('propose_action', {
@@ -2122,7 +2145,11 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
               action: cap,
               body: bodyVal
             });
-            textarea.value = '';
+            if (textarea.value === bodyVal) textarea.value = '';
+            const expires = new Date(result.expires * 1000).toLocaleTimeString();
+            receipt.replaceChildren(el('span', 'Review requested for ' + result.from_identity + ' · Deadline ' + expires, 'field-hint'));
+            if (state.ownerToken) receipt.append(actionButton('Open Activity', () => setTab('activity'), 'inline-action'));
+            receipt.hidden = false;
             showNotice(result.status, 'success');
             if (state.ownerToken) {
               refreshOwnerData().catch(() => {});
@@ -2135,14 +2162,14 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         composer.append(
           el('span', cap === 'comment' ? 'Propose issue comment' : 'Propose reply', 'field'),
           textarea,
-          el('span', 'Nothing is sent automatically. Proposals wait in Activity for owner sign-off (expires in 15 min).', 'field-hint'),
-          sendBtn
+          el('span', 'The owner has up to 15 minutes to review this draft in Activity before it expires.', 'field-hint'),
+          sendBtn, receipt
         );
         card.append(composer);
       } else {
         const roNote = el('div', undefined, 'reader-composer');
         roNote.append(
-          el('span', 'Read-only item — write proposals are not enabled for this account or grant.', 'field-hint')
+          el('span', 'This account or grant has read-only access to the item.', 'field-hint')
         );
         card.append(roNote);
       }
