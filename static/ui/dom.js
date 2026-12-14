@@ -15,6 +15,16 @@ export function makeIcon(src, sizeClass) {
   return img;
 }
 
+export function sourceLink(value, className) {
+  if (typeof value !== 'string') return null;
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (url.protocol !== 'https:' || url.username || url.password) return null;
+  const link = el('a', 'Open source', className);
+  Object.assign(link, {href:url.href, target:'_blank', rel:'noopener noreferrer', title:url.host});
+  return link;
+}
+
 const icons = {
   overview: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   accounts: 'M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1M18 4a4 4 0 0 1 0 7m1 4a6 6 0 0 1 3 5',

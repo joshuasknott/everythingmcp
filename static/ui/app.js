@@ -2,7 +2,7 @@ import { renderTasks } from './activity.js';
 import { sharingEditor, sharingSummary, hasAccess, confirmAccess, editAccess } from './sharing.js';
 import { overview } from './overview.js';
 import { setupDialog, renderConnections, previewCatalogue } from './connections.js';
-import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from './dom.js';
+import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourceLink } from './dom.js';
 
 (() => {
   const PROVIDERS = {
@@ -1894,7 +1894,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     }
 
     row.hidden = false;
-    row.append(el('span', 'Demo shortcuts:', 'field-hint'));
+    row.append(el('span', 'Demo shortcuts', 'field-hint'));
     const workBtn = el('button', 'Load Work AI (demo)', 'btn btn-secondary btn-sm');
     workBtn.type = 'button';
     workBtn.addEventListener('click', () => runWithNotice(async () => {
@@ -1939,6 +1939,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       cb.value = acct.id;
       cb.disabled = !acct.allowed_operations.includes('search');
       cb.checked = !cb.disabled;
+      cb.setAttribute('aria-label', [acct.label, acct.identity, meta.name, acct.mode].join(' · '));
       cb.addEventListener('change', () => runWithNotice(() => searchInbox(false)));
       const identity = labels.indexOf(acct.label) !== labels.lastIndexOf(acct.label)
         ? acct.identity : acct.mode;
@@ -2157,17 +2158,12 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       const metaRow = el('div', undefined, 'row-wrap');
       if (a.sender) metaRow.append(el('span', 'From ' + a.sender, 'field-hint'));
       if (a.date) metaRow.append(el('span', formatDate(a.date), 'field-hint'));
-      if (typeof a.url === 'string' && a.url.startsWith('https://')) {
-        const ext = el('a', 'Open source', 'btn btn-ghost btn-sm');
-        ext.href = a.url;
-        ext.target = '_blank';
-        ext.rel = 'noopener noreferrer';
-        metaRow.append(ext);
-      }
+      const link = sourceLink(a.url, 'btn btn-ghost btn-sm');
+      if (link) metaRow.append(link);
       if (metaRow.childElementCount) card.append(metaRow);
 
       if (a.reply_to && a.reply_to !== a.sender) {
-        card.append(el('div', 'Reply destination differs from sender: ' + a.reply_to, 'alert-warning'));
+        card.append(el('div', 'Replies go to ' + a.reply_to + ', which differs from the sender.', 'alert-warning'));
       }
 
       card.append(el('div', a.summary || '', 'reader-body'));
@@ -2275,7 +2271,14 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     runWithNotice(() => openInboxItem({ account_id: byId('exact-account').value, native_id: byId('exact-id').value.trim() }, event.submitter));
   });
 
-  /* -------------------- Tab 4: Activity -------------------- */
+  /* -------------------- Activity -------------------- */
+  const draftOutcomes = {
+    target_changed: 'The target changed. Hitch did not send the draft. Review the latest source before drafting again.',
+    target_unverified: 'Hitch could not verify the destination and did not send the draft. Check the source before drafting again.',
+    uncertain_or_failed: 'Delivery could not be confirmed. Check the original account before retrying to avoid a duplicate.',
+    cancelled: 'The request was cancelled. Check the app’s access and the approval deadline.'
+  };
+
   function renderApprovals() {
     const actions = byId('approvals-actions');
     const ws = byId('approvals-workspace');
@@ -2306,6 +2309,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     for (const p of state.pending) {
       const pv = typeof p.preview === 'string' ? JSON.parse(p.preview || '{}') : (p.preview || {});
       const card = el('article', undefined, 'proposal-card');
+      card.dataset.proposalId = p.id;
 
       const head = el('div', undefined, 'row-between');
       const badges = el('div', undefined, 'row-wrap');
@@ -2318,34 +2322,43 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
 
       const meta = el('dl', undefined, 'proposal-meta');
       meta.append(
-        el('dt', 'Client'), el('dd', p.grant_name),
+        el('dt', 'App'), el('dd', p.grant_name),
         el('dt', 'Expires'), el('dd', new Date(p.expires * 1000).toLocaleTimeString()),
         el('dt', 'Target'), el('dd', pv.title || p.native_id),
         el('dt', 'Recipient'), el('dd', pv.recipient || 'Unknown'),
         el('dt', 'Source ID'), el('dd', p.native_id)
       );
+      const link = sourceLink(pv.url);
+      if (link) {
+        const source = el('dd');
+        source.append(link);
+        meta.append(el('dt', 'Original'), source);
+      }
 
       card.append(head, meta);
 
-      if (pv.sender && pv.recipient && pv.sender !== pv.recipient) {
-        card.append(
-          el('div', 'Warning: Reply-To (' + pv.recipient + ') differs from sender (' + pv.sender + ').', 'alert-warning')
-        );
-      }
+      const warning = p.action === 'reply' && pv.sender && pv.recipient && pv.sender !== pv.recipient
+        ? el('div', 'Replies go to ' + pv.recipient + ', which differs from the sender ' + pv.sender + '.', 'alert-warning')
+        : null;
+      if (warning) card.append(warning);
 
       card.append(el('p', p.body, 'proposal-body'));
 
       const btnRow = el('div', undefined, 'row-wrap');
       const approveBtn = el('button', 'Approve ' + p.action, 'btn btn-primary');
       approveBtn.type = 'button';
+      if (p.mode === 'live' && !state.status?.live_writes) {
+        approveBtn.disabled = true;
+        card.append(el('p', 'Hitch is running in read-only mode. You can still reject this draft.', 'alert-info'));
+      }
       approveBtn.addEventListener('click', () => runWithNotice(async () => {
         const bodyNodes = [
-          el('p', 'Send this ' + p.action + ' to ' + (pv.recipient || 'target') + ' from ' + p.identity + '?')
+          el('p', (p.mode === 'demo' ? 'Simulate' : 'Send') + ' this ' + p.action + ' from ' + p.identity + '?'),
+          meta.cloneNode(true)
         ];
-        if (pv.sender && pv.recipient && pv.sender !== pv.recipient) {
-          bodyNodes.push(el('div', 'Warning: Reply-To (' + pv.recipient + ') differs from sender (' + pv.sender + ').', 'alert-warning'));
-        }
+        if (warning) bodyNodes.push(warning.cloneNode(true));
         bodyNodes.push(el('div', p.body, 'proposal-body'));
+        if (p.mode === 'demo') bodyNodes.push(el('p', 'This demo sends no external messages.', 'alert-info'));
 
         const ok = await askConfirm({
           title: 'Approve ' + p.action + '?',
@@ -2360,7 +2373,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
           const res = await ownerCall('approve', { id: p.id });
           await refreshOwnerData();
           const tone = res.status === 'sent' || res.status === 'simulated' ? 'success' : 'warn';
-          showNotice(res.status, tone);
+          showNotice(draftOutcomes[res.status] || res.status, tone);
         } finally {
           done();
         }
@@ -2371,9 +2384,10 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       rejectBtn.addEventListener('click', () => runWithNotice(async () => {
         const ok = await askConfirm({
           title: 'Reject pending ' + p.action + '?',
-            proposalId: p.id,
+          proposalId: p.id,
           bodyNodes: [
-            el('p', 'This pending ' + p.action + ' to ' + (pv.recipient || 'target') + ' will be permanently deleted.')
+            el('p', 'Reject and delete the draft from ' + p.identity + '?'),
+            meta.cloneNode(true), el('div', p.body, 'proposal-body')
           ],
           confirmText: 'Confirm reject',
           danger: true

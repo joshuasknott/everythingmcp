@@ -373,6 +373,7 @@ input[type=checkbox] { width: 1.06rem; height: 1.06rem; margin: 0; flex: none; a
 .approvals-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
 .proposal-meta, .consent-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .28rem .8rem; font-size: .87rem; }
 .proposal-meta dt, .consent-meta dt { color: var(--muted); font-weight: 500; }
+.proposal-meta dd, .proposal-body, .source-review p { unicode-bidi: plaintext; }
 .audit-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .38rem .55rem; padding: .75rem 0; border-bottom: 1px solid var(--line); font-size: .83rem; }
 .audit-row:last-child { border-bottom: 0; }
 .audit-main { display: flex; flex-direction: column; gap: .18rem; min-width: 0; }

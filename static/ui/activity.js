@@ -1,4 +1,4 @@
-import { byId, el, formatDate, setBusy } from './dom.js';
+import { byId, el, formatDate, setBusy, sourceLink } from './dom.js';
 
 const stateNames = {
   awaiting_approval: 'Needs approval', queued:'Queued', running:'Running', completed:'Completed',
@@ -18,6 +18,7 @@ function requestMeta(task, tasks) {
   add('Grant ID', task.grant_id);
   add('Agent', parent?.label);
   if (task.kind === 'agent') {
+    add('Provider', task.provider);
     add('Model', task.model || 'Agent default');
     add('Tools', task.tools?.length ? task.tools.join(', ') : 'None from Hitch');
   } else if (parent?.model) add('Model', parent.model);
@@ -31,7 +32,7 @@ function requestMeta(task, tasks) {
   return fields;
 }
 
-function payload(task) {
+function payload(task, accounts) {
   const agent = task.kind === 'agent';
   const text = agent ? task.prompt : JSON.stringify(task.arguments, null, 2);
   const section = el('section', undefined, 'task-payload');
@@ -39,15 +40,12 @@ function payload(task) {
     section.append(el('h3', 'Excerpts to share'));
     for (const source of task.sources) {
       const excerpt = el('article', undefined, 'source-review');
-      excerpt.append(el('strong', source.title), el('small', source.account_label + ' · ' + source.provider + ' · ' + source.native_id, 'field-hint'),
+      const account = accounts.find(a => a.id === source.account_id);
+      const origin = [source.account_label, account?.identity || source.account_id, source.provider, source.native_id];
+      excerpt.append(el('strong', source.title), el('small', origin.join(' · '), 'field-hint'),
         el('p', source.excerpt));
-      if (typeof source.url === 'string' && source.url.startsWith('https://')) {
-        const link = el('a', 'Open source');
-        link.href = source.url;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        excerpt.append(link);
-      }
+      const link = sourceLink(source.url);
+      if (link) excerpt.append(link);
       section.append(excerpt);
     }
   }
@@ -64,7 +62,7 @@ async function decide(ui, task, decision, button) {
     if (task.retry_of) {
       nodes.push(el('p', 'Retry of ' + task.retry_of + '. Confirm the original request had no side effects before approving another attempt.', 'alert-warning'));
     }
-    nodes.push(payload(task));
+    nodes.push(payload(task, state.accounts));
     const warning = task.kind === 'agent'
       ? 'Hitch will share this prompt and any attached context with the selected agent. Its own tools may run, and usage may be billed.'
       : 'Hitch will send these arguments to this tool. Check the destination and possible changes before allowing the call.';
@@ -103,7 +101,7 @@ function approval(ui, task, tasks) {
   head.append(el('span', agent ? 'Agent task' : 'Tool call', 'pill pill-navy'), el('h3', task.label));
   if (task.retry_of) head.append(el('span', 'Retry', 'pill pill-warn'));
   const body = el('details', undefined, 'task-detail');
-  body.append(el('summary', agent ? 'Show full prompt' : 'Show arguments'), payload(task));
+  body.append(el('summary', agent ? 'Show full prompt' : 'Show arguments'), payload(task, ui.state.accounts));
   const controls = el('div', undefined, 'row-wrap');
   const review = ui.actionButton(agent ? 'Review task' : 'Review tool', btn => decide(ui, task, 'approve', btn), 'btn btn-primary');
   review.disabled = agent ? !task.prompt : task.arguments == null;
