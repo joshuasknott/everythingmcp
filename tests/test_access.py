@@ -66,6 +66,19 @@ class AccessTests(unittest.TestCase):
             self.assertEqual(live.approve(p['proposal_id'])['status'], 'target_unverified')
             send.assert_not_called()
 
+    def test_gmail_source_links_require_read_and_use_the_right_mailbox(self):
+        live = Store(self.store.path+'-live', Fernet.generate_key())
+        adapter = ADAPTERS['gmail']
+        with patch.object(adapter, 'identity', return_value='two+work@example.test'):
+            account=live.connect('gmail','Two','fixture')
+        row={'native_id':'dup','kind':'email','title':'Subject','summary':'private','_snippet':'short'}
+        with patch.object(adapter,'search',return_value=([row],None)):
+            limited=live.auth(live.create_grant('Limited',[account],['search'])['token'])
+            self.assertNotIn('url',live.search(limited)['items'][0])
+            full=live.auth(live.create_grant('Full',[account],['search','read'])['token'])
+            self.assertEqual(live.search(full)['items'][0]['url'],
+                             'https://mail.google.com/mail/u/two%2Bwork%40example.test/#all/dup')
+
     def test_invalid_scopes_never_default_to_full_access(self):
         for restriction in [[], [''], ['*'], ['../product'], ['foo/*'], ['org/..']]:
             with self.assertRaises(ValueError):

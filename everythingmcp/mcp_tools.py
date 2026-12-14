@@ -91,7 +91,7 @@ def dispatch(runtime, grant, name, args):
         return runtime.submit(grant, 'retry', args, retry=args['id'])
     if name in ('action_status', 'cancel_action'):
         result = store.action_receipt(grant, args['proposal_id'], args.get('wait_seconds', 0),
-                                      cancel=name == 'cancel_action')
+                                      cancel=name == 'cancel_action', stop=runtime.closed)
         if result['state'] == 'pending':
             result['approval_url'] = runtime.origin+'/#activity'
         return result

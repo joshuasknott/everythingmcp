@@ -114,7 +114,12 @@ def tool_defs(grant,runtime=None):
     for name,desc,props,required in TOOLS:
         if name=='search' and 'search' not in grant['permissions']: continue
         if name=='read' and 'read' not in grant['permissions']: continue
-        if name=='propose_action' and not set(grant['permissions'])&{'reply','comment'}: continue
+        if name=='propose_action':
+            if not set(grant['permissions'])&{'reply','comment'}: continue
+            if runtime and not any({'reply','comment'} & set(a['allowed_operations'])
+                                   for a in runtime.store.accounts(grant)): continue
+            if not grant.get('receipts'):
+                desc=desc.removesuffix(' Use action_status to check the outcome.')
         # Do not make destructive-action claims for a proposal tool.
         result.append({'name':name,'description':desc,'inputSchema':{'type':'object','properties':props,'required':required,'additionalProperties':False},'annotations':{'readOnlyHint':name!='propose_action'}})
     for name,desc,props,required,read_only in mcp_tools.definitions(grant,runtime):

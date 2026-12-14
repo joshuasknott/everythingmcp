@@ -212,10 +212,10 @@ class Store:
                 with self.db() as c: c.execute('UPDATE accounts SET secret=? WHERE id=?',(self.crypto.encrypt(json.dumps(new).encode()),a['id']))
                 d=new
             return d['access_token']
-    def _decorate(self,a,x):
+    def _decorate(self,a,x,*,can_read=True):
         result={**{k:v for k,v in x.items() if not k.startswith('_')},'account_id':a['id'],
                 'account_label':a['label'],'account_identity':a['identity'],'provider':a['provider'],'mode':a['mode']}
-        if a['provider']=='gmail' and a['mode']=='live' and not result.get('url'):
+        if can_read and a['provider']=='gmail' and a['mode']=='live' and not result.get('url'):
             from urllib.parse import quote
             account=quote(a['identity'],safe='')
             item=quote(str(x.get('thread') or x['native_id']),safe='')
@@ -264,7 +264,8 @@ class Store:
                 self._account(g,id,'search')
                 self._audit(g,id,'search','ok')
                 can_read='read' in g['permissions'] and 'read' in json.loads(a['capabilities'])
-                return [self._decorate(a,search_result(x,can_read=can_read)) for x in values if allowed_item(g,a,x)],{'account_id':id,'status':'ok','cursor':next}
+                return [self._decorate(a,search_result(x,can_read=can_read),can_read=can_read)
+                        for x in values if allowed_item(g,a,x)],{'account_id':id,'status':'ok','cursor':next}
             except (Denied,ProviderError) as e:
                 self._audit(g,id,'search','unavailable'); return [],{'account_id':id,'status':'unavailable','reason':str(e)}
             except Exception:
@@ -307,7 +308,7 @@ class Store:
                 'from_identity':a['identity'],'recipient':preview['recipient'],'expires':expires,
                 'state':'pending','status':'Awaiting owner review in Hitch.' +
                 (' Poll action_status with this proposal_id.' if g.get('receipts') else '')}
-    def action_receipt(self,g,proposal_id,wait=0,*,cancel=False):
+    def action_receipt(self,g,proposal_id,wait=0,*,cancel=False,stop=None):
         deadline=time.monotonic()+wait
         while True:
             with self.db() as c:
@@ -327,7 +328,7 @@ class Store:
                     c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,'proposal','withdrawn')",
                               (g['id'],receipt['account_id']))
                     state='cancelled'
-                if cancel or state not in ('pending','processing') or time.monotonic()>=deadline:
+                if cancel or state not in ('pending','processing') or time.monotonic()>=deadline or (stop and stop.is_set()):
                     return dict(proposal_id=proposal_id,account_id=receipt['account_id'],state=state)
             time.sleep(.15)
     def pending(self):

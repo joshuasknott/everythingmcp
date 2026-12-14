@@ -91,7 +91,7 @@ def search_result(item, *, can_read=False):
 
 
 def sort_key(item):
-    raw = item["date"]
+    raw = item.get("date", "")
     try:
         try:
             dt = datetime.fromisoformat(raw)

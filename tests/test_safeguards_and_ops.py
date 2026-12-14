@@ -105,6 +105,9 @@ class SafeguardsAndOpsTests(unittest.TestCase):
         g = store.auth(grant['token'])
         with self.assertRaises(Denied):
             store.propose(g, acct_id, 'msg-1', 'reply', 'hello')
+        app=create_app(store,OWNER,'http://127.0.0.1:8765')
+        from everythingmcp.server import tool_defs
+        self.assertNotIn('propose_action',{t['name'] for t in tool_defs(g,app.state.runtime)})
 
     def test_outlook_reply_to_preview_and_hold_back_on_mismatch(self):
         store = Store(str(self.root / 'outlook.sqlite'), Fernet.generate_key(), demo=False, live_writes=True)
