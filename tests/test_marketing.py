@@ -117,6 +117,9 @@ class MarketingBrowser(unittest.TestCase):
                 .filter(a => a.origin === location.origin)
                 .map(a => [a.pathname, a.hash.slice(1)])"""))
         for route, fragment in links:
+            if route.startswith("/assets/"):
+                self.assertTrue(page.request.head(self.url + route).ok, route)
+                continue
             self.assertIn(route, pages)
             if fragment:
                 self.assertIn(fragment, pages[route], route)
@@ -140,6 +143,24 @@ class MarketingBrowser(unittest.TestCase):
         page.locator("#tools summary").click()
         expect(page.locator("#counter-schema")).to_be_visible()
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_recorded_walkthrough_has_captions_and_a_text_alternative(self):
+        page = self.page
+        page.goto(self.url + "/docs/#checkout")
+        video = page.locator("#checkout video")
+        self.assertTrue(video.evaluate("v => v.paused && !v.autoplay && v.controls && v.playsInline"))
+        video.scroll_into_view_if_needed()
+        page.wait_for_function("document.querySelector('track').readyState === 2", timeout=5000)
+        cues = video.evaluate("v => Array.from(v.textTracks[0].cues, c => [c.startTime, c.endTime, c.text])")
+        self.assertGreater(len(cues), 1)
+        self.assertEqual(cues[0][0], 0)
+        self.assertIn("No email was sent", cues[-1][2])
+        self.assertTrue(all(begin < end for begin, end, _ in cues))
+        if video.evaluate("""v => v.canPlayType('video/mp4; codecs="avc1.4D401E"')"""):
+            duration = video.evaluate("async v => {await v.play(); v.pause(); return v.duration}")
+            self.assertAlmostEqual(duration, cues[-1][1], delta=1)
+        page.get_by_text("Read the walkthrough", exact=True).click()
+        expect(page.locator("#checkout details")).to_contain_text("No email is sent")
 
     def test_setup_copy_with_blocked_permission_fallback(self):
         page = self.page

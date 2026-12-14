@@ -252,6 +252,10 @@ footer { background: white; border-top: 1px solid var(--line); }
 .guide li { padding-left: .35rem; }
 .guide li::marker { color: var(--blue); font-weight: 650; }
 .guide li + li { margin-top: .52rem; }
+.guide figure { margin: 1.1rem 0 1.4rem; }
+.guide video { display: block; width: 100%; height: auto; background: var(--paper); border: 1px solid var(--line); border-radius: .85rem; }
+.guide video::cue { font-family: Inter, system-ui, sans-serif; background: rgb(23 32 56 / .9); }
+.guide figcaption { margin-top: .7rem; font-size: .91rem; line-height: 1.55; color: var(--muted); }
 .guide dt { margin-top: 1.25rem; font-weight: 660; }
 .guide dd { margin: .35rem 0 0; }
 code, kbd { font: .92em/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: -.025em; }
@@ -365,7 +369,7 @@ code, kbd { font: .92em/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 @media (prefers-reduced-motion: no-preference) {
   .scene { animation: change-scene .18s ease-out; }
-  @keyframes change-scene { from { opacity: .45; transform: translateY(3px); } }
+  @keyframes change-scene { from { transform: translateY(3px); } }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }

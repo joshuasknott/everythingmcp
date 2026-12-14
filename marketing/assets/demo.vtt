@@ -1,0 +1,25 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.000 line:2%
+These agents use sample data. Each one starts private.
+
+00:00:03.000 --> 00:00:08.438 line:2%
+One app can use the browser without access to any accounts.
+
+00:00:08.438 --> 00:00:14.571 line:2%
+Checkout review can search four accounts and propose replies.
+
+00:00:14.571 --> 00:00:19.142 line:2%
+Allow this app to use Antigravity and the browser.
+
+00:00:19.142 --> 00:00:28.209 line:2%
+Separately allow Antigravity to use this tool.
+
+00:00:28.209 --> 00:00:33.031 line:2%
+An MCP client runs a simulated checkout and proposes a reply.
+
+00:00:33.031 --> 00:00:41.960 line:2%
+Check the app, sender, recipient and draft in Activity.
+
+00:00:41.960 --> 00:00:45.473 line:2%
+The original client received the simulated result. No email was sent.
