@@ -57,6 +57,9 @@ class ACPTests(unittest.TestCase):
         self.assertNotIn('bridge-test', str([self.events, answer]))
 
     def test_fails_closed_on_unadvertised_or_rejected_choice(self):
+        check = probe_profile(agent(model='invented'))
+        self.assertFalse(check['ok'])
+        self.assertEqual(check['models'], ['fixture-fast', 'fixture-deep'])
         for mode, model in [('no-models', 'fixture-fast'), ('normal', 'invented'), ('refuse', 'fixture-deep')]:
             with self.subTest(mode=mode), self.assertRaisesRegex(AgentError, 'model'):
                 self.call(agent('--mode', mode, model=model))
@@ -75,6 +78,7 @@ class ACPTests(unittest.TestCase):
         probe = probe_profile(agent('--mode', 'auth'))
         self.assertFalse(probe['ok'])
         self.assertIn('Sign in', probe['message'])
+        self.assertEqual(probe['auth_methods'], ['test-key'])
         self.assertNotIn('Private agent', str(probe))
         with self.assertRaisesRegex(AgentError, 'authentication method'):
             self.call(agent('--mode', 'auth', auth_method='terminal'))

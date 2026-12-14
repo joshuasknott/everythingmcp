@@ -212,18 +212,26 @@ def _turn(channel, profile, cwd, prompt, servers):
         raise AgentError('Use a compatible ACP v1 agent')
     methods = [m['id'] for m in info.get('authMethods') or []
                if m.get('type', 'agent') == 'agent' and valid_id(m.get('id'))]
-    if profile['auth_method']:
-        if profile['auth_method'] not in methods:
-            raise AgentError('The agent did not offer this non-terminal authentication method')
-        channel.request('authenticate', methodId=profile['auth_method'])
-    session = channel.request('session/new', cwd=str(cwd), mcpServers=list(servers))
+    try:
+        if profile['auth_method']:
+            if profile['auth_method'] not in methods:
+                raise AgentError('The agent did not offer this non-terminal authentication method')
+            channel.request('authenticate', methodId=profile['auth_method'])
+        session = channel.request('session/new', cwd=str(cwd), mcpServers=list(servers))
+    except AgentError as error:
+        if prompt is not None:
+            raise
+        return dict(ok=False, message=str(error), model='', models=[], auth_methods=methods[:20])
     if not valid_id(session.get('sessionId')):
         raise AgentError(_BAD_REPLY)
     channel.session = session['sessionId']
     selector, current, available = _models(session)
     selected = profile['model']
     if selected and selected not in available:
-        raise AgentError('The agent did not advertise this model. Check the profile or use its default.')
+        message = 'The agent did not advertise this model. Check the profile or use its default.'
+        if prompt is None:
+            return dict(ok=False, message=message, model=current, models=available[:100], auth_methods=methods[:20])
+        raise AgentError(message)
     channel.model = current
     if selected and selected != current:
         if selector:
