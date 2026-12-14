@@ -2,7 +2,7 @@
 import hmac
 import json
 
-from . import agents, registry, samples, tool_sources
+from . import agents, clients, registry, samples, tool_sources
 
 
 OPERATIONS = {
@@ -16,7 +16,10 @@ def snapshot(runtime):
         return dict(enabled=False, configurable=False, agents=[], tools=[], tasks=[])
     with runtime.store.db() as db:
         profiles, tools = registry.catalog(db)
-    return dict(enabled=True, configurable=not runtime.store.demo, agents=list(profiles.values()),
+    if not hasattr(runtime, 'installed'):
+        runtime.installed = {} if runtime.store.demo else clients.installed_agents()
+    return dict(enabled=True, configurable=not runtime.store.demo, installed=runtime.installed,
+                agents=list(profiles.values()),
                 tools=list(tools.values()), tasks=runtime.owner_tasks(), providers=agents.CATALOG)
 
 

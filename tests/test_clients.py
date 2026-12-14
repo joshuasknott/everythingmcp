@@ -53,6 +53,18 @@ class LocalClients(unittest.TestCase):
         with self.assertRaises(ValueError):
             clients.configure('codex','http://127.0.0.1:1234/mcp',home=self.root)
 
+    def test_only_suggest_installed_adapters(self):
+        node = self.root/'node'
+        script = self.root/'node_modules/@agentclientprotocol/codex-acp/dist/index.js'
+        antigravity = self.root/'agy.exe'
+        script.parent.mkdir(parents=True)
+        for file in (node,script,antigravity):
+            file.write_text('not executable')
+        paths = dict(node=str(node), agy=str(antigravity), **{'agy.exe':str(antigravity)})
+        self.assertEqual(clients.installed_agents(home=self.root, find=paths.get), {
+            'codex':dict(command=str(node), args=[str(script)]),
+            'antigravity':dict(command=str(antigravity), args=['acp'])})
+
     def test_only_fixed_paths_and_local_url(self):
         for client in clients.CLIENTS:
             clients.configure(client,self.url,home=self.root)

@@ -43,6 +43,38 @@ def discover(home=None):
     return results
 
 
+def installed_agents(*, home=None, find=shutil.which):
+    """Suggest executable paths without running programs or reading login data."""
+    result = {}
+    root = home or Path.home()
+    node = find('node')
+    windows = os.name == 'nt'
+    suffix = '.exe' if windows else ''
+    for key, command in [('codex','codex-acp'),('claude','claude-agent-acp'),
+                         ('antigravity','agy'),('devin','devin')]:
+        paths = [root/'.local'/'bin'/(command+suffix)]
+        if key == 'antigravity' and windows and home is None and os.getenv('LOCALAPPDATA'):
+            paths.append(Path(os.environ['LOCALAPPDATA'])/'agy/bin/agy.exe')
+        found = find(command + suffix)
+        if found:
+            paths.insert(0, Path(found))
+        path = next((p for p in paths if p.is_absolute() and p.is_file()), None)
+        if path:
+            # Keep symlink names for installers that select their program by argv[0].
+            result[key] = dict(command=str(path), args=['acp'] if key in ('antigravity','devin') else [])
+        elif key in ('codex','claude') and node and Path(node).is_absolute() and Path(node).is_file():
+            folder = Path(node).parent
+            roots = [folder/'node_modules', folder.parent/'lib/node_modules']
+            if windows and home is None and os.getenv('APPDATA'):
+                roots.append(Path(os.environ['APPDATA'])/'npm/node_modules')
+            for modules in roots:
+                script = modules/'@agentclientprotocol'/command/'dist/index.js'
+                if script.is_file():
+                    result[key] = dict(command=node, args=[str(script)])
+                    break
+    return result
+
+
 def _unique(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
