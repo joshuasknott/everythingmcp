@@ -8,3 +8,16 @@ desktop/build/
 desktop/dist/
 desktop/*.egg-info/
 *.emcp-backup
+*.emcp-backup.tmp
+.env.*
+!.env.example
+*.sqlite3*
+*.db
+*.pem
+*.pfx
+*.hitch-private.json
+*.egg-info/
+.ruff_cache/
+.pytest_cache/
+/dist/
+/build/

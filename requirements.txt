@@ -1,5 +1,5 @@
 cryptography==50.0.0
-mcp==1.29.0
+mcp==1.30.0
 uvicorn==0.52.1
 starlette==1.6.0
 pydantic==2.13.4
