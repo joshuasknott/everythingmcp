@@ -1,3 +1,4 @@
+import { sharingEditor, sharingSummary, hasAccess, confirmAccess, editAccess } from './sharing.js';
 import { setupDialog, renderConnections, demoSetup } from './connections.js';
 import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from './dom.js';
 
@@ -279,7 +280,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     return new Promise(resolve => {
       confirmResolver = resolve;
       confirmDialog.showModal();
-      okBtn.focus();
+      byId('confirm-dialog-cancel').focus();
     });
   }
 
@@ -474,6 +475,16 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     const snapshot = await ownerCall('snapshot');
     if (epoch !== state.snapshotEpoch) return;
     const { grants, pending, accounts } = snapshot;
+    const editing = byId('setup-dialog').dataset.grant;
+    if (editing) {
+      const current = grants.find(g => g.id === editing && !g.expired && !g.revoked);
+      const before = state.grants.find(g => g.id === editing);
+      if (!current || JSON.stringify(current.access) !== JSON.stringify(before?.access)) {
+        if (confirmDialog.open) finishConfirm(false);
+        ui.closeSetup();
+        showNotice('App permissions changed. Review the latest grant before editing.', 'warn');
+      }
+    }
     const confirming = confirmDialog.dataset.proposalId;
     if (confirming && !pending.some(p => p.id === confirming)) finishConfirm(false);
     const changed = key => JSON.stringify(snapshot[key]) !== JSON.stringify(state[key]);
@@ -525,6 +536,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     state.accounts = [];
     state.grants = [];
     state.profiles = [];
+    builderSignature = null;
     state.hitch = null;
     state.pending = [];
     state.audit = [];
@@ -1341,7 +1353,8 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       showNotice('Loaded grant "' + g.name + '" into Unified inbox.', 'success');
     }));
 
-    actions.append(copyBtn, loadBtn);
+    actions.append(copyBtn);
+    if (g.accounts.length) actions.append(loadBtn);
     card.append(
       topMeta,
       el('h2', 'Grant created for ' + g.name),
@@ -1380,8 +1393,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     }
 
     for (const g of grants) {
-      const acctIds = Array.isArray(g.accounts) ? g.accounts : JSON.parse(g.accounts || '[]');
-      const perms = Array.isArray(g.permissions) ? g.permissions : JSON.parse(g.permissions || '[]');
+      const acctIds = asList(g.accounts);
+      const perms = asList(g.permissions);
+      const access = asObject(g.access);
       const revoked = Boolean(g.revoked || g.expired);
       const hasWrite = perms.some(p => p === 'reply' || p === 'comment');
 
@@ -1393,9 +1407,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       const titleRow = el('div', undefined, 'row-wrap');
       titleRow.append(
         el('h3', g.name),
-        el('span', g.revoked ? 'Revoked' : g.expired ? 'Expired' : 'Active', 'pill ' + (revoked ? 'pill-danger' : 'pill-ok')),
-        el('span', hasWrite ? 'Write proposals' : 'Read-only', 'pill ' + (hasWrite ? 'pill-warn' : 'pill-navy'))
+        el('span', g.revoked ? 'Revoked' : g.expired ? 'Expired' : 'Active', 'pill ' + (revoked ? 'pill-danger' : 'pill-ok'))
       );
+      if (hasWrite) titleRow.append(el('span', 'Write proposals', 'pill pill-warn'));
       titleGroup.append(titleRow);
       if (g.ends_at) titleGroup.append(el('small', (g.expired ? 'Expired ' : 'Expires ') + new Date(g.ends_at * 1000).toLocaleString(), 'field-hint'));
       head.append(titleGroup);
@@ -1449,7 +1463,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
 
       const chips = el('div', undefined, 'grant-chips');
       if (!acctIds.length) {
-        chips.append(el('span', 'No shared accounts remaining', 'pill'));
+        chips.append(el('span', 'No accounts shared', 'field-hint'));
       } else {
         for (const id of acctIds) {
           const matched = accts.find(a => a.id === id);
@@ -1473,12 +1487,24 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       }
       opsRow.append(opsChips);
 
-      card.append(head, chips, opsRow);
+      card.append(head, chips);
+      if (perms.length) card.append(opsRow);
+      if (state.hitch?.enabled && (state.hitch.agents.length || state.hitch.tools.length)) {
+        card.append(sharingSummary(state.hitch, access));
+        if (!revoked) card.append(actionButton('Edit access', () => editAccess(ui, g)));
+      }
       listEl.append(card);
     }
 
-    renderGrantBuilder(accts);
+    // A grant list update must not erase a partially edited local grant.
+    const signature = JSON.stringify([accts, state.profiles, state.status, state.hitch?.agents, state.hitch?.tools]);
+    if (!byId('grant-builder-card').childElementCount || builderSignature !== signature) {
+      renderGrantBuilder(accts);
+      builderSignature = signature;
+    }
   }
+
+  let builderSignature = null;
 
   function renderGrantBuilder(accts) {
     const builder = byId('grant-builder-card');
@@ -1515,12 +1541,14 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     nameInput.placeholder = 'e.g. Work inbox, Research agent…';
     nameField.append(nameInput);
 
+    const editor = sharingEditor(state.hitch);
     const scopeWrap = el('div', undefined, 'scope-group-list');
     const limitInputs = new Map();
     scopeWrap.append(el('span', 'Accounts to share', 'field'));
 
     if (!accts.length) {
-      scopeWrap.append(el('p', 'Connect at least one account first.', 'muted'));
+      if (editor.panel.hidden) scopeWrap.append(el('p', 'Connect an account, agent or tool first.', 'muted'));
+      else scopeWrap.hidden = true;
     } else {
       const grouped = new Map();
       for (const a of accts) {
@@ -1569,7 +1597,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     }
 
     const opsWrap = el('div', undefined, 'stack');
-    opsWrap.append(el('span', 'Allowed operations', 'field'));
+    opsWrap.hidden = !accts.length;
+    opsWrap.append(el('span', 'Allowed operations', 'field'),
+      el('small', 'Applies only to selected accounts.', 'field-hint'));
     const writeBlocked = state.status && !state.status.live_writes && !state.status.demo;
     const opsMeta = [
       { id: 'search', title: 'search', sub: 'Search across selected accounts', defaultChecked: true, disabled: false },
@@ -1593,7 +1623,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
 
     const submitBtn = el('button', 'Create scoped grant', 'btn btn-primary');
     submitBtn.type = 'submit';
-    submitBtn.disabled = !accts.length;
+    submitBtn.disabled = !accts.length && editor.panel.hidden;
 
     const durationField = el('label', 'Access duration', 'field');
     const duration = el('select');
@@ -1612,7 +1642,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         const value = limitInputs.get(account)?.value.trim();
         if (value) restrictions[account] = value.split(',').map(x => x.trim());
       }
-      return { accounts, permissions, restrictions, duration: Number(duration.value) };
+      return { accounts, permissions:accounts.length ? permissions : [], restrictions, duration:Number(duration.value), access:editor.read() };
     };
     const profileBox = el('details', undefined, 'profile-box');
     profileBox.append(el('summary', 'Permission profiles'));
@@ -1638,6 +1668,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         if (input) input.value = (selected.restrictions[cb.value] || []).join(', ');
       }
       for (const cb of form.querySelectorAll('[name="grant-perm"]')) cb.checked = !cb.disabled && selected.permissions.includes(cb.value);
+      editor.apply(selected.access || {});
       duration.value = String(selected.duration);
       if (!duration.value) duration.add(new Option(selected.duration + ' seconds', selected.duration, true, true));
     });
@@ -1648,7 +1679,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       const name = profileName.value.trim();
       const policy = settings();
       await ownerCall('save_profile', { name, ...policy });
-      state.profiles.push({ name, ...policy });
+      if (!state.profiles.some(p => p.name === name)) state.profiles.push({ name, ...policy });
       profileSelect.add(new Option(name, name, true, true));
       profileName.value = '';
       remove.disabled = false;
@@ -1657,7 +1688,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     controls.append(profileSelect, remove, profileName, save);
     profileBox.append(controls);
     scopeWrap.append(el('small', 'Enter IDs separated by commas. Blank shares the whole account. Folders include direct children only.', 'field-hint'));
-    form.append(nameField, profileBox, scopeWrap, opsWrap, durationField, submitBtn);
+    form.append(nameField, profileBox, scopeWrap, opsWrap, editor.panel, durationField, submitBtn);
     form.addEventListener('submit', event => {
       event.preventDefault();
       runWithNotice(async () => {
@@ -1668,14 +1699,15 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
           nameInput.focus();
           throw new Error('Enter a client name for this grant.');
         }
-        if (!selectedAccts.length) {
-          throw new Error('Select at least one account to share.');
+        if (!selectedAccts.length && !hasAccess(policy.access)) {
+          throw new Error('Select at least one account, agent or tool to share.');
         }
-        if (!selectedPerms.length) {
+        if (selectedAccts.length && !selectedPerms.length) {
           throw new Error('Select at least one operation.');
         }
         const done = setBusy(submitBtn, true, 'Creating…');
         try {
+          if (hasAccess(policy.access) && (!await confirmAccess(ui, name, policy.access, {policy}) || !form.isConnected)) return;
           const created = await ownerCall('grant', {
             name,
             ...policy
@@ -1688,7 +1720,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
             permissions: selectedPerms
           };
           nameInput.value = '';
+          builderSignature = null;
           await refreshOwnerData();
+          byId('token-reveal-slot').scrollIntoView({block:'center'});
           showNotice('Scoped grant "' + name + '" created. Copy or load it now — the token is shown once.', 'success');
         } finally {
           done();
