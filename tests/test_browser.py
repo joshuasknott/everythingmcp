@@ -691,6 +691,81 @@ class Browser(unittest.TestCase):
         self.assertEqual(grant['access'], {})
         self._assert_no_mobile_overflow(page)
 
+    def test_delegation_review_tool_cancellation_and_revocation(self):
+        store, srv = self._start_server()
+        with httpx.Client(base_url=srv.base, trust_env=False) as client:
+            def owner(op):
+                response = client.post('/api/owner/' + op, json={},
+                    headers={'Origin': srv.base, 'Authorization': 'Bearer ' + OWNER})
+                response.raise_for_status()
+                return response.json()
+
+            owner('demo_setup')
+            snapshot = owner('snapshot')['hitch']
+            agent, tool = snapshot['agents'][0]['id'], snapshot['tools'][0]['id']
+            grant = store.create_grant('Editor', ['checkout-gmail'], ['read', 'search'], access={
+                'agents': {agent: 'ask'}, 'tools': {tool: 'ask'},
+                'agent_tools': {agent: [tool]}, 'default_agent': agent
+            })
+
+            def invoke(name, **data):
+                response = client.post('/mcp', headers={'Authorization': 'Bearer ' + grant['token']},
+                    json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+                          'params': {'name': name, 'arguments': data}})
+                response.raise_for_status()
+                result = response.json()['result']
+                self.assertFalse(result['isError'])
+                return json.loads(result['content'][0]['text'])
+
+            share = invoke('preview_share', sources=[
+                {'account_id': 'checkout-gmail', 'native_id': 'report-7', 'excerpt': 'My saved card'}
+            ])
+            submitted = invoke('start_agent', prompt='Check the saved-card issue.', tools=[tool],
+                               share_id=share['share_id'])
+            page = self._new_page()
+            page.goto(submitted['approval_url'])
+            self._unlock_owner(page)
+            expect(page.locator('#pending-badge')).to_have_text('1')
+            page.get_by_role('button', name='Review task').click()
+            dialog = page.locator('#confirm-dialog')
+            expect(dialog.locator('.source-review')).to_contain_text('My saved card')
+            expect(dialog.locator('pre')).to_contain_text('Check the saved-card issue.')
+            expect(dialog).to_contain_text('Browser (demo) / test_checkout')
+            self._confirm_dialog(page, 'Approve once')
+            page.get_by_role('button', name='Review tool').click()
+            self._assert_no_mobile_overflow(page)
+            expect(dialog).to_contain_text(submitted['id'])
+            expect(dialog).to_contain_text('Review by')
+            expect(dialog.locator('pre')).to_have_text('{}')
+            self._confirm_dialog(page, 'Approve once')
+            completed = invoke('task_status', id=submitted['id'], wait_seconds=4)
+            self.assertEqual(completed['state'], 'completed')
+            self.assertIn('409', completed['result']['text'])
+            expect(page.locator('#task-list')).to_contain_text('Completed')
+            expect(page.locator('#pending-badge')).to_be_hidden()
+
+            rejected = invoke('invoke_tool', tool_id=tool, arguments={'saved_card': False})
+            page.locator('#pending-list').get_by_role('button', name='Reject').click()
+            self._confirm_dialog(page, 'Confirm reject')
+            self.assertEqual(invoke('task_status', id=rejected['id'])['state'], 'rejected')
+            second = invoke('start_agent', prompt='Test stopping a paused call', tools=[tool])
+            page.get_by_role('button', name='Review task').click()
+            self._confirm_dialog(page, 'Approve once')
+            page.get_by_role('button', name='Review tool').wait_for()
+            page.get_by_role('button', name='Cancel task').click()
+            self._confirm_dialog(page, 'Stop task')
+            expect(page.locator('#pending-badge')).to_be_hidden()
+            self.assertEqual(invoke('task_status', id=second['id'])['state'], 'cancelled')
+
+            invoke('invoke_tool', tool_id=tool, arguments={'saved_card': True})
+            page.get_by_role('button', name='Review tool').click()
+            expect(dialog.locator('pre')).to_contain_text('saved_card')
+            store.revoke(grant['id'])
+            expect(dialog).to_be_hidden()
+            expect(page.locator('#confirm-dialog-body')).to_be_empty()
+            expect(page.locator('#task-list')).to_be_empty()
+            self._assert_no_browser_storage(page)
+
     def test_consent_oauth_flow_and_mobile(self):
         store, srv = self._start_server(demo=True, seed=True)
         _, write_srv = self._start_server(demo=False, live_writes=True, seed=True)

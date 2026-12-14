@@ -1,3 +1,4 @@
+import { renderTasks } from './activity.js';
 import { sharingEditor, sharingSummary, hasAccess, confirmAccess, editAccess } from './sharing.js';
 import { setupDialog, renderConnections, demoSetup } from './connections.js';
 import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from './dom.js';
@@ -269,7 +270,8 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
   const confirmDialog = byId('confirm-dialog');
   let confirmResolver = null;
 
-  function askConfirm({ title, bodyNodes, confirmText, danger = false, proposalId }) {
+  function askConfirm({ title, bodyNodes, confirmText, danger = false, proposalId, taskId }) {
+    if (taskId) confirmDialog.dataset.taskId = taskId;
     if (proposalId) confirmDialog.dataset.proposalId = proposalId;
     byId('confirm-dialog-title').textContent = title;
     const body = byId('confirm-dialog-body');
@@ -280,6 +282,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     return new Promise(resolve => {
       confirmResolver = resolve;
       confirmDialog.showModal();
+      body.scrollTop = 0;
       byId('confirm-dialog-cancel').focus();
     });
   }
@@ -287,6 +290,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
   function finishConfirm(result) {
     if (confirmDialog.open) confirmDialog.close();
     delete confirmDialog.dataset.proposalId;
+    delete confirmDialog.dataset.taskId;
     byId('confirm-dialog-body').replaceChildren();
     const res = confirmResolver;
     confirmResolver = null;
@@ -487,11 +491,23 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     }
     const confirming = confirmDialog.dataset.proposalId;
     if (confirming && !pending.some(p => p.id === confirming)) finishConfirm(false);
+    const taskId = confirmDialog.dataset.taskId;
+    if (taskId) {
+      const before = state.hitch?.tasks.find(t => t.id === taskId);
+      const current = snapshot.hitch?.tasks.find(t => t.id === taskId);
+      const active = current && ['running', 'queued'].includes(current.state);
+      if (!before || !current || (before.state === 'awaiting_approval' ? current.state !== before.state : !active)) {
+        finishConfirm(false);
+      }
+    }
     const changed = key => JSON.stringify(snapshot[key]) !== JSON.stringify(state[key]);
     const catalogueChanged = ['agents', 'tools', 'enabled', 'configurable'].some(key =>
       JSON.stringify(snapshot.hitch?.[key]) !== JSON.stringify(state.hitch?.[key]));
     const accessChanged = catalogueChanged || ['accounts', 'grants', 'profiles', 'status'].some(changed);
-    const activityChanged = changed('pending') || changed('audit');
+    const tasksChanged = JSON.stringify(snapshot.hitch?.tasks) !== JSON.stringify(state.hitch?.tasks);
+    const activityChanged = changed('pending') || changed('audit') || tasksChanged;
+    const newRequest = snapshot.hitch?.tasks.some(task =>
+      task.state === 'awaiting_approval' && !pendingTasks().some(old => old.id === task.id));
     const newProposal = pending.some(p => !state.pending.some(old => old.id === p.id));
     Object.assign(state, snapshot);
     state.ownerHeartbeat = Date.now();
@@ -507,7 +523,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       renderTopbar();
       renderOverview();
     }
-    if (quiet && newProposal) showNotice('A new proposal needs your approval in Activity.', 'info');
+    if (quiet && (newProposal || newRequest) && state.activeTab !== 'activity') {
+      showNotice('A new request needs your approval in Activity.', 'info');
+    }
   }
 
   async function watchOwner(epoch) {
@@ -2189,14 +2207,15 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     ws.hidden = false;
 
     const pendingList = byId('pending-list');
-    pendingList.replaceChildren();
-    byId('pending-count').textContent = state.pending.length + ' pending';
+    const count = state.pending.length + pendingTasks().length;
+    byId('pending-count').textContent = count + ' pending';
+    renderTasks(ui);
 
-    if (!state.pending.length) {
+    if (!count) {
       const empty = el('div', undefined, 'empty-card');
       empty.append(
         el('h3', 'No pending actions'),
-        el('p', 'Write proposals submitted by AI clients or Unified inbox appear here for explicit owner approval.')
+        el('p', 'Requests from your apps and proposed replies or comments appear here for review.')
       );
       pendingList.append(empty);
     }
@@ -2489,6 +2508,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     await ownerCall('revoke_all', { confirm: true });
     clearClientSession(false);
     state.lastCreatedGrant = null;
+    if (state.hitch) state.hitch.tasks = [];
     state.grants.forEach(g => { g.revoked = 1; });
     state.pending = [];
     renderAll();
@@ -2577,7 +2597,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     // Healthy watches already notify on changes. Reconcile on visibility,
     // time-based expiration, or a watch that missed its 20-second heartbeat.
     const force = Boolean(event) || syncError;
-    const expired = state.pending.some(p => p.expires * 1000 <= now) ||
+    const expired = [...state.pending, ...pendingTasks()].some(p => p.expires * 1000 <= now) ||
       state.grants.some(g => !g.revoked && !g.expired && g.ends_at && g.ends_at * 1000 <= now);
     syncing = true;
     try {

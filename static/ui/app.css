@@ -372,6 +372,18 @@ input[type=checkbox] { width: 1.06rem; height: 1.06rem; margin: 0; flex: none; a
 .audit-row:last-child { border-bottom: 0; }
 .audit-main { display: flex; flex-direction: column; gap: .18rem; min-width: 0; }
 .audit-time { font-size: .78rem; color: var(--muted); }
+#task-list { margin-top: 1rem; gap: .62rem; }
+.task-entry { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; padding-block: .83rem; border-top: 1px solid var(--line); }
+.task-entry .row-between, .task-detail { width: 100%; }
+.task-detail summary { font-size: .84rem; font-weight: 545; color: var(--blue); }
+.task-detail[open] summary { margin-bottom: .7rem; }
+.task-payload { display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+.task-payload h3 { font-size: .9rem; }
+.task-payload pre { font-size: .83rem; unicode-bidi: plaintext; }
+.source-review { display: flex; flex-direction: column; gap: .23rem; padding: .85rem; border-left: 3px solid var(--blue); background: var(--subtle); font-size: .88rem; }
+.source-review p { margin-top: .3rem; white-space: pre-wrap; }
+.source-review a { align-self: flex-start; }
+#confirm-dialog[data-task-id] { width: min(42rem, calc(100% - 1.5rem)); }
 
 /* Dialogs */
 dialog {
