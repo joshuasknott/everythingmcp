@@ -1,0 +1,336 @@
+import { el, makeIcon, formField, setBusy, glyph } from './dom.js';
+
+const agentTypes = {
+  codex: {title: 'Codex', kind: 'acp', program: 'codex-acp', icon: 'codex',
+    signIn: 'For API access, add CODEX_API_KEY under Working folder and environment and use the method api-key.'},
+  claude: {title: 'Claude Code', kind: 'acp', program: 'claude-agent-acp', icon: 'claude',
+    signIn: 'For API access, add ANTHROPIC_API_KEY under Working folder and environment.'},
+  antigravity: {title: 'Antigravity', kind: 'acp', program: 'agy', arg: 'acp', icon: 'antigravity',
+    signIn: 'For API access, add GEMINI_API_KEY under Working folder and environment and use the method gemini-api-key.'},
+  devin: {title: 'Devin', kind: 'acp', program: 'devin', arg: 'acp', icon: 'devin'},
+  acp: {title: 'Other ACP agent', kind: 'acp'},
+  openai: {title: 'OpenAI Responses', kind: 'openai'},
+  anthropic: {title: 'Claude Messages', kind: 'anthropic', icon: 'claude'}
+};
+
+const toolTypes = {
+  http: {title: 'MCP over HTTP', guide: 'Use a Streamable HTTP server. Hitch will read its tool list after you confirm.'},
+  stdio: {title: 'MCP over stdio', guide: 'Use an installed MCP server. Hitch starts it to read the tool list after you confirm.'},
+  local: {title: 'Local command', guide: 'The command receives one JSON object on standard input and returns text or JSON on standard output.'},
+  plugin: {title: 'Plugin manifest', guide: 'Review a Hitch JSON manifest from a trusted source. Importing a manifest can start a program on this computer.'}
+};
+
+function textInput({type = 'text', required = false, placeholder = '', value = '', maxLength = 4096} = {}) {
+  const field = el('input');
+  Object.assign(field, {type, value, required, placeholder, maxLength, autocomplete: 'off', spellcheck: false});
+  return field;
+}
+
+function numeric(value, min, max) {
+  const field = textInput({type: 'number', required: true, value});
+  Object.assign(field, {min, max, step: 1});
+  return field;
+}
+
+function lines(placeholder, rows = 3) {
+  const field = el('textarea');
+  Object.assign(field, {rows, placeholder, autocomplete: 'off', spellcheck: false});
+  return field;
+}
+
+function group(title) {
+  const box = el('details', undefined, 'accordion-details');
+  const fields = el('div', undefined, 'stack');
+  box.append(el('summary', title), fields);
+  return {box, fields};
+}
+
+function variables() {
+  const rows = el('div', undefined, 'stack env-rows');
+  const add = el('button', 'Add variable', 'btn btn-secondary btn-sm');
+  add.type = 'button';
+  add.addEventListener('click', () => {
+    const row = el('div', undefined, 'env-row');
+    const variable = textInput({placeholder: 'NAME', required: true, maxLength: 128});
+    const value = textInput({type: 'password', placeholder: 'Value', maxLength: 16384});
+    variable.setAttribute('aria-label', 'Variable name');
+    value.setAttribute('aria-label', 'Variable value');
+    variable.pattern = '[A-Za-z_][A-Za-z0-9_]{0,127}';
+    const remove = el('button', 'Remove', 'btn btn-ghost btn-sm');
+    remove.type = 'button';
+    remove.addEventListener('click', () => { row.remove(); add.focus(); });
+    row.append(variable, value, remove);
+    rows.insertBefore(row, add);
+    variable.focus();
+  });
+  rows.append(add);
+  function read() {
+    const entries = [...rows.querySelectorAll('.env-row')].map(row => {
+      const [key, value] = row.querySelectorAll('input');
+      return [key.value, value.value];
+    });
+    if (new Set(entries.map(([key]) => key.toUpperCase())).size !== entries.length) {
+      throw new Error('Use each variable name only once.');
+    }
+    return Object.fromEntries(entries);
+  }
+  return {rows, read};
+}
+
+function executable(form, preset) {
+  const command = textInput({required: true, placeholder: 'Absolute path to the executable'});
+  const args = lines('One argument per line', 2);
+  args.value = preset?.arg || '';
+  const cwd = textInput({placeholder: 'Absolute path or leave blank'});
+  const env = variables();
+  const process = group('Working folder and environment');
+  const guide = preset?.program
+    ? 'Point to your installed ' + preset.program + ' executable. For a script, choose its interpreter and put the script path first in Arguments.'
+    : 'Use an absolute path. On Windows select an .exe or .com file. For a script, use its interpreter and put the script path first in Arguments.';
+  form.append(
+    formField('Executable', command, guide),
+    formField('Arguments', args, 'One argument per line, without shell quotes. Put credentials in environment variables.'),
+    process.box
+  );
+  process.fields.append(
+    formField('Working folder', cwd, 'Leave blank for a temporary folder. Only select a project you trust this program to access.'),
+    el('h3', 'Environment variables'),
+    el('p', 'Supply credentials only for this connection. Hitch starts with a limited environment.', 'field-hint'),
+    env.rows
+  );
+  function read() {
+    const config = {command: command.value.trim(), args: args.value.split('\n').filter(x => x.length), env: env.read()};
+    if (cwd.value.trim()) config.cwd = cwd.value.trim();
+    return config;
+  }
+  return read;
+}
+
+function agentSettings(form, preset, providers) {
+  const viaAcp = preset.kind === 'acp';
+  const guide = providers.find(p => p.kind === preset.kind)?.guide;
+  const intro = el('div', undefined, 'connection-intro');
+  intro.append(preset.icon ? makeIcon('/ui/assets/' + preset.icon + '.svg') : glyph('agents'),
+    el('p', guide || (viaAcp ? 'Use an installed ACP agent.' : 'Use an API key for this profile.'), 'field-hint'));
+  form.append(intro);
+  let command;
+  const home = textInput({placeholder: 'Absolute path or leave blank'});
+  const auth = textInput({maxLength: 256, placeholder: 'Optional method ID'});
+  const key = textInput({type: 'password', required: true});
+  const cap = numeric(2048, 16, 64000);
+  if (viaAcp) {
+    command = executable(form, preset);
+    const login = group('Sign-in options');
+    if (preset.signIn) login.fields.append(el('p', preset.signIn, 'field-hint'));
+    login.fields.append(
+      formField('Profile home', home, 'Use a dedicated folder already signed in to this agent. Leave blank for a temporary home.'),
+      formField('Authentication method', auth, 'Use a non-interactive method ID advertised by the agent, if needed.')
+    );
+    form.append(login.box);
+  } else {
+    form.append(formField('API key', key, 'Use a dedicated key with spending limits on the provider account.'));
+  }
+  const model = textInput({required: !viaAcp, placeholder: viaAcp ? 'Agent default' : 'Exact model ID', maxLength: 256});
+  const extras = textInput({placeholder: 'Separate model IDs with commas', maxLength: 25600});
+  const timeout = numeric(180, 1, 3600);
+  form.append(
+    formField('Default model', model, viaAcp
+      ? 'Leave both model fields blank to use the agent default. Choose exact IDs supported by the agent.'
+      : 'Enter a model ID available to this API key.'),
+    formField('Other allowed models', extras, 'Optional. Apps with access to this profile may choose any of these models.')
+  );
+  if (!viaAcp) form.append(formField('Maximum output tokens', cap, 'Limits generated output per request. Other usage can also be billed.'));
+  form.append(formField('Timeout in seconds', timeout));
+  return () => {
+    const settings = {kind: preset.kind, model: model.value.trim(), timeout: timeout.valueAsNumber};
+    const extraModels = extras.value.split(',').map(v => v.trim()).filter(Boolean);
+    if (!settings.model && extraModels.length) throw new Error('Choose a default model before adding more model IDs.');
+    settings.models = Array.from(new Set([settings.model, ...extraModels].filter(Boolean)));
+    if (viaAcp) return {...settings, ...command(), home: home.value.trim(), auth_method: auth.value.trim()};
+    return {...settings, api_key: key.value.trim(), max_output_tokens: cap.valueAsNumber};
+  };
+}
+
+function parse(text, description) {
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error('Use valid JSON for ' + description + '.'); }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Use a JSON object for ' + description + '.');
+  return data;
+}
+
+function toolSettings(form, kind) {
+  const url = textInput({type:'url', required:true, placeholder:'https://example.org/mcp'});
+  const token = textInput({type:'password', maxLength:16384});
+  const name = textInput({required: true, maxLength:128});
+  const description = textInput({maxLength:8192});
+  const schema = lines('JSON Schema with type object', 5);
+  const timeout = numeric(60, 1, 600);
+  let command;
+  form.append(el('p', toolTypes[kind].guide, 'field-hint'));
+  if (kind === 'http') {
+    form.append(formField('Server URL', url, 'HTTPS or local loopback HTTP. Leave credentials, query strings and fragments out of the URL.'),
+      formField('Bearer token', token, 'Optional. Use a dedicated token for this server.'));
+  } else {
+    command = executable(form);
+    if (kind === 'local') {
+      schema.value = JSON.stringify({type:'object', properties:{}, additionalProperties:false}, null, 2);
+      schema.required = true;
+      form.append(
+        formField('Tool name', name, 'Use letters, numbers, periods, underscores or dashes.'),
+        formField('Description', description, 'Tell apps what this tool does and when to use it.'),
+        formField('Input schema', schema, 'A JSON Schema object that defines allowed arguments. The default accepts an empty object.')
+      );
+    }
+  }
+  form.append(formField('Timeout in seconds', timeout));
+  return () => {
+    const settings = {kind, timeout: timeout.valueAsNumber};
+    if (kind === 'http') return {...settings, url:url.value.trim(), token:token.value.trim()};
+    if (kind === 'stdio') return {...settings, ...command()};
+    return {...settings, ...command(), name:name.value.trim(), description:description.value.trim(), input_schema:parse(schema.value,'the input schema')};
+  };
+}
+
+function pluginSettings(form) {
+  const input = lines('Paste a Hitch plugin manifest', 7);
+  input.required = true;
+  input.maxLength = 140000;
+  const file = textInput({type:'file'});
+  file.accept = '.json,application/json';
+  const error = el('p', undefined, 'alert-error');
+  error.hidden = true;
+  file.addEventListener('change', async () => {
+    error.hidden = true;
+    const selected = file.files[0];
+    if (!selected) return;
+    input.value = '';
+    try {
+      if (selected.size > 140000) throw new Error();
+      const value = await selected.text();
+      if (file.files[0] === selected) input.value = value;
+    } catch {
+      error.textContent = 'Choose a readable manifest up to 140 KB.';
+      error.hidden = false;
+    }
+  });
+  const example = group('Manifest example');
+  example.fields.append(el('pre', JSON.stringify({
+    label: 'Example server', config: {kind: 'http', url: 'https://example.org/mcp'}
+  }, null, 2)));
+  form.append(el('p', toolTypes.plugin.guide, 'field-hint'),
+    formField('Choose a JSON file', file), error,
+    formField('Plugin manifest', input, 'Use a label and an MCP or local tool config. Review the whole file, including any commands, before continuing.'),
+    example.box);
+  return () => {
+    const {label, config, ...other} = parse(input.value, 'the manifest');
+    if (typeof label !== 'string' || !label.trim() || Object.keys(other).length ||
+        !config || !['http','stdio','local'].includes(config.kind)) {
+      throw new Error('The manifest must contain a label and a config with kind “http”, “stdio” or “local”.');
+    }
+    return {label, config};
+  };
+}
+
+// The confirmation renders the destination and launch command from the exact
+// submitted values. API keys, server tokens and environment values stay hidden.
+function review(label, config, isAgent) {
+  const local = ['acp', 'stdio', 'local'].includes(config.kind);
+  const details = el('dl', undefined, 'proposal-meta');
+  function add(title, value) {
+    if (value != null && value !== '') details.append(el('dt', title), el('dd', String(value)));
+  }
+  add('Connection', label);
+  add('Type', isAgent ? agentTypes[config.kind].title : toolTypes[config.kind].title);
+  if (local) {
+    add('Executable', config.command);
+    add('Arguments', JSON.stringify(config.args || []));
+    add('Working folder', config.cwd || 'Temporary folder');
+    if (isAgent) {
+      add('Profile home', config.home || 'Temporary folder');
+      add('Sign-in method', config.auth_method);
+    }
+    add('Variables', Object.keys(config.env || {}).join(', '));
+    if (config.kind === 'local') add('Tool', config.name);
+  } else if (!isAgent) {
+    add('URL', config.url);
+    add('Credential', config.token ? 'Bearer token supplied' : 'None');
+  }
+  if (isAgent) {
+    add('Default model', config.model || 'Agent default');
+    add('Models allowed', config.models.join(', '));
+    add('Output token cap', config.max_output_tokens);
+  }
+  add('Timeout', (config.timeout ?? 60) + ' seconds');
+  const nodes = [details];
+  if (local) nodes.push(el('p', (config.kind === 'stdio' ? 'Hitch will start this program now. ' : '') +
+    'This program runs with your user permissions. Even with a temporary home, it can access local files, tools and saved logins in the system keychain. Check the identity and trust the program before sharing.', 'alert-warning'));
+  if (isAgent) nodes.push(el('p', 'Tasks may send data to the provider and incur charges. Check spending limits on the account before sharing this profile.', 'alert-warning'));
+  if (config.kind === 'http') nodes.push(el('p', 'Hitch will contact this server now and send the supplied token, if any. Verify the address before connecting.', 'alert-warning'));
+  nodes.push(el('p', 'You choose which apps can use this connection in App access.', 'field-hint'));
+  return nodes;
+}
+
+export function connectionForm(ui, role) {
+  const {state, ownerCall, askConfirm, refreshOwnerData, showNotice, closeSetup} = ui;
+  const agent = role === 'agent';
+  const types = agent ? agentTypes : toolTypes;
+  const form = el('form', undefined, 'stack settings-form');
+  const picker = el('select');
+  for (const [name, entry] of Object.entries(types)) {
+    const title = agent && entry.program ? entry.title + ' via ACP' : entry.title;
+    picker.add(new Option(title, name));
+  }
+  const label = textInput({required:true, placeholder:agent ? 'e.g. Work reviewer' : 'e.g. Test browser', maxLength:80});
+  const nameField = formField('Connection name', label, 'Choose a name that identifies this account or profile in your app.');
+  const fields = el('div', undefined, 'stack');
+  const error = el('div', undefined, 'alert-error');
+  error.setAttribute('role', 'alert');
+  const submit = el('button', 'Review connection', 'btn btn-primary');
+  submit.type = 'submit';
+  form.append(formField(agent ? 'Agent or provider' : 'Connection type', picker), nameField, fields, error, submit);
+  let read;
+  function render() {
+    fields.replaceChildren();
+    error.hidden = true;
+    const plugin = picker.value === 'plugin';
+    nameField.hidden = plugin;
+    label.disabled = plugin;
+    if (agent) read = agentSettings(fields, types[picker.value], state.hitch.providers || []);
+    else read = plugin ? pluginSettings(fields) : toolSettings(fields, picker.value);
+  }
+  picker.addEventListener('change', render);
+  form.addEventListener('invalid', event => {
+    const parent = event.target.closest('details');
+    if (parent) parent.open = true;
+  }, true);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    error.hidden = true;
+    const restore = setBusy(submit, true, 'Reviewing…');
+    try {
+      const payload = picker.value === 'plugin' ? read() : {label:label.value.trim(), [agent ? 'profile' : 'config']:read()};
+      if (!payload.label) throw new Error('Enter a connection name.');
+      const confirmed = await askConfirm({
+        title: agent ? 'Add this agent profile?' : 'Connect this tool source?',
+        bodyNodes: review(payload.label, agent ? payload.profile : payload.config, agent),
+        confirmText: agent ? 'Add profile' : 'Connect source'
+      });
+      if (!confirmed || !form.isConnected) return;
+      submit.textContent = agent ? 'Saving…' : 'Checking tools…';
+      const result = await ownerCall('add_' + role, {...payload, confirm:true});
+      const count = result.tools?.length || 0;
+      if (form.isConnected) closeSetup();
+      await refreshOwnerData();
+      showNotice(agent ? 'Added ' + payload.label + '. Check the connection, then choose an app in App access.'
+        : 'Connected ' + payload.label + ' with ' + count + (count === 1 ? ' tool.' : ' tools.') +
+          ' Choose what to share in App access.', 'success');
+    } catch (err) {
+      if (!form.isConnected) return;
+      error.textContent = err.message || 'Could not add this connection. Check the settings and try again.';
+      error.hidden = false;
+      error.scrollIntoView({block:'nearest'});
+    } finally { restore(); }
+  });
+  render();
+  return form;
+}

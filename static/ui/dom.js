@@ -81,11 +81,11 @@ export function setBusy(btn, busy, busyLabel) {
 let hintId = 0;
 export function formField(label, control, hint) {
   const field = el('label', undefined, 'field');
+  control.setAttribute('aria-label', label);
   field.append(el('span', label), control);
   if (hint) {
     const note = el('small', hint, 'field-hint');
     note.id = 'hint-' + ++hintId;
-    control.setAttribute('aria-label', label);
     control.setAttribute('aria-describedby', note.id);
     field.append(note);
   }

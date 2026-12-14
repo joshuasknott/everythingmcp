@@ -249,6 +249,36 @@ input[type=checkbox] { width: 1.06rem; height: 1.06rem; margin: 0; flex: none; a
 .account-tile .disconnect { justify-self: end; }
 .account-tile:focus, .grant-card:focus, [data-agent-id]:focus, [data-tool-id]:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
 
+/* Agents, provider profiles and tool sources */
+.connection { padding: 1.35rem 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 1rem; }
+.connection:last-child { border-bottom: 1px solid var(--line); }
+.connection-head, .connection-title, .sharing-state, .connection-intro { display: flex; align-items: center; gap: .82rem; }
+.connection-head { justify-content: space-between; flex-wrap: wrap; }
+.connection-title .glyph { color: var(--blue); background: var(--wash); width: 2.75rem; height: 2.75rem; padding: .68rem; border-radius: .72rem; }
+.connection-title p { margin-top: .15rem; }
+.connection-title h2 { font-size: 1.04rem; }
+.connection .proposal-meta, .connection > .sharing-state, .tool-entry { margin-left: 3.57rem; }
+.connection .proposal-meta { gap: .4rem 1.25rem; }
+.sharing-state { gap: .38rem .56rem; flex-wrap: wrap; color: var(--muted); }
+.sharing-state .glyph { width: .91rem; }
+.tool-entry { display: flex; flex-direction: column; gap: .5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.tool-entry h3 { font-size: .96rem; letter-spacing: -.012em; }
+.tool-entry p { font-size: .87rem; max-width: 84ch; white-space: pre-wrap; }
+.tool-schema { font-size: .83rem; font-weight: 550; color: var(--blue); }
+.tool-schema pre { margin-top: .44rem; color: var(--ink); background: var(--subtle); border-radius: .5rem; padding: .8rem; max-height: 24rem; overflow-y: auto; font-size: .81rem; font-weight: 430; }
+.empty-card > .glyph { width: 2.2rem; height: 2.2rem; color: var(--blue); }
+#setup-dialog { width: min(39rem, calc(100% - 1.5rem)); }
+.settings-form textarea { min-height: 3.9rem; font: .85rem/1.45 ui-monospace, monospace; }
+.connection-intro { padding: .77rem .87rem; border-radius: .58rem; background: var(--paper); }
+.connection-intro img, .connection-intro .glyph { width: 1.55rem; height: 1.55rem; flex: none; }
+.env-row { display: grid; gap: .48rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.env-rows > .btn { align-self: start; }
+@media (max-width: 680px) {
+  .connection .proposal-meta, .connection > .sharing-state, .tool-entry { margin-left: 0; }
+  .env-row { grid-template-columns: minmax(0, 1fr); }
+  .env-row button { justify-self: start; }
+}
+
 /* App grants */
 .access-grid, .approvals-grid, .inbox-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.6rem; align-items: start; }
 .access-grid { grid-template-columns: minmax(0, 1.1fr) minmax(22rem, 1fr); }

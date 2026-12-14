@@ -1,3 +1,4 @@
+import { setupDialog, renderConnections, demoSetup } from './connections.js';
 import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from './dom.js';
 
 (() => {
@@ -476,7 +477,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     const confirming = confirmDialog.dataset.proposalId;
     if (confirming && !pending.some(p => p.id === confirming)) finishConfirm(false);
     const changed = key => JSON.stringify(snapshot[key]) !== JSON.stringify(state[key]);
-    const accessChanged = ['accounts', 'grants', 'profiles', 'status'].some(changed);
+    const catalogueChanged = ['agents', 'tools', 'enabled', 'configurable'].some(key =>
+      JSON.stringify(snapshot.hitch?.[key]) !== JSON.stringify(state.hitch?.[key]));
+    const accessChanged = catalogueChanged || ['accounts', 'grants', 'profiles', 'status'].some(changed);
     const activityChanged = changed('pending') || changed('audit');
     const newProposal = pending.some(p => !state.pending.some(old => old.id === p.id));
     Object.assign(state, snapshot);
@@ -530,6 +533,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     ownerTokenInput.type = 'password';
     toggleOwnerBtn.textContent = 'Show';
     finishConfirm(false);
+    ui.closeSetup();
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
     for (const id of ['confirm-dialog-body', 'find-results', 'grant-builder-card', 'grants-list', 'pending-list', 'task-list', 'audit-list', 'connect-dialog-body', 'connect-ai-body', 'setup-body', 'agent-list', 'source-list']) byId(id).replaceChildren();
     byId('find-input').value = '';
@@ -2320,6 +2324,11 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       accountFilter.value = '';
       renderDirectory();
     }
+    const toolSearch = byId('source-list').querySelector('input[type="search"]');
+    if (tab === 'tools' && toolSearch?.value) {
+      toolSearch.value = '';
+      toolSearch.dispatchEvent(new Event('input'));
+    }
     const node = [...document.querySelectorAll('[data-grant-id], [data-account-id], [data-agent-id], [data-tool-id]')].find(entry => entry.dataset[key] === id);
     if (node) {
       node.tabIndex = -1;
@@ -2341,14 +2350,23 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     }
     const expiring = grants.filter(g => g.ends_at && g.ends_at * 1000 < Date.now() + 86400000);
     for (const g of expiring) panel.append(actionButton(g.name + ' expires ' + new Date(g.ends_at * 1000).toLocaleString(), () => revealEntry('access', 'grantId', g.id)));
-    if (!accounts.length || !grants.length) {
+    if (state.hitch?.enabled && state.status?.demo && (!state.hitch.agents.length || !state.hitch.tools.length)) {
+      const demo = el('div', undefined, 'demo-banner');
+      const description = el('div', undefined, 'demo-banner-copy');
+      description.append(el('h2', 'Try the checkout investigation'), el('p', 'Add sample inboxes, GitHub accounts, agents and a browser tool to test from your app.'));
+      demo.append(description, demoSetup(ui));
+      panel.append(demo);
+    }
+    if (!grants.length) {
       const guide = el('div', undefined, 'setup-guide');
       guide.append(el('h2', accounts.length ? 'Choose what to share' : 'Get your first client connected'));
       const steps = el('ol');
       for (const [text, go] of [
-        ['Connect an account', () => setTab('accounts')],
-        ['Choose an AI client', () => byId('open-connect-ai').click()],
-        ['Review client permissions', () => setTab('access')]
+        ['Add an account', () => setTab('accounts')],
+        ['Add an agent', () => setTab('agents')],
+        ['Add a tool', () => setTab('tools')],
+        ['Connect app', () => byId('open-connect-ai').click()],
+        ['Review permissions', () => setTab('access')]
       ]) {
         const row = el('li');
         row.append(actionButton(text, go));
@@ -2455,6 +2473,12 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     for (const g of isPreview ? state.previewGrants : state.grants) {
       choices.push([g.name + (g.revoked ? ' · Revoked' : g.expired ? ' · Expired' : ' · App access'), () => revealEntry('access', 'grantId', g.id)]);
     }
+    for (const agent of state.hitch?.agents || []) {
+      choices.push([agent.label + ' · Agent', () => revealEntry('agents', 'agentId', agent.id)]);
+    }
+    for (const tool of state.hitch?.tools || []) {
+      choices.push([tool.label + ' · ' + tool.name, () => revealEntry('tools', 'toolId', tool.id)]);
+    }
     const results = choices.filter(([label]) => label.toLowerCase().includes(query)).slice(0, 15);
     if (query && state.clientToken && !byId('searchForm').hidden) results.push(['Search inbox for “' + findInput.value + '”', async () => {
       setTab('inbox');
@@ -2544,24 +2568,17 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
   document.addEventListener('visibilitychange', syncWorkspace);
   window.addEventListener('pagehide', () => { if (!isPreview) lockOwner(false); });
 
-  function renderConnections() {
-    for (const [id, label] of [['agent-list', 'agents'], ['source-list', 'tools']]) {
-      const panel = byId(id);
-      panel.replaceChildren();
-      if (state.ownerToken || isPreview) {
-        const message = isPreview ? 'Open Hitch locally to set up ' + label + '.'
-          : 'No ' + label + ' connected here. Use a local Hitch service to configure them.';
-        panel.append(el('p', message, 'empty-card'));
-      }
-    }
-  }
+  const ui = {
+    state, isPreview, actionButton, ownerCall, refreshOwnerData, askConfirm, showNotice,
+    revealEntry, setTab, ...setupDialog()
+  };
 
   function renderAll() {
     renderTopbar();
     renderOverview();
     placeUnlockCard();
     renderAccounts();
-    renderConnections();
+    renderConnections(ui);
     renderAccess();
     renderInboxQuickGrants();
     renderApprovals();
