@@ -17,27 +17,31 @@ mcp = FastMCP('Checkout lab')
 
 
 @mcp.tool()
-def test_checkout(saved_card: bool = True) -> dict:
+async def test_checkout(saved_card: bool = True) -> dict:
     """Run the checkout flow in a fresh Chromium profile on the local test store."""
-    from playwright.sync_api import sync_playwright
+    from playwright.async_api import async_playwright
     # Capture the normal browser cache path explicitly in the fixture config.
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.getenv('EMCP_TEST_CHROMIUM') or None)
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=os.getenv('EMCP_TEST_CHROMIUM') or None)
         try:
-            page = browser.new_page()
-            page.route('**/*', lambda route: route.continue_() if
-                       route.request.url.startswith(site + '/') else route.abort())
-            page.goto(site + '/checkout')
+            page = await browser.new_page()
+            async def restrict(route):
+                if route.request.url.startswith(site + '/'):
+                    await route.continue_()
+                else:
+                    await route.abort()
+            await page.route('**/*', restrict)
+            await page.goto(site + '/checkout')
             if saved_card:
-                page.get_by_label('Use saved card').check()
-            with page.expect_response(site + '/orders') as response:
-                page.get_by_role('button', name='Place order').click()
+                await page.get_by_label('Use saved card').check()
+            async with page.expect_response(site + '/orders') as response:
+                await page.get_by_role('button', name='Place order').click()
             status = page.get_by_role('status')
-            status.wait_for(state='visible')
-            return {'url': page.url, 'http_status': response.value.status, 'result': status.inner_text(),
+            await status.wait_for(state='visible')
+            return {'url': page.url, 'http_status': (await response.value).status, 'result': await status.inner_text(),
                     'saved_card': saved_card, 'browser': 'Chromium'}
         finally:
-            browser.close()
+            await browser.close()
 
 
 @mcp.tool()

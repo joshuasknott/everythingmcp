@@ -128,7 +128,7 @@ def recover(root, db):
 
 
 class LocalServer:
-    def __init__(self, db, key=None, port=8765, demo=False, catalog=None):
+    def __init__(self, db, key=None, port=8765, demo=False, catalog=None, *, live_writes=False):
         # Reserve the port before first-run key generation. A second launcher
         # must never create a competing key for the same installation.
         self.sock = socket.socket()
@@ -144,7 +144,7 @@ class LocalServer:
             self.key = key if key is not None else vault_key(db)
             if Path(db).exists():
                 _verify_db_and_key(db,self.key)
-            self.store = Store(str(db), self.key, demo=demo, catalog=catalog)
+            self.store = Store(str(db), self.key, demo=demo, catalog=catalog, live_writes=live_writes and not demo)
             if demo:
                 self.store.seed()
             elif self.store.has_mode('demo'):
