@@ -229,7 +229,9 @@ class GitHub:
         return item(repo+'#'+str(x['number']),x['title'],x.get('body'),x.get('updated_at'),'issue',sender=x.get('user',{}).get('login'),url=x.get('html_url'))
     def route(self,i):
         if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*',i): raise ProviderError('Invalid issue ID')
-        repo,n=i.split('#'); return '/repos/'+repo+'/issues/'+n
+        repo,n=i.split('#')
+        if any(part in ('.','..') for part in repo.split('/')): raise ProviderError('Invalid issue ID')
+        return '/repos/'+repo+'/issues/'+n
     def read(self,t,i):
         path=self.route(i); x=api(self.base,path,t); x['repository_url']=self.base+path.split('/issues/')[0]; return self.convert(x)
     def search(self,t,q,cursor):
@@ -237,6 +239,21 @@ class GitHub:
         page=int(cursor or 1)
         x=api(self.base,'/search/issues'+query({'q':q,'per_page':15,'page':page,'sort':'updated','order':'desc'}),t)
         return [self.convert(m) for m in x['items']],str(page+1) if page*15<min(x['total_count'],1000) else None
+    def scoped_search(self,t,q,cursor,repositories):
+        # Apply the repository selection before pagination. Filtering only the
+        # first page of a global search can hide every relevant work issue.
+        requested={name.strip('"').lower() for name in re.findall(r'(?i)(?:^|\s)repo:(\S+)',q)}
+        if requested:
+            if not requested.issubset(repositories):
+                raise ProviderError('Search repositories outside this grant')
+            return self.search(t,q,cursor)
+        offset, page = cursor if isinstance(cursor,list) else (0,cursor)
+        group=repositories[offset:offset+10]
+        query=' '.join([q.strip() or 'is:open',*('repo:'+repo for repo in group)])
+        values,more=self.search(t,query,page)
+        if more: return values,[offset,more]
+        offset+=len(group)
+        return values,([offset,None] if offset<len(repositories) else None)
     def action(self,t,i,action,body): return api(self.base,self.route(i)+'/comments',t,'POST',{'body':body})
 
 FIXTURES={

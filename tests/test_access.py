@@ -87,6 +87,32 @@ class AccessTests(unittest.TestCase):
             self.store.create_grant('invalid', ['demo-gcalendar'], ['search'], {'demo-gcalendar':['missing']})
         self.assertEqual(self.store.grants(), [])
 
+    def test_github_repository_limits_apply_before_paging_and_after_response(self):
+        live=Store(self.store.path+'-live',Fernet.generate_key())
+        adapter=ADAPTERS['github']
+        with patch.object(adapter,'identity',return_value='work'):
+            account=live.connect('github','Work','fixture')
+        repositories=[f'shop/repo{i:02d}' for i in range(11)]
+        grant=live.auth(live.create_grant('Issues',[account],['search','read'],{account:repositories})['token'])
+        denied={'native_id':'elsewhere/site#1','title':'Excluded'}
+        allowed={'native_id':'shop/repo10#1','title':'Checkout'}
+        with patch.object(adapter,'search',side_effect=[([denied],'2'),([],None),([allowed],None)]) as search:
+            first=live.search(grant,'checkout')
+            self.assertFalse(first['items'])
+            page_two=live.search(grant,'checkout',cursors={account:first['accounts'][0]['cursor']})
+            last=live.search(grant,'checkout',cursors={account:page_two['accounts'][0]['cursor']})
+            self.assertEqual(last['items'][0]['title'],'Checkout')
+            self.assertIsNone(last['accounts'][0]['cursor'])
+            query='checkout '+' '.join('repo:'+r for r in repositories[:10])
+            self.assertEqual([call.args[1:] for call in search.call_args_list],
+                             [(query,None),(query,'2'),('checkout repo:shop/repo10',None)])
+            denied=live.search(grant,'repo:elsewhere/site checkout')
+            self.assertEqual(denied['accounts'][0]['status'],'unavailable')
+            self.assertEqual(search.call_count,3)
+        with patch.object(adapter,'search',return_value=([],None)) as search:
+            live.search(grant,'repo:Shop/repo04 checkout')
+            search.assert_called_once_with('fixture','repo:Shop/repo04 checkout',None)
+
     def test_expiry_and_emergency_stop(self):
         account = 'demo-work-gmail'
         grant = self.store.create_grant('Temporary', [account], ['read','reply'], duration=3600)

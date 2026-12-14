@@ -285,7 +285,12 @@ class Store:
                             if envelope['account']!=id or envelope['query']!=q or envelope['grant']!=g['id']: raise ValueError()
                             cursor=envelope['cursor']
                         except Exception: raise ProviderError('Invalid or expired cursor') from None
-                    values,next=self.adapter(a['provider']).search(self._credential(a),q,cursor)
+                    adapter=self.adapter(a['provider'])
+                    limits=g['restrictions'].get(id)
+                    if limits and hasattr(adapter,'scoped_search'):
+                        values,next=adapter.scoped_search(self._credential(a),q,cursor,limits)
+                    else:
+                        values,next=adapter.search(self._credential(a),q,cursor)
                     if next: next=self.crypto.encrypt(json.dumps({'account':id,'query':q,'grant':g['id'],'cursor':next}).encode()).decode()
                 self._account(g,id,'search')
                 self._audit(g,id,'search','ok')
