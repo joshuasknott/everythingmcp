@@ -1,0 +1,83 @@
+"""Owner-defined execution profiles and their credential-free discovery view."""
+import re
+
+from .process import _path, validate_command
+
+
+CATALOG = [
+    {'kind': 'acp', 'name': 'Agent Client Protocol', 'supports_tools': True,
+     'guide': 'Use a trusted local ACP v1 executable with its own login and working folder.'},
+    {'kind': 'openai', 'name': 'OpenAI Responses', 'supports_tools': False,
+     'guide': 'Use an API project key with model access. This bills the API project separately from Codex.'},
+    {'kind': 'anthropic', 'name': 'Claude Messages', 'supports_tools': False,
+     'guide': 'Use a Claude API key and a model available to its workspace.'},
+]
+
+
+class AgentError(Exception):
+    """A bounded, user-facing error. Never include provider bodies, stderr or secrets."""
+
+
+class AgentCancelled(AgentError):
+    """The requester or agent cancelled this turn."""
+
+
+def _integer(value, low, high, label):
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(f'Use a whole number from {low} to {high} for {label}')
+    return value
+
+
+def valid_id(value):
+    return (isinstance(value, str) and 0 < len(value) <= 256 and value.isprintable()
+            and value.strip() == value)
+
+
+def validate_profile(profile):
+    if not isinstance(profile, dict) or profile.get('kind') not in ('acp', 'openai', 'anthropic'):
+        raise ValueError('Choose a supported agent or model provider')
+    kind = profile['kind']
+    acp = kind == 'acp'
+    fields = {'command', 'args', 'env', 'cwd', 'home', 'auth_method'} if acp else {'api_key', 'max_output_tokens'}
+    if set(profile) - fields - {'kind', 'model', 'models', 'timeout'}:
+        raise ValueError('Unexpected fields for this agent profile')
+    model = profile.get('model', '')
+    models = profile.get('models', [])
+    if (not isinstance(models, list) or len(models) > 100 or any(not valid_id(m) for m in models)
+            or not (valid_id(model) or acp and model == '' and not models)):
+        raise ValueError('Choose a default model and up to 100 allowed model IDs')
+    if models and model not in models:
+        raise ValueError('Include the default model in the allowed models')
+    timeout = _integer(profile.get('timeout', 180), 1, 3600, 'timeout in seconds')
+    result = dict(kind=kind, model=model, models=list(dict.fromkeys(models or ([model] if model else []))),
+                  timeout=timeout)
+    if acp:
+        command = profile.get('command')
+        args, env = profile.get('args', []), profile.get('env', {})
+        cwd, home = profile.get('cwd', ''), profile.get('home', '')
+        if not all(isinstance(x, str) for x in (command, cwd, home)):
+            raise ValueError('Use string paths for the executable, working folder and profile home')
+        validate_command(command, args, env, cwd)
+        if home:
+            _path(home, 'the agent home directory')
+        method = profile.get('auth_method', '')
+        if method != '' and not valid_id(method):
+            raise ValueError('Use an advertised authentication method ID')
+        result.update(command=command, args=args.copy(), env=env.copy(), cwd=cwd, home=home, auth_method=method)
+    else:
+        if any(not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}', m) for m in result['models']):
+            raise ValueError('Use exact API model IDs')
+        key = profile.get('api_key')
+        if (not isinstance(key, str) or not re.fullmatch(r'[!-~]{1,4096}', key)
+                or key.startswith(('emcp_', 'hitch_', 'hbridge_'))):
+            raise ValueError('Use a separate provider API key')
+        cap = _integer(profile.get('max_output_tokens', 2048), 16, 64000, 'maximum output tokens')
+        result.update(api_key=key, max_output_tokens=cap)
+    return result
+
+
+def public_profile(profile):
+    """Project only non-sensitive capability fields, never profile paths or arguments."""
+    public = {k: profile[k] for k in ('kind', 'model', 'models', 'timeout', 'max_output_tokens')
+              if k in profile}
+    return {**public, 'supports_tools': profile['kind'] == 'acp'}
