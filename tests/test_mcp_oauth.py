@@ -44,7 +44,7 @@ class OAuthTests(unittest.TestCase):
     def register(self,name='Test MCP client',method='none',redirect=REDIRECT):
         r=self.client.post('/register',json={'client_name':name,'redirect_uris':[redirect],'token_endpoint_auth_method':method,'scope':'mcp','grant_types':['authorization_code','refresh_token'],'response_types':['code']})
         self.assertEqual(r.status_code,201,r.text);return r.json()
-    def authorize(self,client,accounts,permissions,decision='approve'):
+    def authorize(self,client,accounts,permissions,decision='approve',connections=None):
         verifier=secrets.token_urlsafe(48);state=secrets.token_urlsafe(18)
         params={'client_id':client['client_id'],'redirect_uri':REDIRECT,'response_type':'code','scope':'mcp','state':state,'resource':self.resource,'code_challenge':challenge(verifier),'code_challenge_method':'S256'}
         res=self.client.get('/authorize',params=params);self.assertEqual(res.status_code,302,res.text)
@@ -54,7 +54,12 @@ class OAuthTests(unittest.TestCase):
         denied=self.client.post('/consent',data={**unlock_form(page),'csrf':''},headers={'Origin':self.base});self.assertEqual(denied.status_code,400)
         page=self.client.post('/consent',data=unlock_form(page),headers={'Origin':self.base});self.assertEqual(page.status_code,200,page.text)
         self.assertIn('work@example.test',page.text)
-        approved=self.client.post('/consent',data=approval_form(page,accounts,permissions,decision),headers={'Origin':self.base})
+        form=approval_form(page,accounts,permissions,decision)
+        if connections:
+            for key, value in connections.items():
+                self.assertIn(f'name="{key}" value="{value}"',page.text)
+            form.update(connections)
+        approved=self.client.post('/consent',data=form,headers={'Origin':self.base})
         self.assertEqual(approved.status_code,303,approved.text)
         q=parse_qs(urlsplit(approved.headers['location']).query)
         self.assertEqual(q['state'],[state]); self.assertEqual(q['iss'],[self.issuer])
@@ -80,6 +85,23 @@ class OAuthTests(unittest.TestCase):
         self.assertEqual(r.status_code,200,r.text)
         result=r.json()['result'];self.assertEqual(result['resultType'],'complete')
         return result if result.get('isError') else json.loads(result['content'][0]['text'])
+    def test_tool_only_oauth_requires_independent_approval(self):
+        from everythingmcp import registry
+        from everythingmcp.tool_sources import descriptor
+        spec=descriptor('read_notes','Notes',{'type':'object'})
+        registry.install(self.store,'source','Notes',dict(kind='http'),dict(kind='http',tools=[spec]))
+        with self.store.db() as db:
+            tool,=registry.catalog(db)[1]
+        form=self.authorize(self.register(),[],['search','read'],connections={'tool':tool})
+        token=self.token(form).json()['access_token']
+        self.assertEqual(self.call(token,'accounts',{}),[])
+        self.assertTrue(self.call(token,'search',{})['isError'])
+        shared=self.call(token,'discover',{})
+        self.assertEqual(shared['tools'][0]['permission'],'ask')
+        result=self.call(token,'invoke_tool',{'tool_id':tool,'arguments':{}})
+        self.assertEqual(result['state'],'awaiting_approval')
+        self.assertEqual(self.call(token,'cancel_task',{'id':result['id']})['state'],'cancelled')
+
     def test_discovery_and_modern_protocol(self):
         r=self.rpc('','server/discover');self.assertEqual(r.status_code,401)
         self.assertIn('resource_metadata="'+self.base+'/.well-known/oauth-protected-resource/mcp"',r.headers['WWW-Authenticate'])

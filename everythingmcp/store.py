@@ -199,7 +199,15 @@ class Store:
                 with self.db() as c: c.execute('UPDATE accounts SET secret=? WHERE id=?',(self.crypto.encrypt(json.dumps(new).encode()),a['id']))
                 d=new
             return d['access_token']
-    def _decorate(self,a,x): return {**{k:v for k,v in x.items() if not k.startswith('_')},'account_id':a['id'],'account_label':a['label'],'account_identity':a['identity'],'provider':a['provider'],'mode':a['mode']}
+    def _decorate(self,a,x):
+        result={**{k:v for k,v in x.items() if not k.startswith('_')},'account_id':a['id'],
+                'account_label':a['label'],'account_identity':a['identity'],'provider':a['provider'],'mode':a['mode']}
+        if a['provider']=='gmail' and a['mode']=='live' and not result.get('url'):
+            from urllib.parse import quote
+            account=quote(a['identity'],safe='')
+            item=quote(str(x.get('thread') or x['native_id']),safe='')
+            result['url']=f'https://mail.google.com/mail/u/{account}/#all/{item}'
+        return result
     def diagnose(self,account_id):
         with self.db() as c:
             a=c.execute('SELECT * FROM accounts WHERE id=?',(account_id,)).fetchone()
@@ -282,7 +290,32 @@ class Store:
             self._account(g,id,action)
             c.execute('INSERT INTO pending VALUES(?,?,?,?,?,?,?,?,?)',(p,g['id'],id,native,action,body,expires,'pending',json.dumps(preview)))
             c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,?,'proposed')",(g['id'],id,action))
-        return {'proposal_id':p,'item':x,'action':action,'body':body,'sender':preview['sender'],'recipient':preview['recipient'],'expires':expires,'status':'Awaiting human approval in dashboard; expires within 15 minutes'}
+        return {'proposal_id':p,'item':x,'action':action,'body':body,'sender':preview['sender'],
+                'from_identity':a['identity'],'recipient':preview['recipient'],'expires':expires,
+                'state':'pending','status':'Awaiting owner review in Hitch. Poll action_status with this proposal_id.'}
+    def action_receipt(self,g,proposal_id,wait=0,*,cancel=False):
+        deadline=time.monotonic()+wait
+        while True:
+            with self.db() as c:
+                if cancel: c.execute('BEGIN IMMEDIATE')
+                args=(proposal_id,g['id'])
+                receipt=c.execute("""SELECT r.* FROM hitch_receipts r JOIN active_grants g ON g.id=r.grant_id
+                    WHERE r.id=? AND r.grant_id=? AND r.expires>unixepoch()""",args).fetchone()
+                if receipt is None:
+                    receipt=c.execute("""SELECT p.* FROM pending p JOIN active_grants g ON g.id=p.grant_id
+                        WHERE p.id=? AND p.grant_id=?""",args).fetchone()
+                if not receipt or receipt['account_id'] not in g['accounts']:
+                    raise Denied('Proposal unavailable to this app or expired')
+                state=receipt['state']
+                if state=='pending' and receipt['expires']<=time.time(): state='expired'
+                if cancel and state=='pending':
+                    c.execute("UPDATE pending SET state='cancelled',body='',preview='{}' WHERE id=?",(proposal_id,))
+                    c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,'proposal','withdrawn')",
+                              (g['id'],receipt['account_id']))
+                    state='cancelled'
+                if cancel or state not in ('pending','processing') or time.monotonic()>=deadline:
+                    return dict(proposal_id=proposal_id,account_id=receipt['account_id'],state=state)
+            time.sleep(.15)
     def pending(self):
         with self.db() as c: return [dict(r) for r in c.execute("SELECT p.*,a.label,a.identity,a.mode,g.name AS grant_name FROM pending p JOIN accounts a ON p.account_id=a.id JOIN active_grants g ON g.id=p.grant_id WHERE p.state='pending' AND p.expires>unixepoch() ORDER BY p.expires")]
     def approve(self,id):

@@ -27,7 +27,8 @@ class BrokerTest(unittest.TestCase):
         return r if r.get('isError') else json.loads(r['content'][0]['text'])
     def test_mcp_search_partial_and_provenance(self):
         self.assertEqual(self.rpc('initialize',{'protocolVersion':'2025-11-25'})['protocolVersion'],'2025-11-25')
-        self.assertEqual(len(self.rpc('tools/list',{})['tools']),4)
+        self.assertEqual({t['name'] for t in self.rpc('tools/list',{})['tools']},
+                         {'accounts','search','read','propose_action','action_status','cancel_action'})
         d=self.call('search',{})
         self.assertEqual(len(d['items']),4)
         self.assertEqual(next(x for x in d['accounts'] if x['account_id']=='demo-offline')['status'],'unavailable')

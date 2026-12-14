@@ -114,7 +114,7 @@ def install(store, role, label, config, public):
     return connection_id
 
 
-def set_access(store, grant_id, access):
+def set_access(store, grant_id, access, expected_access=None):
     if store.team_policy is not None:
         raise ValueError('Delegation is disabled by team policy')
     with store.db() as db:
@@ -122,6 +122,8 @@ def set_access(store, grant_id, access):
         row = db.execute('SELECT * FROM active_grants WHERE id=?', (grant_id,)).fetchone()
         if not row:
             raise ValueError('Grant is no longer active')
+        if expected_access is not None and json.loads(row['access']) != expected_access:
+            raise ValueError('Sharing changed in another window. Reopen the grant and review the new settings.')
         clean = validate_access(db, access)
         if not clean and not json.loads(row['accounts']):
             raise ValueError('Choose at least one connection or revoke the grant')

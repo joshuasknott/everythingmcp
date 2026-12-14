@@ -85,6 +85,8 @@ def search_result(item, *, can_read=False):
     result = {k: item[k] for k in ("native_id", "title", "kind", "date", "sender") if k in item}
     snippet = item.get("_snippet")
     result["summary"] = snippet[:220] if can_read and isinstance(snippet, str) else ""
+    if can_read and isinstance(item.get('url'), str) and item['url'].startswith('https://'):
+        result['url'] = item['url']
     return result
 
 

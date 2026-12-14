@@ -4,6 +4,7 @@ from email.utils import getaddresses
 
 from .provider import api, item, query, segment, ProviderError
 from .connectors import READ_ONLY
+from .samples import FIXTURES as CHECKOUT_FIXTURES
 
 def _clean_header(val): return re.sub(r'[\r\n]+',' ',str(val)).strip()
 
@@ -203,14 +204,14 @@ class Outlook:
             if valid:
                 extra['reply_to']=', '.join(reply_addrs) if reply_addrs else sender_addr
         return item(x['id'],x.get('subject'),x.get('body',{}).get('content',x.get('bodyPreview','')),x.get('receivedDateTime'),'email',sender=sender_addr,
-                    _containers=[x.get('parentFolderId')], _snippet=x.get('bodyPreview'), **extra)
+                    url=x.get('webLink',''), _containers=[x.get('parentFolderId')], _snippet=x.get('bodyPreview'), **extra)
     def read(self,t,i): return self.convert(api(self.base,'/me/messages/'+segment(i),t,headers=self.headers))
     def search(self,t,q,cursor):
         if cursor:
             if not cursor.startswith(self.base+'/me/'): raise ProviderError('Invalid provider cursor')
             path=cursor[len(self.base):]
         else:
-            args={'$top':15,'$select':'id,subject,bodyPreview,receivedDateTime,from,sender,parentFolderId'}
+            args={'$top':15,'$select':'id,subject,bodyPreview,receivedDateTime,from,sender,parentFolderId,webLink'}
             if q: args['$search']='"'+q.replace('"','')+'"'
             else: args['$orderby']='receivedDateTime desc'
             path=('/me/messages' if q else '/me/mailFolders/inbox/messages')+query(args)
@@ -238,6 +239,7 @@ class GitHub:
     def action(self,t,i,action,body): return api(self.base,self.route(i)+'/comments',t,'POST',{'body':body})
 
 FIXTURES={
+ **CHECKOUT_FIXTURES,
  'demo-work-gmail':[item('g-101','Q4 roadmap review','Maya: Please review the revised roadmap before Thursday.','2026-12-04T09:15:00Z','email',sender='maya@example.test'),item('g-102','Design system handoff','The component audit is ready for review.','2026-12-03T12:00:00Z','email',sender='design@example.test')],
  'demo-personal-gmail':[item('g-101','Weekend plans','Dinner on Saturday?','2026-12-05T18:30:00Z','email',sender='friend@example.test')],
  'demo-gdrive':[item('drv-101','Q4 architecture notes.gdoc','Shared engineering notes covering workspace isolation and OAuth scopes.','2026-12-04T16:00:00Z','file',sender='maya@example.test',url='https://drive.google.com/file/d/drv-101/view')],

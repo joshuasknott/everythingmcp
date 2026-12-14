@@ -1,0 +1,89 @@
+"""Management requests. No bearer used by MCP is accepted on these routes."""
+import hmac
+import json
+
+from . import agents, registry, samples, tool_sources
+
+
+OPERATIONS = {
+    'add_agent', 'probe_agent', 'remove_agent', 'add_source', 'probe_source', 'remove_source',
+    'set_access', 'demo_setup', 'task_decision',
+}
+
+
+def snapshot(runtime):
+    if not runtime.enabled:
+        return dict(enabled=False, configurable=False, agents=[], tools=[], tasks=[])
+    with runtime.store.db() as db:
+        profiles, tools = registry.catalog(db)
+    return dict(enabled=True, configurable=not runtime.store.demo, agents=list(profiles.values()),
+                tools=list(tools.values()), tasks=runtime.owner_tasks(), providers=agents.CATALOG)
+
+
+def _credentials(value, admin):
+    if isinstance(value, dict):
+        for v in value.values():
+            _credentials(v, admin)
+    elif isinstance(value, list):
+        for v in value:
+            _credentials(v, admin)
+    elif isinstance(value, str) and (hmac.compare_digest(value.encode(), admin.encode())
+            or value.startswith(('emcp_', 'hbridge_'))):
+        raise ValueError('Do not give a Hitch credential to a provider or command')
+
+
+def manage(runtime, operation, data, admin):
+    if not runtime.enabled:
+        raise ValueError('Open your local Hitch service to manage agents and tools')
+    store = runtime.store
+    if operation == 'demo_setup':
+        return samples.setup(store)
+    if operation == 'task_decision':
+        return runtime.decide(data['id'], data['decision'])
+    if operation == 'set_access':
+        if data.get('confirm') is not True:
+            raise ValueError('Confirm these sharing changes first')
+        return registry.set_access(store, data['id'], data['access'], data.get('expected_access'))
+    role = operation.split('_')[-1]
+    if operation.startswith('remove_'):
+        return registry.remove(store, data['id'], role)
+    if data.get('confirm') is not True:
+        raise ValueError('Review and confirm this connection before launching it')
+    if operation.startswith('probe_'):
+        with store.db() as db:
+            row = db.execute('SELECT public FROM hitch_connections WHERE id=? AND role=?',
+                             (data['id'], role)).fetchone()
+            if not row:
+                raise ValueError('Connection unavailable')
+            public = json.loads(row['public'])
+            config = registry.profile(store, db, data['id'])
+        if store.demo or config['kind'] == 'demo':
+            return dict(ok=True, message='Synthetic connection ready. No external requests.')
+        if role == 'agent':
+            return agents.probe_profile(config)
+        try:
+            result = tool_sources.discover(config)
+        except tool_sources.ToolError as exc:
+            return dict(ok=False, message=str(exc))
+        matches = {t['signature'] for t in result['tools']} == {t['signature'] for t in public['tools']}
+        if not matches:
+            return dict(ok=False, message='The tool list has changed. Review it and reconnect this source.')
+        return dict(ok=True, message='Local command found. No call made.' if config['kind'] == 'local'
+                    else 'MCP connection ready. Installed definitions match.')
+    if store.demo:
+        raise ValueError('External connections are disabled in demo mode')
+    label = registry.check_label(data['label'])
+    _credentials(data, admin)
+    if operation == 'add_agent':
+        config = agents.validate_profile(data['profile'])
+        public = agents.public_profile(config)
+        identity = registry.install(store, role, label, config, public)
+        return dict(public, id=identity, label=label)
+    if operation == 'add_source':
+        config = tool_sources.validate_config(data['config'])
+        public = tool_sources.discover(config)
+        identity = registry.install(store, role, label, config, public)
+        with store.db() as db:
+            tools = registry.catalog(db)[1]
+        return dict(id=identity, tools=[t for t in tools.values() if t['source_id']==identity])
+    raise ValueError('Unknown management operation')
