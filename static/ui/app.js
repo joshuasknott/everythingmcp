@@ -1,24 +1,22 @@
-'use strict';
+import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from './dom.js';
 
 (() => {
   const PROVIDERS = {
-    gmail: { name: 'Gmail', icon: '/ui/assets/gmail.svg', stripes: ['red', 'blue', 'green', 'yellow'] },
-    outlook: { name: 'Outlook', icon: '/ui/assets/outlook.svg', stripes: ['sky'] },
-    github: { name: 'GitHub', icon: '/ui/assets/github.svg', stripes: ['ink'] },
-    gcalendar: { name: 'Google Calendar', icon: '/ui/assets/calendar.svg', stripes: ['indigo', 'yellow'] },
-    gdrive: { name: 'Google Drive', icon: '/ui/assets/drive.svg', stripes: ['green', 'yellow', 'blue'] },
-    onedrive: { name: 'OneDrive', icon: '/ui/assets/onedrive.svg', stripes: ['sky'] },
-    teams: { name: 'Teams', icon: '/ui/assets/teams.svg', stripes: ['indigo'] },
-    gitlab: { name: 'GitLab', icon: '/ui/assets/gitlab.svg', stripes: ['red', 'yellow'] },
-    stripe: { name: 'Stripe', icon: '/ui/assets/stripe.svg', stripes: ['indigo'] },
-    slack: { name: 'Slack', icon: '/ui/assets/slack.svg', stripes: ['cyan', 'pink', 'yellow', 'green'] },
-    notion: { name: 'Notion', icon: '/ui/assets/notion.svg', stripes: ['ink', 'grey'] },
-    dropbox: { name: 'Dropbox', icon: '/ui/assets/dropbox.svg', stripes: ['indigo'] },
-    linear: { name: 'Linear', icon: '/ui/assets/linear.svg', stripes: ['lavender'] },
-    figma: { name: 'Figma', icon: '/ui/assets/figma.svg', stripes: ['red', 'lavender', 'cyan', 'green', 'yellow'] }
+    gmail: { name: 'Gmail', icon: '/ui/assets/gmail.svg' },
+    outlook: { name: 'Outlook', icon: '/ui/assets/outlook.svg' },
+    github: { name: 'GitHub', icon: '/ui/assets/github.svg' },
+    gcalendar: { name: 'Google Calendar', icon: '/ui/assets/calendar.svg' },
+    gdrive: { name: 'Google Drive', icon: '/ui/assets/drive.svg' },
+    onedrive: { name: 'OneDrive', icon: '/ui/assets/onedrive.svg' },
+    teams: { name: 'Teams', icon: '/ui/assets/teams.svg' },
+    gitlab: { name: 'GitLab', icon: '/ui/assets/gitlab.svg' },
+    stripe: { name: 'Stripe', icon: '/ui/assets/stripe.svg' },
+    slack: { name: 'Slack', icon: '/ui/assets/slack.svg' },
+    notion: { name: 'Notion', icon: '/ui/assets/notion.svg' },
+    dropbox: { name: 'Dropbox', icon: '/ui/assets/dropbox.svg' },
+    linear: { name: 'Linear', icon: '/ui/assets/linear.svg' },
+    figma: { name: 'Figma', icon: '/ui/assets/figma.svg' }
   };
-
-  const BETA_PROVIDERS = ['gmail', 'outlook', 'github', 'gcalendar', 'gdrive'];
 
   const PREVIEW_SAMPLES = {
     gmail: [['alex@acme.co', 'Work'], ['alex@gmail.com', 'Personal']],
@@ -61,42 +59,10 @@
   const isConsolePath = location.pathname === '/console' || document.body.dataset.defaultTab === 'inbox';
   const endpointUrl = location.origin + '/mcp';
 
-  const byId = id => document.getElementById(id);
-
-  function el(tag, text, className) {
-    const node = document.createElement(tag);
-    if (text !== undefined && text !== null) node.textContent = text;
-    if (className) node.className = className;
-    return node;
-  }
+  for (const button of document.querySelectorAll('[data-icon]')) button.prepend(glyph(button.dataset.icon));
 
   function providerMeta(id) {
-    return PROVIDERS[id] || { name: state.status?.catalog?.[id] || id || 'Provider', icon: '/ui/assets/brand.svg', stripes: ['blue'] };
-  }
-
-  function makeStripe(stripes) {
-    const bar = el('div', undefined, 'stripe');
-    bar.setAttribute('aria-hidden', 'true');
-    for (const colour of stripes) bar.append(el('i', undefined, colour));
-    return bar;
-  }
-
-  function makeIcon(src, sizeClass) {
-    const img = el('img', undefined, sizeClass);
-    img.src = src;
-    img.alt = '';
-    return img;
-  }
-
-  function formatDate(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    try {
-      return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    } catch {
-      return iso;
-    }
+    return PROVIDERS[id] || { name: state.status?.catalog?.[id] || id || 'Provider', icon: '/ui/assets/brand.svg' };
   }
 
   class StaleSession extends Error {}
@@ -114,6 +80,7 @@
     clientId: '',
     clientExpires: null,
     pending: [],
+    hitch: null,
     audit: [],
     demoBannerDismissed: false,
     lastCreatedGrant: null,
@@ -137,7 +104,7 @@
       }))
     ),
     previewGrants: INITIAL_PREVIEW_GRANTS.map(g => ({ ...g, accounts: [...g.accounts], permissions: [...g.permissions] })),
-    activeAiTab: 'claude',
+    activeAiTab: 'codex',
     selectedReadinessProvider: 'gmail'
   };
 
@@ -146,9 +113,17 @@
   const unlockCard = el('section', undefined, 'unlock-card');
   unlockCard.id = 'owner-unlock-card';
   const unlockLeft = el('form', undefined, 'unlock-form');
+  const diagram = el('div', undefined, 'lock-diagram');
+  diagram.setAttribute('aria-hidden', 'true');
+  for (const name of ['codex', 'brand', 'gmail', 'claude', 'github']) {
+    const socket = el('span');
+    socket.append(makeIcon('/ui/assets/' + name + '.svg'));
+    diagram.append(socket);
+  }
   unlockLeft.append(
-    el('h2', 'Unlock your broker'),
-    el('p', 'On desktop, choose Copy owner token in the tray menu. If you started the broker in a terminal, use the token you entered there. The workspace locks after 15 minutes of inactivity.', 'muted')
+    diagram,
+    el('h1', 'Unlock Hitch'),
+    el('p', 'Choose Copy owner token from the Hitch tray menu. If you started Hitch in a terminal, use the token you entered there.', 'muted')
   );
   const ownerField = el('label', undefined, 'field');
   ownerField.append(el('span', 'Owner token'));
@@ -168,30 +143,16 @@
   ownerInputGroup.append(ownerTokenInput, toggleOwnerBtn);
   ownerField.append(ownerInputGroup);
 
-  const loadOwnerBtn = el('button', 'Unlock console', 'btn btn-primary');
+  const loadOwnerBtn = el('button', 'Unlock Hitch', 'btn btn-primary');
   loadOwnerBtn.id = 'loadOwner';
   loadOwnerBtn.type = 'submit';
-  const unlockActions = el('div', undefined, 'row-wrap');
-  const goToInboxBtn = el('button', 'Open Unified inbox with a client grant', 'btn btn-secondary');
-  goToInboxBtn.type = 'button';
-  goToInboxBtn.addEventListener('click', () => setTab('inbox'));
-  unlockActions.append(loadOwnerBtn, goToInboxBtn);
-  unlockLeft.append(ownerField, unlockActions);
-
-  const unlockSide = el('aside', undefined, 'unlock-side');
-  unlockSide.append(
-    el('h3', 'Trying --demo?'),
-    el('p', 'Unlock once to access 7 synthetic accounts (2 Gmails, Outlook, GitHub, Drive, Calendar, plus a simulated outage) and launch scoped AI grants into Unified inbox in one click.')
-  );
-  const strip = el('div', undefined, 'provider-strip');
-  for (const key of BETA_PROVIDERS) {
-    const meta = providerMeta(key);
-    const chip = el('span', undefined, 'provider-badge-mini');
-    chip.append(makeIcon(meta.icon), el('span', meta.name));
-    strip.append(chip);
-  }
-  unlockSide.append(strip);
-  unlockCard.append(unlockLeft, unlockSide);
+  const inboxShortcut = el('button', 'Use a client grant instead', 'btn btn-ghost btn-sm');
+  inboxShortcut.type = 'button';
+  inboxShortcut.addEventListener('click', () => setTab('inbox'));
+  const help = el('div', undefined, 'lock-help');
+  help.append(glyph('lock'), el('span', 'Settings lock after 15 minutes of inactivity.'));
+  unlockLeft.append(ownerField, loadOwnerBtn, help, inboxShortcut);
+  unlockCard.append(unlockLeft);
 
   unlockLeft.addEventListener('submit', event => {
     event.preventDefault();
@@ -247,22 +208,9 @@
     }
   }
 
-  function setBusy(btn, busy, busyLabel) {
-    if (!btn) return () => {};
-    const prevText = btn.textContent;
-    btn.disabled = busy;
-    btn.setAttribute('aria-busy', busy ? 'true' : 'false');
-    if (busy && busyLabel) btn.textContent = busyLabel;
-    return () => {
-      btn.disabled = false;
-      btn.removeAttribute('aria-busy');
-      if (busyLabel) btn.textContent = prevText;
-    };
-  }
-
   /* -------------------- API Helpers -------------------- */
   async function ownerCall(op, payload = {}, credential = state.ownerToken) {
-    if (!credential) throw new Error('Unlock your broker with your owner token first.');
+    if (!credential) throw new Error('Unlock Hitch with your owner token first.');
     const epoch = state.ownerEpoch;
     const response = await fetch('/api/owner/' + op, {
       method: 'POST',
@@ -353,39 +301,42 @@
 
   /* -------------------- Topbar & Chrome -------------------- */
   function renderTopbar() {
+    document.body.classList.toggle('is-locked', !state.ownerToken && !isPreview);
+    document.body.classList.toggle('is-preview', isPreview);
     byId('endpointUrl').textContent = endpointUrl;
 
     const modePill = byId('mode');
     const previewLink = byId('preview-nav-link');
     if (isPreview) {
-      modePill.textContent = 'Preview · Example data';
+      modePill.textContent = 'Sample data';
       modePill.className = 'pill pill-navy';
       previewLink.textContent = 'Exit preview';
       previewLink.href = '/';
     } else if (state.status) {
       if (state.status.demo) {
-        modePill.textContent = 'Demo · Synthetic data';
+        modePill.textContent = 'Demo mode';
         modePill.className = 'pill pill-demo';
       } else if (state.status.live_writes) {
-        modePill.textContent = 'Live · Writes enabled';
+        modePill.textContent = 'Live writes on';
         modePill.className = 'pill pill-warn';
       } else {
-        modePill.textContent = 'Live · Read-only beta';
+        modePill.textContent = 'Read-only accounts';
         modePill.className = 'pill pill-ok';
       }
       previewLink.textContent = 'Preview';
       previewLink.href = '/preview';
     } else {
-      modePill.textContent = 'Local broker';
+      modePill.textContent = 'MCP endpoint';
       modePill.className = 'pill pill-navy';
       previewLink.textContent = 'Preview';
       previewLink.href = '/preview';
     }
 
+    previewLink.prepend(glyph('preview'));
     const chip = byId('owner-session-chip');
     chip.replaceChildren();
     if (isPreview) {
-      chip.append(el('span', 'Interactive preview', 'pill pill-navy'));
+      chip.append(el('span', 'Preview', 'sr-only'));
     } else if (state.ownerToken) {
       const status = el('span', 'Owner unlocked', 'pill pill-ok');
       const lockBtn = el('button', 'Lock', 'btn btn-ghost btn-sm');
@@ -394,6 +345,7 @@
         lockOwner(false);
         showNotice('Owner session locked and cleared from page memory.', 'info');
       });
+      lockBtn.prepend(glyph('lock'));
       chip.append(status, lockBtn);
     } else {
       const status = el('span', 'Owner locked', 'pill pill-warn');
@@ -403,35 +355,42 @@
         if (state.activeTab === 'inbox') setTab('accounts');
         requestAnimationFrame(() => ownerTokenInput.focus());
       });
+      unlockBtn.prepend(glyph('unlock'));
       chip.append(status, unlockBtn);
     }
 
-    const pendingCount = state.pending.length;
+    const pendingCount = state.pending.length + pendingTasks().length;
     const badge = byId('pending-badge');
     badge.textContent = String(pendingCount);
     badge.hidden = !state.ownerToken || pendingCount === 0;
   }
 
-  /* -------------------- Tab Routing (Zero State Wipe!) -------------------- */
+  function pendingTasks() {
+    return (state.hitch?.tasks || []).filter(task => task.state === 'awaiting_approval');
+  }
+
+  /* -------------------- Tab routing -------------------- */
   const TAB_MAP = {
     overview: { btnId: 'tab-overview', panelId: 'panel-overview', unlockSlotId: 'overview-unlock-slot' },
     accounts: { btnId: 'tab-accounts', panelId: 'panel-accounts', unlockSlotId: 'accounts-unlock-slot' },
+    agents: { btnId: 'tab-agents', panelId: 'panel-agents', unlockSlotId: 'agents-unlock-slot' },
+    tools: { btnId: 'tab-tools', panelId: 'panel-tools', unlockSlotId: 'tools-unlock-slot' },
     access: { btnId: 'tab-access', panelId: 'panel-access', unlockSlotId: 'access-unlock-slot' },
-    inbox: { btnId: 'inbox', panelId: 'panel-inbox', unlockSlotId: null },
-    approvals: { btnId: 'manage', panelId: 'panel-approvals', unlockSlotId: 'approvals-unlock-slot' }
+    activity: { btnId: 'manage', panelId: 'panel-approvals', unlockSlotId: 'approvals-unlock-slot' },
+    inbox: { btnId: 'inbox', panelId: 'panel-inbox', unlockSlotId: null }
   };
 
   function placeUnlockCard() {
-    const slots = ['overview-unlock-slot', 'accounts-unlock-slot', 'access-unlock-slot', 'approvals-unlock-slot'];
+    const slots = Object.values(TAB_MAP).map(tab => tab.unlockSlotId).filter(Boolean);
     for (const id of slots) byId(id).replaceChildren();
 
     if (isPreview) {
       const note = el('div', undefined, 'card stack');
       note.append(
-        el('h2', 'Preview mode is local-browser only'),
-        el('p', 'Approvals and live broker audit logs require a running server. Start everythingmcp --demo locally to test full approvals.', 'muted')
+        el('h2', 'Try approvals in demo mode'),
+        el('p', 'Preview changes stay in this tab. Run hitch --demo for a working approval queue with synthetic data.', 'muted')
       );
-      const goAccounts = el('button', 'Explore Accounts & AI Access preview', 'btn btn-primary');
+      const goAccounts = el('button', 'Explore Accounts & App access preview', 'btn btn-primary');
       goAccounts.type = 'button';
       goAccounts.addEventListener('click', () => setTab('accounts'));
       const wrap = el('div', undefined, 'row-wrap');
@@ -449,8 +408,9 @@
   }
 
   function setTab(tabName, updateHash = true) {
-    const resolved = TAB_MAP[tabName] ? tabName : 'accounts';
+    const resolved = Object.hasOwn(TAB_MAP, tabName) ? tabName : 'accounts';
     state.activeTab = resolved;
+    document.title = byId(TAB_MAP[resolved].btnId).innerText.split('\n')[0] + ' · Hitch';
 
     for (const [key, cfg] of Object.entries(TAB_MAP)) {
       const selected = key === resolved;
@@ -462,6 +422,7 @@
     placeUnlockCard();
 
     if (updateHash) {
+      window.scrollTo(0, 0);
       const targetHash = '#' + resolved;
       if (location.hash !== targetHash) {
         history.replaceState(null, '', targetHash);
@@ -474,7 +435,7 @@
     byId(cfg.btnId).addEventListener('keydown', event => {
       const keys = Object.keys(TAB_MAP);
       const index = keys.indexOf(key);
-      const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: keys.length - 1 }[event.key];
+      const next = { ArrowUp: index - 1, ArrowDown: index + 1, ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: keys.length - 1 }[event.key];
       if (next === undefined) return;
       event.preventDefault();
       setTab(keys[(next + keys.length) % keys.length]);
@@ -561,6 +522,7 @@
     state.accounts = [];
     state.grants = [];
     state.profiles = [];
+    state.hitch = null;
     state.pending = [];
     state.audit = [];
     state.lastCreatedGrant = null;
@@ -569,8 +531,10 @@
     toggleOwnerBtn.textContent = 'Show';
     finishConfirm(false);
     for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-    for (const id of ['confirm-dialog-body', 'find-results', 'grant-builder-card', 'grants-list', 'pending-list', 'audit-list', 'connect-dialog-body']) byId(id).replaceChildren();
+    for (const id of ['confirm-dialog-body', 'find-results', 'grant-builder-card', 'grants-list', 'pending-list', 'task-list', 'audit-list', 'connect-dialog-body', 'connect-ai-body', 'setup-body', 'agent-list', 'source-list']) byId(id).replaceChildren();
     byId('find-input').value = '';
+    byId('account-filter').value = '';
+    byId('account-count').textContent = '';
     clearClientSession(false);
     clearNotice();
     renderAll();
@@ -583,7 +547,7 @@
     if (!state.ownerToken || !state.status?.demo) return;
     const isWork = kind === 'work';
     const targetIds = state.accounts
-      .filter(a => (isWork ? a.id !== 'demo-personal-gmail' : a.id === 'demo-personal-gmail'))
+      .filter(a => isWork ? ['demo-work-gmail', 'demo-outlook', 'demo-github', 'demo-gcalendar', 'demo-gdrive', 'demo-offline'].includes(a.id) : a.id === 'demo-personal-gmail')
       .map(a => a.id);
     if (!targetIds.length) throw new Error('No matching demo accounts found.');
 
@@ -603,6 +567,9 @@
     );
   }
 
+  const accountFilter = byId('account-filter');
+  accountFilter.addEventListener('input', renderDirectory);
+
   function renderDemoQuickStart(slotId) {
     const slot = byId(slotId);
     slot.replaceChildren();
@@ -610,23 +577,21 @@
 
     const banner = el('div', undefined, 'demo-banner');
     const copy = el('div', undefined, 'demo-banner-copy');
-    const pillRow = el('div', undefined, 'row-wrap');
-    pillRow.append(el('span', 'Demo quick-start', 'pill pill-cobalt'));
     copy.append(
-      pillRow,
-      el('h2', 'Compare isolated AI views in one click'),
-      el('p', 'Create a scoped synthetic grant and open Unified inbox immediately—see how Work AI stays blind to Personal Gmail.')
+      el('h2', 'Try the inbox with sample accounts'),
+      el('p', 'Compare what a work app and a personal app can see.')
     );
-
     const actions = el('div', undefined, 'demo-banner-actions');
-    const workBtn = el('button', 'Explore Work AI in Inbox', 'btn btn-primary');
+    const workBtn = el('button', 'Work inbox', 'btn btn-secondary');
+    workBtn.setAttribute('aria-label', 'Explore Work AI in Inbox');
     workBtn.type = 'button';
     workBtn.addEventListener('click', () => runWithNotice(async () => {
       const done = setBusy(workBtn, true, 'Loading…');
       try { await launchDemoGrant('work'); } finally { done(); }
     }));
 
-    const personalBtn = el('button', 'Explore Personal AI in Inbox', 'btn btn-secondary');
+    const personalBtn = el('button', 'Personal inbox', 'btn btn-secondary');
+    personalBtn.setAttribute('aria-label', 'Explore Personal AI in Inbox');
     personalBtn.type = 'button';
     personalBtn.addEventListener('click', () => runWithNotice(async () => {
       const done = setBusy(personalBtn, true, 'Loading…');
@@ -638,7 +603,7 @@
     dismissBtn.addEventListener('click', () => {
       state.demoBannerDismissed = true;
       renderDemoQuickStart('accounts-demo-slot');
-      renderDemoQuickStart('access-demo-slot');
+
     });
 
     actions.append(workBtn, personalBtn, dismissBtn);
@@ -648,21 +613,37 @@
 
   /* -------------------- Tab 1: Accounts Directory -------------------- */
   function renderAccounts() {
-    const dir = byId('directory');
-    dir.replaceChildren();
     byId('refresh-accounts').hidden = isPreview || !state.ownerToken;
     byId('connect-account').hidden = false;
     renderDemoQuickStart('accounts-demo-slot');
+    byId('accounts-subtitle').textContent = isPreview
+      ? 'These are examples. Any changes stay in this tab.'
+      : 'New connections stay private until you share them with an app.';
+    renderDirectory();
+  }
 
-    const subtitle = byId('accounts-subtitle');
-    if (isPreview) {
-      subtitle.textContent = 'Sample directory across 10 providers. Add temporary example identities or explore AI Access permissions.';
-    } else {
-      subtitle.textContent = 'Connected provider accounts remain encrypted on your machine. Share only what each AI needs.';
-    }
-
-    const list = isPreview ? state.previewAccounts : state.accounts;
+  function renderDirectory() {
+    const dir = byId('directory');
+    dir.replaceChildren();
+    const accounts = isPreview ? state.previewAccounts : state.accounts;
+    byId('account-index').hidden = !accounts.length;
     if (!isPreview && !state.ownerToken) return;
+    const grants = (isPreview ? state.previewGrants : state.grants).filter(g => !g.revoked && !g.expired);
+    const query = accountFilter.value.trim().toLowerCase();
+    const list = !query ? accounts : accounts.filter(a =>
+      [a.label, a.identity, providerMeta(a.provider).name].some(v => v.toLowerCase().includes(query)));
+    byId('account-count').textContent = (query ? list.length + ' of ' : '') + accounts.length
+      + (accounts.length === 1 ? ' account' : ' accounts');
+    if (accounts.length && !list.length) {
+      const empty = el('div', undefined, 'empty-card');
+      empty.append(el('h2', 'No matching accounts'), actionButton('Clear filter', () => {
+        accountFilter.value = '';
+        renderDirectory();
+        accountFilter.focus();
+      }));
+      dir.append(empty);
+      return;
+    }
 
     if (!list.length) {
       const empty = el('div', undefined, 'empty-card');
@@ -670,7 +651,7 @@
         el('h2', 'No accounts connected yet'),
         el('p', 'Choose a connector to see the sign-in steps and permissions. Accounts start with read-only access.')
       );
-      const cta = el('button', '+ Connect your first account', 'btn btn-primary');
+      const cta = el('button', 'Choose a provider', 'btn btn-primary');
       cta.type = 'button';
       cta.addEventListener('click', openConnectAccountDialog);
       empty.append(cta);
@@ -689,38 +670,42 @@
 
       const meta = providerMeta(key);
       const card = el('section', undefined, 'provider-card');
-      card.append(makeStripe(meta.stripes));
 
       const head = el('div', undefined, 'provider-card-head');
       const title = el('div', undefined, 'provider-card-title');
       const iconBox = el('div', undefined, 'provider-icon-box');
       iconBox.append(makeIcon(meta.icon));
       title.append(iconBox, el('h2', meta.name));
-      head.append(title, el('span', entries.length + (entries.length === 1 ? ' account' : ' accounts'), 'pill'));
+      head.append(title);
       card.append(head);
 
       const ul = el('ul', undefined, 'accounts-list');
       for (const acct of entries) {
         const li = el('li', undefined, 'account-tile');
         li.dataset.accountId = acct.id;
-        const top = el('div', undefined, 'account-tile-top');
-        top.append(el('span', acct.label, 'account-tile-label'));
-
-        const modeText = acct.mode || 'live';
-        const modeClass = modeText === 'demo' ? 'pill pill-demo' : modeText === 'preview' ? 'pill pill-navy' : 'pill pill-ok';
-        top.append(el('span', modeText, modeClass));
-
-        const ident = el('div', acct.identity, 'account-tile-identity');
-        li.append(top, ident);
+        const who = el('div', undefined, 'account-who');
+        who.append(el('strong', acct.label), el('span', acct.identity, 'muted'));
+        const shared = el('div', undefined, 'account-shared');
+        const apps = grants.filter(g => asList(g.accounts).includes(acct.id));
+        if (apps.length) {
+          shared.append(el('small', 'Shared with', 'field-hint'));
+          const names = el('div', undefined, 'row-wrap');
+          for (const app of apps) names.append(actionButton(app.name, () => revealEntry('access', 'grantId', app.id), 'inline-action'));
+          shared.append(names);
+        } else {
+          shared.append(glyph('lock'), el('span', 'Private'));
+        }
+        const capabilities = el('div', undefined, 'account-capabilities');
+        const caps = acct.capabilities || [];
+        const descriptions = {search:'Search', read:'Read', reply:'Propose replies', comment:'Propose comments'};
+        const reads = caps.filter(op => ['search', 'read'].includes(op));
+        const proposals = caps.filter(op => ['reply', 'comment'].includes(op));
+        capabilities.append(el('span', reads.map(op => descriptions[op]).join(', ') || 'Unavailable'));
+        if (proposals.length) capabilities.append(el('small', proposals.map(op => descriptions[op]).join(', '), 'field-hint'));
+        li.append(who, capabilities, shared);
 
         if (!isPreview) {
-          const foot = el('div', undefined, 'account-tile-foot');
-          const caps = el('div', undefined, 'cap-list');
-          for (const cap of acct.capabilities || []) {
-            const isWrite = cap === 'reply' || cap === 'comment';
-            caps.append(el('span', cap, 'cap-chip' + (isWrite ? ' cap-chip-write' : '')));
-          }
-          const discBtn = el('button', 'Disconnect', 'btn btn-danger-outline btn-sm');
+          const discBtn = el('button', 'Disconnect', 'btn btn-ghost btn-sm disconnect');
           discBtn.type = 'button';
           discBtn.addEventListener('click', () => runWithNotice(async () => {
             const ok = await askConfirm({
@@ -742,19 +727,15 @@
               done();
             }
           }));
-          foot.append(caps, discBtn);
-          li.append(foot);
+          li.append(discBtn);
         } else if (acct.custom) {
-          const foot = el('div', undefined, 'account-tile-foot');
-          foot.append(el('span', 'Added in session', 'pill'));
           const remBtn = el('button', 'Remove', 'btn btn-ghost btn-sm');
           remBtn.type = 'button';
           remBtn.addEventListener('click', () => {
             state.previewAccounts = state.previewAccounts.filter(x => x.id !== acct.id);
             renderAll();
           });
-          foot.append(remBtn);
-          li.append(foot);
+          li.append(remBtn);
         }
 
         ul.append(li);
@@ -864,7 +845,7 @@
     if (!state.ownerToken) {
       setTab('accounts');
       requestAnimationFrame(() => ownerTokenInput.focus());
-      showNotice('Unlock your broker first to connect provider accounts.', 'info');
+      showNotice('Unlock Hitch first to connect provider accounts.', 'info');
       return;
     }
 
@@ -872,7 +853,7 @@
       byId('connect-dialog-title').textContent = 'Demo mode active';
       body.append(
         el('div', 'Live provider connections are disabled in --demo mode so synthetic fixtures stay completely separate from real databases.', 'alert-info'),
-        el('p', 'You can explore all 7 synthetic accounts immediately, or restart with a dedicated database and key to connect real Gmail, Outlook, GitHub, Drive, or Calendar accounts.', 'muted')
+        el('p', 'Explore sample accounts here. Start Hitch in live mode with a separate database and key to connect real accounts.', 'muted')
       );
 
       const quickRow = el('div', undefined, 'row-wrap');
@@ -882,7 +863,7 @@
         closeConnectDialog();
         await launchDemoGrant('work');
       }));
-      const accessBtn = el('button', 'Build custom grant in AI Access', 'btn btn-secondary');
+      const accessBtn = el('button', 'Build custom grant in App access', 'btn btn-secondary');
       accessBtn.type = 'button';
       accessBtn.addEventListener('click', () => {
         closeConnectDialog();
@@ -892,9 +873,9 @@
 
       const snip = el('div', undefined, 'snippet-box');
       const head = el('div', undefined, 'snippet-head');
-      head.append(el('span', 'Start a live broker', 'snippet-title'));
+      head.append(el('span', 'Start Hitch in live mode', 'snippet-title'));
       const cmdPre = el('pre');
-      cmdPre.textContent = 'python -m everythingmcp.server --db live.sqlite --key live.key';
+      cmdPre.textContent = 'hitch --db live.sqlite --key live.key';
       const copyCmdBtn = el('button', undefined, 'btn btn-secondary btn-sm');
       copyCmdBtn.type = 'button';
       const copyCap = el('span', 'Copy');
@@ -908,15 +889,17 @@
       return;
     }
 
-    byId('connect-dialog-title').textContent = 'Connector marketplace';
+    byId('connect-dialog-title').textContent = 'Add account';
     body.append(el('p', 'Checking provider OAuth configuration…', 'muted'));
     connectDialog.showModal();
 
     try {
       const readiness = await ownerCall('readiness', {});
+      if (!connectDialog.open) return;
       state.readiness = readiness;
       renderLiveConnectDialog(readiness);
     } catch (err) {
+      if (!connectDialog.open) return;
       body.replaceChildren();
       setConnectDialogError(err.message || 'Unable to load provider readiness.');
     }
@@ -953,7 +936,7 @@
       } else if (p.configured) {
         statusBanner.textContent = p.name + ' OAuth is configured and ready.';
       } else {
-        statusBanner.textContent = 'Env setup needed: set ' + p.env_vars.join(' and ') + ' before starting EverythingMCP to enable ' + p.name + ' OAuth.';
+        statusBanner.textContent = 'Env setup needed: set ' + p.env_vars.join(' and ') + ' before starting Hitch to enable ' + p.name + ' OAuth.';
       }
       detailMount.append(statusBanner);
 
@@ -1057,7 +1040,7 @@
       manualDetails.open = Boolean(p.manual_only);
       const manualForm = el('form', undefined, 'stack');
       manualForm.append(
-        el('p', 'Use a token limited to the account and data you intend to share. The broker encrypts it locally.', 'field-hint')
+        el('p', 'Use a token limited to the account and data you intend to share. Hitch encrypts it on the server.', 'field-hint')
       );
       const tokenField = el('label', undefined, 'field');
       tokenField.append(el('span', p.name + ' access token'));
@@ -1172,25 +1155,25 @@
       claude: {
         name: 'Claude Code',
         icon: '/ui/assets/claude.svg',
-        code: 'claude mcp add --transport http everythingmcp ' + endpointUrl,
-        note: 'Run this command, then open /mcp inside Claude Code, pick EverythingMCP, and approve the accounts to share.'
+        code: 'claude mcp add --transport http hitch ' + endpointUrl,
+        note: 'Run this command, then open /mcp inside Claude Code, pick Hitch, and approve the access to share.'
       },
       codex: {
         name: 'Codex CLI',
         icon: '/ui/assets/codex.svg',
-        code: 'codex mcp add everythingmcp --url ' + endpointUrl + '\ncodex mcp login everythingmcp --oauth-client-registration dcr',
-        note: 'Adds EverythingMCP over Streamable HTTP and triggers the local browser OAuth consent flow.'
+        code: 'codex mcp add hitch --url ' + endpointUrl + '\ncodex mcp login hitch --oauth-client-registration dcr',
+        note: 'Adds Hitch over Streamable HTTP and triggers the local browser OAuth consent flow.'
       },
       cursor: {
         name: 'Cursor',
         icon: '/ui/assets/cursor.svg',
-        code: JSON.stringify({ mcpServers: { everythingmcp: { url: endpointUrl } } }, null, 2),
+        code: JSON.stringify({ mcpServers: { hitch: { url: endpointUrl } } }, null, 2),
         note: 'Add this entry to .cursor/mcp.json (or global MCP config) and click Connect in Cursor settings.'
       },
       antigravity: {
         name: 'Antigravity',
         icon: '/ui/assets/antigravity.svg',
-        code: JSON.stringify({ mcpServers: { everythingmcp: { serverUrl: endpointUrl } } }, null, 2),
+        code: JSON.stringify({ mcpServers: { hitch: { serverUrl: endpointUrl } } }, null, 2),
         note: 'Add to ~/.gemini/config/mcp_config.json (or Manage MCP Servers -> View raw config) and sign in via browser consent.'
       },
       generic: {
@@ -1214,7 +1197,7 @@
     const snippets = getAiSnippets();
     const epBox = el('div', undefined, 'snippet-box');
     const epHead = el('div', undefined, 'snippet-head');
-    epHead.append(el('span', 'Your Local MCP Endpoint', 'snippet-title'));
+    epHead.append(el('span', 'MCP endpoint', 'snippet-title'));
     const epPre = el('pre');
     epPre.textContent = endpointUrl;
     const epCopyBtn = el('button', undefined, 'btn btn-secondary btn-sm');
@@ -1224,7 +1207,10 @@
     epCopyBtn.addEventListener('click', () => copyText(endpointUrl, epCap, epPre));
     epHead.append(epCopyBtn);
     epBox.append(epHead, epPre);
-    body.append(epBox);
+    body.append(
+      el('p', 'Add Hitch once in your app. Choose the accounts, agents and tools it can use when the permission screen opens.', 'muted'),
+      epBox
+    );
 
     const picker = el('div', undefined, 'row-wrap');
     const snippetSlot = el('div', undefined, 'stack');
@@ -1253,7 +1239,7 @@
       snippetSlot.append(box);
       const client = clients.find(c => c.id === state.activeAiTab);
       if (client?.detected) {
-        const status = el('p', 'Detected locally. Adds only the broker URL to ' + client.file + '.', 'field-hint');
+        const status = el('p', 'Detected locally. Adds only the Hitch URL to ' + client.file + '.', 'field-hint');
         const configure = el('button', 'Configure ' + client.name, 'btn btn-primary');
         configure.type = 'button';
         configure.addEventListener('click', async () => {
@@ -1300,10 +1286,15 @@
   }
 
   byId('open-connect-ai').addEventListener('click', renderConnectAiDialog);
-  byId('access-connect-ai').addEventListener('click', renderConnectAiDialog);
+  byId('access-connect-ai').addEventListener('click', () => {
+    const builder = byId('grant-builder-card');
+    if (isPreview || !state.ownerToken) return;
+    byId('grant-name-input')?.focus({preventScroll: true});
+    builder.scrollIntoView({ block: 'start' });
+  });
   byId('connect-ai-close').addEventListener('click', () => connectAiDialog.close());
 
-  /* -------------------- Tab 2: AI Access (Switchboard & Grants) -------------------- */
+  /* -------------------- Tab 2: App access (Switchboard & Grants) -------------------- */
   function renderTokenReveal() {
     const slot = byId('token-reveal-slot');
     slot.replaceChildren();
@@ -1350,7 +1341,7 @@
     card.append(
       topMeta,
       el('h2', 'Grant created for ' + g.name),
-      el('p', 'Copy this token now or load it directly into Unified inbox. The broker stores only a one-way hash.', 'muted'),
+      el('p', 'Copy this token now. Give it only to this app. Hitch keeps a one-way hash.', 'muted'),
       code,
       actions
     );
@@ -1358,10 +1349,10 @@
   }
 
   function renderAccess() {
-    renderDemoQuickStart('access-demo-slot');
     renderTokenReveal();
 
     const workspace = byId('access-workspace');
+    byId('access-connect-ai').hidden = isPreview || !state.ownerToken;
     if (!isPreview && !state.ownerToken) {
       workspace.hidden = true;
       return;
@@ -1378,8 +1369,8 @@
     if (!grants.length) {
       const empty = el('div', undefined, 'empty-card');
       empty.append(
-        el('h3', 'No AI grants yet'),
-        el('p', 'Approve an AI client via OAuth consent or create a scoped local grant on the right.')
+        el('h3', 'No apps connected'),
+        el('p', 'Choose Connect app to sign in through your app, or create a grant here for local use.')
       );
       listEl.append(empty);
     }
@@ -1461,7 +1452,7 @@
           const chip = el('span', undefined, 'account-chip');
           if (matched) {
             chip.append(makeIcon(providerMeta(matched.provider).icon), el('span', matched.label + ' (' + matched.identity + ')'));
-            const restricted = JSON.parse(g.restrictions || '{}')[id];
+            const restricted = asObject(g.restrictions)[id];
             if (restricted) chip.append(el('small', 'Only ' + restricted.join(', ')));
           } else {
             chip.append(el('span', id));
@@ -1492,7 +1483,7 @@
     if (isPreview) {
       builder.append(
         el('h2', 'Create grant preview'),
-        el('p', 'In your local broker, external AI clients authorize via OAuth consent, or you can mint a scoped token here for Unified inbox or scripts.', 'muted')
+        el('p', 'Changes here stay in this tab. In Hitch you can also issue a local grant or approve a request from an app.', 'muted')
       );
       const demoBtn = el('button', 'Reset sample grants', 'btn btn-secondary');
       demoBtn.type = 'button';
@@ -1506,7 +1497,7 @@
 
     builder.append(
       el('h2', 'Create local grant'),
-      el('p', 'For external MCP apps, click "Connect an AI" above and approve via OAuth. Use this builder for Unified inbox or local scripts.', 'muted')
+      el('p', 'Use a token for a local app, script or the inbox. For OAuth sign-in choose Connect app.', 'muted')
     );
 
     const form = el('form', undefined, 'stack');
@@ -1610,7 +1601,7 @@
     durationField.append(duration);
     if (state.status?.team) durationField.append(el('small', 'Team policy limits access to approved connectors and time-limited read-only grants.', 'field-hint'));
     const settings = () => {
-      const accounts = [...form.querySelectorAll('[name="grant-account"]:checked')].map(i => i.value);
+      const accounts = [...form.querySelectorAll('[name="grant-account"]:checked:not(:disabled)')].map(i => i.value);
       const permissions = [...form.querySelectorAll('[name="grant-perm"]:checked')].map(i => i.value);
       const restrictions = {};
       for (const account of accounts) {
@@ -1735,7 +1726,7 @@
     byId('searchForm').hidden = true;
     byId('statuses').replaceChildren();
     byId('more-slot').replaceChildren();
-    byId('detail').replaceChildren();
+        byId('detail').replaceChildren();
     renderInboxEmptyState();
   }
 
@@ -1747,8 +1738,8 @@
       const card = el('div', undefined, 'empty-card');
       card.append(
         el('h2', 'Unified inbox runs on a live or demo broker'),
-        el('p', 'Start everythingmcp --demo locally, unlock your broker, and click "Explore Work AI in Inbox" to search across accounts.'),
-        el('code', 'python -m everythingmcp.server --demo', 'token-reveal-code')
+        el('p', 'Start hitch --demo locally, unlock Hitch, and click "Explore Work AI in Inbox" to search across accounts.'),
+        el('code', 'hitch --demo', 'token-reveal-code')
       );
       results.append(card);
       return;
@@ -1757,10 +1748,10 @@
     const empty = el('div', undefined, 'empty-card');
     empty.append(
       el('h2', 'Connect a client grant to see your accounts.'),
-      el('p', 'Paste an emcp_… token above, or create a scoped grant in AI Access.')
+      el('p', 'Paste an emcp_… token above, or create a scoped grant in App access.')
     );
     const btnRow = el('div', undefined, 'row-wrap');
-    const accessBtn = el('button', 'Open AI Access', 'btn btn-secondary');
+    const accessBtn = el('button', 'Open App access', 'btn btn-secondary');
     accessBtn.type = 'button';
     accessBtn.addEventListener('click', () => setTab('access'));
     btnRow.append(accessBtn);
@@ -1804,6 +1795,7 @@
     container.replaceChildren();
 
     if (!state.clientAccounts.length) {
+      byId('clear-client').hidden = !state.clientId;
       wrap.hidden = true;
       byId('searchForm').hidden = true;
       return;
@@ -1876,7 +1868,9 @@
       lastInteraction = Date.now();
       renderInboxFilters();
       if (!byId('searchForm').hidden) await searchInbox(false);
-      else byId('results').replaceChildren(el('p', 'Search is off for this grant. Open an item using its exact provider ID.', 'empty-card'));
+      else byId('results').replaceChildren(el('p', state.clientAccounts.length
+        ? 'Search is off for this grant. Open an item using its exact provider ID.'
+        : 'Connected. This grant has no account access. Use it in your app for the agents or tools you selected.', 'empty-card'));
     } catch (err) {
       if (!(err instanceof StaleSession)) {
         clearClientSession(false);
@@ -2085,7 +2079,7 @@
         composer.append(
           el('span', cap === 'comment' ? 'Propose issue comment' : 'Propose reply', 'field'),
           textarea,
-          el('span', 'Nothing is sent automatically. Proposals wait in Approvals & Audit for owner sign-off (expires in 15 min).', 'field-hint'),
+          el('span', 'Nothing is sent automatically. Proposals wait in Activity for owner sign-off (expires in 15 min).', 'field-hint'),
           sendBtn
         );
         card.append(composer);
@@ -2142,7 +2136,7 @@
     runWithNotice(() => openInboxItem({ account_id: byId('exact-account').value, native_id: byId('exact-id').value.trim() }, event.submitter));
   });
 
-  /* -------------------- Tab 4: Approvals & Audit -------------------- */
+  /* -------------------- Tab 4: Activity -------------------- */
   function renderApprovals() {
     const actions = byId('approvals-actions');
     const ws = byId('approvals-workspace');
@@ -2155,23 +2149,6 @@
 
     actions.hidden = false;
     ws.hidden = false;
-
-    const summary = byId('mode-summary-card');
-    summary.replaceChildren();
-    const st = state.status || {};
-    const modeLabel = st.demo
-      ? 'Demo mode — synthetic data only; live connections disabled'
-      : st.live_writes
-        ? 'Live mode — writes enabled (--enable-live-writes)'
-        : 'Live read-only beta — write proposals disabled';
-    summary.append(
-      el('div', undefined, 'stack'),
-      el('span', modeLabel, 'pill ' + (st.demo ? 'pill-demo' : st.live_writes ? 'pill-warn' : 'pill-ok'))
-    );
-    summary.firstChild.append(
-      el('strong', 'Broker posture'),
-      el('span', 'Approvals execute once and verify target recipients before sending.', 'field-hint')
-    );
 
     const pendingList = byId('pending-list');
     pendingList.replaceChildren();
@@ -2339,7 +2316,11 @@
 
   function revealEntry(tab, key, id) {
     setTab(tab);
-    const node = [...document.querySelectorAll(tab === 'access' ? '.grant-card' : '.account-tile')].find(entry => entry.dataset[key] === id);
+    if (tab === 'accounts' && accountFilter.value) {
+      accountFilter.value = '';
+      renderDirectory();
+    }
+    const node = [...document.querySelectorAll('[data-grant-id], [data-account-id], [data-agent-id], [data-tool-id]')].find(entry => entry.dataset[key] === id);
     if (node) {
       node.tabIndex = -1;
       node.focus();
@@ -2355,8 +2336,8 @@
     const accounts = isPreview ? state.previewAccounts : state.accounts;
     const grants = (isPreview ? state.previewGrants : state.grants).filter(g => !g.revoked && !g.expired);
     byId('revoke-all').hidden = isPreview || !grants.length;
-    if (state.pending.length) {
-      panel.append(actionButton('Review pending proposals (' + state.pending.length + ')', () => setTab('approvals'), 'btn btn-primary'));
+    if (state.pending.length + pendingTasks().length) {
+      panel.append(actionButton('Review pending actions (' + (state.pending.length + pendingTasks().length) + ')', () => setTab('activity'), 'btn btn-primary'));
     }
     const expiring = grants.filter(g => g.ends_at && g.ends_at * 1000 < Date.now() + 86400000);
     for (const g of expiring) panel.append(actionButton(g.name + ' expires ' + new Date(g.ends_at * 1000).toLocaleString(), () => revealEntry('access', 'grantId', g.id)));
@@ -2386,7 +2367,7 @@
     const columns = grants.map(g => ({
       ...g, ids: Array.isArray(g.accounts) ? g.accounts : JSON.parse(g.accounts),
       ops: Array.isArray(g.permissions) ? g.permissions : JSON.parse(g.permissions),
-      limits: JSON.parse(g.restrictions || '{}')
+      limits: asObject(g.restrictions)
     }));
     for (const g of columns) {
       const th = el('th');
@@ -2472,7 +2453,7 @@
       choices.push([a.label + ' · ' + a.identity, () => revealEntry('accounts', 'accountId', a.id)]);
     }
     for (const g of isPreview ? state.previewGrants : state.grants) {
-      choices.push([g.name + (g.revoked ? ' · Revoked' : g.expired ? ' · Expired' : ' · AI Access'), () => revealEntry('access', 'grantId', g.id)]);
+      choices.push([g.name + (g.revoked ? ' · Revoked' : g.expired ? ' · Expired' : ' · App access'), () => revealEntry('access', 'grantId', g.id)]);
     }
     const results = choices.filter(([label]) => label.toLowerCase().includes(query)).slice(0, 15);
     if (query && state.clientToken && !byId('searchForm').hidden) results.push(['Search inbox for “' + findInput.value + '”', async () => {
@@ -2484,7 +2465,7 @@
       finder.close();
       return go();
     }, 'btn btn-ghost')));
-    if (!results.length) byId('find-results').append(el('p', 'No matches in this workspace.'));
+    if (!results.length) byId('find-results').append(el('p', 'No matching items. Try a different name.'));
   }
   byId('find').addEventListener('click', () => {
     findInput.value = '';
@@ -2506,7 +2487,10 @@
   function applyTheme(dark) {
     document.documentElement.classList.toggle('dark', dark);
     byId('theme').setAttribute('aria-pressed', String(dark));
-    byId('theme').textContent = dark ? 'Light mode' : 'Dark mode';
+    const theme = byId('theme');
+    theme.title = dark ? 'Light mode' : 'Dark mode';
+    theme.setAttribute('aria-label', theme.title);
+    theme.replaceChildren(glyph(dark ? 'sun' : 'moon'));
   }
   applyTheme(matchMedia('(prefers-color-scheme: dark)').matches);
   byId('theme').addEventListener('click', () => applyTheme(!document.documentElement.classList.contains('dark')));
@@ -2517,7 +2501,7 @@
   function enforceTimeout() {
     if ((state.ownerToken || state.clientToken) && Date.now() - lastInteraction >= 15 * 60000) {
       lockOwner(false);
-      showNotice('Workspace locked after 15 minutes of inactivity.');
+      showNotice('Settings locked after 15 minutes of inactivity.');
     }
     if (state.clientExpires && state.clientExpires * 1000 <= Date.now()) {
       clearClientSession(false);
@@ -2548,11 +2532,11 @@
         }
       }
       if (state.ownerToken && (force || expired || now - state.ownerHeartbeat > 25000)) await refreshOwnerData(true);
-      if (syncError) showNotice('Broker reconnected.', 'success');
+      if (syncError) showNotice('Hitch reconnected.', 'success');
       syncError = false;
     } catch (error) {
       if (error instanceof StaleSession) return;
-      if (!syncError) showNotice(error instanceof TypeError ? 'Broker unavailable. Retrying automatically…' : error.message, 'warn');
+      if (!syncError) showNotice(error instanceof TypeError ? 'Hitch unavailable. Retrying automatically…' : error.message, 'warn');
       syncError = error instanceof TypeError;
     } finally { syncing = false; }
   }
@@ -2560,11 +2544,24 @@
   document.addEventListener('visibilitychange', syncWorkspace);
   window.addEventListener('pagehide', () => { if (!isPreview) lockOwner(false); });
 
+  function renderConnections() {
+    for (const [id, label] of [['agent-list', 'agents'], ['source-list', 'tools']]) {
+      const panel = byId(id);
+      panel.replaceChildren();
+      if (state.ownerToken || isPreview) {
+        const message = isPreview ? 'Open Hitch locally to set up ' + label + '.'
+          : 'No ' + label + ' connected here. Use a local Hitch service to configure them.';
+        panel.append(el('p', message, 'empty-card'));
+      }
+    }
+  }
+
   function renderAll() {
     renderTopbar();
     renderOverview();
     placeUnlockCard();
     renderAccounts();
+    renderConnections();
     renderAccess();
     renderInboxQuickGrants();
     renderApprovals();
@@ -2572,12 +2569,13 @@
 
   function resolveInitialTab() {
     const hash = location.hash.replace(/^#/, '');
-    if (hash === 'manage') return 'approvals';
-    if (TAB_MAP[hash]) return hash;
+    if (['manage', 'approvals'].includes(hash)) return 'activity';
+    if (Object.hasOwn(TAB_MAP, hash)) return hash;
     return isConsolePath ? 'inbox' : 'accounts';
   }
 
   clearClientSession(false);
+  window.addEventListener('hashchange', () => setTab(resolveInitialTab(), false));
   setTab(resolveInitialTab(), false);
   renderAll();
 })();

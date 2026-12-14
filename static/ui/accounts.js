@@ -4,6 +4,6 @@
 if (typeof window !== 'undefined' && !document.querySelector('script[src="/ui/app.js"]')) {
   const s = document.createElement('script');
   s.src = '/ui/app.js';
-  s.defer = true;
+  s.type = 'module';
   document.head.append(s);
 }

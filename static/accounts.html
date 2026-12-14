@@ -3,51 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>everythingmcp · Accounts &amp; AI Access</title>
+  <title>Hitch</title>
   <link rel="icon" href="/ui/assets/brand.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/ui/app.css">
-  <script src="/ui/app.js" defer></script>
+  <script src="/ui/app.js" type="module"></script>
 </head>
-<body>
-  <a class="skip" href="#main-content">Skip to workspace</a>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="topbar-left">
-        <a class="brand" href="/"><img src="/ui/assets/brand.svg" alt="" width="28" height="28"><span>everythingmcp</span></a>
-        <span id="mode" class="pill pill-navy">Local broker</span>
-        <a id="preview-nav-link" class="btn btn-ghost btn-sm" href="/preview" aria-label="Sample preview">Preview</a>
-      </div>
-      <div class="topbar-right">
-        <div class="endpoint-box">
-          <div class="endpoint-meta">
-            <span class="endpoint-label">Local MCP endpoint</span>
-            <code id="endpointUrl"></code>
-          </div>
-          <button id="copy-endpoint" type="button" class="btn btn-secondary btn-sm" aria-label="Copy local MCP endpoint">
-            <img src="/ui/assets/copy.svg" alt="" width="16" height="16">
-            <span aria-live="polite">Copy</span>
-          </button>
-        </div>
-        <button id="open-connect-ai" type="button" class="btn btn-primary btn-sm">Connect an AI</button>
-        <button id="theme" type="button" class="btn btn-ghost btn-sm" aria-pressed="false">Dark mode</button>
-        <div id="owner-session-chip" class="owner-chip"></div>
-      </div>
+<body class="settings is-locked">
+  <a class="skip" href="#main-content">Skip to settings</a>
+  <aside class="rail">
+    <div class="rail-head">
+      <a class="brand" href="/"><img src="/ui/assets/brand.svg" alt="" width="32" height="32">Hitch</a>
+      <button id="theme" type="button" class="btn btn-ghost icon-button" aria-label="Dark mode" aria-pressed="false"></button>
     </div>
-  </header>
-
-  <nav class="tabs-bar" aria-label="Workspace navigation">
-    <div class="tabs-inner" role="tablist">
-      <button id="tab-overview" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-overview" data-tab="overview">Overview</button>
-      <button id="tab-accounts" type="button" class="tab-btn" role="tab" aria-selected="true" aria-controls="panel-accounts" data-tab="accounts">Accounts</button>
-      <button id="tab-access" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-access" data-tab="access">AI Access</button>
-      <button id="inbox" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-inbox" data-tab="inbox">Unified inbox</button>
-      <button id="manage" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-approvals" data-tab="approvals">
-        <span>Activity</span>
-        <span id="pending-badge" class="tab-count" hidden>0</span>
+    <nav class="tabs-bar" aria-label="Settings">
+      <button id="find" type="button" class="btn btn-secondary btn-sm" aria-keyshortcuts="Control+k Meta+k" data-icon="find">Find <kbd>Ctrl K</kbd></button>
+      <div class="tabs-inner" role="tablist" aria-label="Hitch settings" aria-orientation="vertical">
+        <button id="tab-overview" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-overview" data-tab="overview" data-icon="overview">Overview</button>
+        <button id="tab-accounts" type="button" class="tab-btn" role="tab" aria-selected="true" aria-controls="panel-accounts" data-tab="accounts" data-icon="accounts">Accounts</button>
+        <button id="tab-agents" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-agents" data-tab="agents" data-icon="agents">Agents</button>
+        <button id="tab-tools" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-tools" data-tab="tools" data-icon="tools">Tools</button>
+        <button id="tab-access" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-access" data-tab="access" data-icon="access">App access</button>
+        <button id="manage" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-approvals" data-tab="activity" data-icon="activity">
+          <span>Activity</span>
+          <span id="pending-badge" class="tab-count" hidden>0</span>
+        </button>
+        <button id="inbox" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-inbox" data-tab="inbox" data-icon="inbox">Inbox</button>
+      </div>
+    </nav>
+    <div class="rail-foot">
+      <a id="preview-nav-link" class="btn btn-ghost btn-sm" href="/preview">Preview</a>
+      <div id="owner-session-chip" class="owner-chip"></div>
+    </div>
+  </aside>
+  <header class="toolbar">
+    <span id="mode" class="pill pill-navy">Hitch</span>
+    <div class="endpoint-box">
+      <code id="endpointUrl"></code>
+      <button id="copy-endpoint" type="button" class="btn btn-ghost btn-sm" data-icon="copy" aria-label="Copy MCP endpoint">
+        <span aria-live="polite">Copy</span>
       </button>
-      <button id="find" type="button" class="btn btn-ghost btn-sm" aria-keyshortcuts="Control+k Meta+k">Find <kbd>Ctrl K</kbd></button>
     </div>
-  </nav>
+    <button id="open-connect-ai" type="button" class="btn btn-secondary btn-sm" data-icon="plug">Connect app</button>
+  </header>
 
   <main id="main-content" class="app-shell" tabindex="-1">
     <div id="notice" class="notice-banner notice-info" role="status" aria-live="polite" hidden>
@@ -57,7 +54,7 @@
 
     <section id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" hidden>
       <div class="panel-head">
-        <div><h1>Overview</h1><p>See which clients can use each account and what needs your attention.</p></div>
+        <div><h1>Overview</h1><p>Check connections and see what each app can use.</p></div>
         <button id="revoke-all" type="button" class="btn btn-danger-outline" hidden>Revoke all access</button>
       </div>
       <div id="overview-unlock-slot"></div>
@@ -68,35 +65,56 @@
       <div class="panel-head">
         <div>
           <h1>Accounts</h1>
-          <p id="accounts-subtitle">Connected provider accounts remain encrypted on your machine. Share only what each AI needs.</p>
+          <p id="accounts-subtitle">Choose which identities to share with your apps.</p>
         </div>
         <div class="panel-actions">
           <button id="refresh-accounts" type="button" class="btn btn-secondary" hidden>Refresh</button>
-          <button id="connect-account" type="button" class="btn btn-primary">+ Connect</button>
+          <button id="connect-account" type="button" class="btn btn-primary" data-icon="add">Add account</button>
         </div>
       </div>
       <div id="accounts-demo-slot"></div>
       <div id="accounts-unlock-slot"></div>
+      <div id="account-index" class="index-tools" hidden>
+        <input type="search" id="account-filter" aria-label="Find an account" placeholder="Find an account or provider">
+        <span id="account-count" class="field-hint" aria-live="polite"></span>
+      </div>
       <div id="directory" class="directory"></div>
+    </section>
+
+    <section id="panel-agents" role="tabpanel" aria-labelledby="tab-agents" hidden>
+      <div class="panel-head">
+        <div><h1>Agents</h1><p>Connect a local agent or a model provider. Each profile has its own credentials and model choices.</p></div>
+        <div id="agents-actions" class="panel-actions"></div>
+      </div>
+      <div id="agents-unlock-slot"></div>
+      <div id="agent-list" class="stack"></div>
+    </section>
+
+    <section id="panel-tools" role="tabpanel" aria-labelledby="tab-tools" hidden>
+      <div class="panel-head">
+        <div><h1>Tools</h1><p>Connect an MCP server, local tool or plugin. Share individual tools with apps and agents.</p></div>
+        <div id="tools-actions" class="panel-actions"></div>
+      </div>
+      <div id="tools-unlock-slot"></div>
+      <div id="source-list" class="stack"></div>
     </section>
 
     <section id="panel-access" role="tabpanel" aria-labelledby="tab-access" hidden>
       <div class="panel-head">
         <div>
-          <h1>AI Access</h1>
-          <p id="access-subtitle">Control which accounts and operations each AI harness or local client can access, and revoke grants in one click.</p>
+          <h1>App access</h1>
+          <p id="access-subtitle">Give each app its own permissions. Revoke a grant here to stop that app’s access.</p>
         </div>
         <div class="panel-actions">
-          <button id="access-connect-ai" type="button" class="btn btn-secondary">Connect an AI client</button>
+          <button id="access-connect-ai" type="button" class="btn btn-primary" data-icon="add">New local grant</button>
         </div>
       </div>
-      <div id="access-demo-slot"></div>
       <div id="access-unlock-slot"></div>
       <div id="token-reveal-slot"></div>
       <div id="access-workspace" class="access-grid" hidden>
         <div class="stack">
           <div class="row-between">
-            <h2>Client grants</h2>
+            <h2>App grants</h2>
             <span id="grants-count" class="pill">0 grants</span>
           </div>
           <div id="grants-list" class="grant-list"></div>
@@ -109,7 +127,7 @@
       <div class="panel-head">
         <div>
           <h1>Unified inbox</h1>
-          <p>Search and inspect items through a scoped client grant. Each account stays strictly isolated to the active grant.</p>
+          <p>Test an app’s view with a local grant. Search, read and draft within the permissions you chose.</p>
         </div>
       </div>
       <div id="inbox-preview-note"></div>
@@ -161,8 +179,8 @@
     <section id="panel-approvals" role="tabpanel" aria-labelledby="manage" hidden>
       <div class="panel-head">
         <div>
-          <h1>Approvals &amp; Audit</h1>
-          <p>Review every proposed reply or comment before anything leaves your machine, and audit recent broker activity.</p>
+          <h1>Activity</h1>
+          <p>Review proposed actions and follow tasks from your apps.</p>
         </div>
         <div id="approvals-actions" class="panel-actions" hidden>
           <button id="refresh-approvals" type="button" class="btn btn-secondary">Refresh</button>
@@ -172,7 +190,6 @@
       <div id="approvals-unlock-slot"></div>
       <div id="ownerData" hidden></div>
       <div id="approvals-workspace" class="stack" hidden>
-        <div id="mode-summary-card" class="card row-between"></div>
         <div class="approvals-grid">
           <div class="stack">
             <div class="row-between">
@@ -180,6 +197,7 @@
               <span id="pending-count" class="pill">0 pending</span>
             </div>
             <div id="pending-list" class="stack"></div>
+            <div id="task-list" class="stack"></div>
           </div>
           <div class="card stack">
             <div class="row-between">
@@ -193,22 +211,16 @@
     </section>
   </main>
 
-  <footer class="app-footer">
-    <span>Account-bound MCP broker · Credentials encrypted locally · Human-approved writes</span>
-    <span id="footer-route-links" class="row-wrap">
-      <a href="/preview">Sample preview</a>
-      <a href="/console">Unified inbox link</a>
-    </span>
-  </footer>
+  <noscript>Hitch settings require JavaScript. Re-enable scripts on this local page, then reload.</noscript>
 
   <dialog id="find-dialog" aria-labelledby="find-title">
     <div class="dialog-inner">
       <div class="dialog-head">
-        <h2 id="find-title">Find in workspace</h2>
+        <h2 id="find-title">Find in Hitch</h2>
         <button type="button" id="find-close" class="dialog-close" aria-label="Close">&times;</button>
       </div>
       <div class="dialog-body stack">
-        <input type="search" id="find-input" aria-label="Find accounts, grants and actions" placeholder="Search accounts, grants and actions">
+        <input type="search" id="find-input" aria-label="Find accounts, agents, tools and grants" placeholder="Find accounts, agents, tools and grants">
         <div id="find-results" class="stack"></div>
       </div>
     </div>
@@ -227,10 +239,19 @@
   <dialog id="connect-ai-dialog" aria-labelledby="connect-ai-title">
     <div class="dialog-inner">
       <div class="dialog-head">
-        <h2 id="connect-ai-title">Connect an AI client</h2>
+        <h2 id="connect-ai-title">Connect app</h2>
         <button id="connect-ai-close" type="button" class="dialog-close" aria-label="Close">×</button>
       </div>
       <div id="connect-ai-body" class="dialog-body"></div>
+    </div>
+  </dialog>
+  <dialog id="setup-dialog" aria-labelledby="setup-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="setup-title"></h2>
+        <button id="setup-close" type="button" class="dialog-close" aria-label="Close">×</button>
+      </div>
+      <div id="setup-body" class="dialog-body"></div>
     </div>
   </dialog>
 

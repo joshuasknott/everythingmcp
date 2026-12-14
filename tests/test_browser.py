@@ -206,8 +206,8 @@ class Browser(unittest.TestCase):
         ai_dialog = page.locator("#connect-ai-dialog")
         expect(ai_dialog).to_have_attribute("open", "")
         expected_tabs = [
-            ("Claude Code", "claude mcp add --transport http everythingmcp " + demo_srv.base + "/mcp"),
-            ("Codex CLI", "codex mcp add everythingmcp --url " + demo_srv.base + "/mcp"),
+            ("Claude Code", "claude mcp add --transport http hitch " + demo_srv.base + "/mcp"),
+            ("Codex CLI", "codex mcp add hitch --url " + demo_srv.base + "/mcp"),
             ("Cursor", ".cursor/mcp.json"),
             ("Antigravity", "mcp_config.json"),
             ("Generic OAuth / HTTP", "oauth-authorization-server"),

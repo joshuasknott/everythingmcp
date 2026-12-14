@@ -33,23 +33,25 @@
 
     const accountInputs = [...form.querySelectorAll('input[name="account"]:not(:disabled)')];
     const permInputs = [...form.querySelectorAll('input[name="permission"]:not(:disabled)')];
+    const connections = [...form.querySelectorAll('input:is([name="agent"],[name="tool"]):not(:disabled)')];
+    const hasConnection = connections.some(input => input.checked);
     const hasAccount = accountInputs.some(input => input.checked);
     const hasPerm = permInputs.some(input => input.checked);
 
-    if (!accountInputs.length) {
+    if (!accountInputs.length && !connections.length) {
       event.preventDefault();
-      errorEl.textContent = 'No connected accounts are available to share. Connect an account in your dashboard first or deny this request.';
+      errorEl.textContent = 'Connect an account, agent or tool in Hitch first, or deny this request.';
       errorEl.hidden = false;
       return;
     }
 
-    if (!hasAccount || !hasPerm) {
+    if ((!hasAccount && !hasConnection) || (hasAccount && !hasPerm)) {
       event.preventDefault();
       errorEl.textContent = !hasAccount
-        ? 'Select at least one account to authorize this client, or choose Deny access.'
+        ? 'Select at least one account, agent or tool, or choose Deny access.'
         : 'Select at least one operation (Search or Read) to authorize this client.';
       errorEl.hidden = false;
-      const target = !hasAccount ? accountInputs[0] : permInputs[0];
+      const target = !hasAccount ? accountInputs[0] || connections[0] : permInputs[0];
       if (target) target.focus();
       return;
     }
