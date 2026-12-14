@@ -2,7 +2,7 @@ import asyncio, os,json,hmac, pathlib, argparse, getpass, re, sys
 from cryptography.fernet import Fernet
 from .store import Store,Denied
 from .access import LIMITS
-from . import clients, registry, management, mcp_tools
+from . import __version__, clients, registry, management, mcp_tools
 from .tasks import Runtime, service_lease
 from contextlib import asynccontextmanager, nullcontext
 from .upstream import load_catalog
@@ -64,7 +64,7 @@ from .backup import backup_installation, restore_installation, verify_backup
 MODERN='2026-07-28'
 LEGACY=('2025-11-25','2025-06-18','2025-03-26')
 VERSIONS=[MODERN,*LEGACY]
-INFO={'name':'Hitch','version':'2.0.0'}
+INFO={'name':'Hitch','version':__version__}
 MAX_BODY=1_000_000
 BASE_CSP="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 PREFIX='io.modelcontextprotocol/'
@@ -372,12 +372,12 @@ def _status_page(title,badge_text,heading,message,actions,*,ok=False,status=200,
     html=(
         '<!doctype html><html lang="en"><head>'
         '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        f'<title>{escape(title)} · everythingmcp</title>'
+        f'<title>{escape(title)} · Hitch</title>'
         '<link rel="icon" href="/ui/assets/brand.svg">'
         '<link rel="stylesheet" href="/ui/app.css">'
         '</head><body class="status-body">'
         '<header class="topbar"><div class="topbar-inner">'
-        '<a class="brand" href="/"><img src="/ui/assets/brand.svg" alt="" width="28" height="28">everythingmcp</a>'
+        '<a class="brand" href="/"><img src="/ui/assets/brand.svg" alt="" width="28" height="28">Hitch</a>'
         '</div></header>'
         '<main class="status-page"><section class="consent-card status-card">'
         f'<div class="{alert_cls}" role="{role}">{escape(badge_text)}</div>'
@@ -498,7 +498,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
             consent_error=None
             if request.method=='POST':
                 if request.headers.get('Origin')!=origin:
-                    return _consent_error('Consent origin denied','Origin denied (400)','Consent origin denied','Submit this authorization form directly from the EverythingMCP broker origin.',status=400)
+                    return _consent_error('Consent origin denied','Origin denied (400)','Consent origin denied','Submit this authorization form directly from the Hitch origin.',status=400)
                 if request.headers.get('content-type','').split(';',1)[0].strip().lower()!='application/x-www-form-urlencoded':
                     return _consent_error('Invalid submission','Invalid request (400)','Consent form required','Submit the authorization form using standard form encoding.',status=400)
                 fields=await request.form()
@@ -812,7 +812,8 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
     return app
 
 def main():
-    p=argparse.ArgumentParser()
+    p=argparse.ArgumentParser(description='Run Hitch, your local adapter for accounts, AI agents and tools.')
+    p.add_argument('--version', action='version', version='Hitch '+__version__)
     p.add_argument('--db',default=None,help='SQLite database path (defaults: everythingmcp.sqlite, or everythingmcp-demo.sqlite in --demo)')
     p.add_argument('--key',default=None,help='Fernet key path (defaults: broker.key, or broker-demo.key in --demo)')
     p.add_argument('--port',type=int,default=8765)
@@ -870,7 +871,7 @@ def main():
         raise SystemExit('Refusing to start live mode against a database containing demo accounts; pass --demo or use separate --db/--key')
     if args.demo: store.seed()
     store.purge_expired(vacuum=False)
-    admin=os.environ.get('EMCP_OWNER_TOKEN') or getpass.getpass('Owner access token (minimum 24 characters): ')
+    admin=os.environ.get('HITCH_OWNER_TOKEN') or os.environ.get('EMCP_OWNER_TOKEN') or getpass.getpass('Owner access token (minimum 24 characters): ')
     if len(admin)<24: raise SystemExit('Owner token too short')
     origin=args.public_origin or 'http://127.0.0.1:'+str(args.port)
     u=urlsplit(origin)
@@ -890,9 +891,9 @@ def main():
         + (f" ({', '.join(configured_names)})" if configured_names else ' (set EMCP_* client env vars for live OAuth)')
     )
     banner='\n'.join([
-        f'EverythingMCP v{INFO["version"]} · {mode_desc}',
-        f'  Dashboard : {origin}/accounts  ({origin}/)',
-        f'  Workspace : {origin}/console',
+        f'Hitch v{INFO["version"]} · {mode_desc}',
+        f'  Settings  : {origin}/accounts  ({origin}/)',
+        f'  Inbox     : {origin}/console',
         f'  MCP URL   : {origin}/mcp',
         f'  Database  : {db_path}',
         f'  Key file  : {key_path}',

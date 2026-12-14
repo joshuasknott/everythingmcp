@@ -16,7 +16,7 @@ def api(base, path, token, method='GET', data=None, headers=None):
     try:
         req=httpx.Request(method,base+path,json=data,headers={'Authorization':'Bearer '+token,
             'Accept':'application/json','Accept-Encoding':'identity','Content-Type':'application/json',
-            'User-Agent':'EverythingMCP/1.2',**(headers or {})},extensions={'timeout':httpx.Timeout(12).as_dict()})
+            'User-Agent':'Hitch/2.0',**(headers or {})},extensions={'timeout':httpx.Timeout(12).as_dict()})
         r=_transport.handle_request(req)
         try:
             if not 200<=r.status_code<300:

@@ -72,7 +72,7 @@ def _verify_db_and_key(db_path, key_bytes):
         version = conn.execute('PRAGMA user_version').fetchone()[0]
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         if 'accounts' not in tables or 'grants' not in tables:
-            raise ValueError('Database is missing EverythingMCP tables')
+            raise ValueError('Database is missing Hitch tables')
         for (secret,) in conn.execute('SELECT secret FROM accounts WHERE secret IS NOT NULL').fetchall():
             fernet.decrypt(secret)
         if 'mcp_clients' in tables:

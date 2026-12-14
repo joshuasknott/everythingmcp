@@ -12,7 +12,7 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
 version = tomllib.loads((root/'pyproject.toml').read_text())['project']['version']
 windows = sys.platform == 'win32'
-icon = Path('build') / ('everythingmcp.ico' if windows else 'everythingmcp.icns')
+icon = Path('build') / ('hitch.ico' if windows else 'hitch.icns')
 icon.parent.mkdir(exist_ok=True)
 with Image.open(root/'marketing/assets/brand.png') as mark:
     mark.save(icon)
@@ -53,7 +53,7 @@ if windows:
     }
 else:
     options['bdist_mac'] = {
-        'bundle_name':'EverythingMCP',
+        'bundle_name':'Hitch',
         'iconfile':str(icon),
         'plist_items':[('CFBundleIdentifier','app.everythingmcp.desktop'),('LSUIElement',True)],
     }
@@ -61,9 +61,16 @@ else:
     if os.getenv('EMCP_MAC_SIGN_IDENTITY'):
         options['bdist_mac'].update(codesign_identity=os.environ['EMCP_MAC_SIGN_IDENTITY'],
             codesign_options='runtime',codesign_timestamp=True,codesign_verify=True)
-setup(name='EverythingMCP', version=version, description='Local MCP account broker',
-      author='EverythingMCP', license='MIT', options=options, executables=[
-          Executable('launch.py', target_name='EverythingMCP', base='gui' if windows else None,
-                     icon=str(icon) if windows else None, shortcut_name='EverythingMCP' if windows else None,
-                     shortcut_dir='ProgramMenuFolder' if windows else None)
-      ])
+executables = [
+    Executable('launch.py', target_name='Hitch', base='gui' if windows else None,
+               icon=str(icon) if windows else None, shortcut_name='Hitch' if windows else None,
+               shortcut_dir='ProgramMenuFolder' if windows else None),
+    # ACP needs actual stdio handles even when the tray is a Windows GUI app.
+    Executable('bridge_launch.py', target_name='HitchBridge'),
+    Executable('cli_launch.py', target_name='HitchCLI'),
+]
+if windows:
+    # Existing opt-in login shortcuts still target this path after an MSI upgrade.
+    executables.append(Executable('launch.py', target_name='EverythingMCP', base='gui', icon=str(icon)))
+setup(name='Hitch', version=version, description='Connect your apps to accounts, agents and tools',
+      author='Hitch', license='MIT', options=options, executables=executables)

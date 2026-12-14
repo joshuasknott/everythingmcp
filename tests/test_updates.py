@@ -46,6 +46,8 @@ class UpdateTests(unittest.TestCase):
         self.assertIsNone(self.check())
         self.record.update(version='1.20.0',platform='darwin')
         self.assertEqual(self.check(system='darwin').suffix,'.dmg')
+        self.record.update(version='2.0.0',platform='win32')
+        self.assertEqual(self.check().name,'Hitch-2.0.0.msi')
 
     def test_malformed_stale_redirected_or_tampered(self):
         with self.assertRaises(InvalidSignature):

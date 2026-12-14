@@ -27,14 +27,14 @@ jobs:
         run: |
           python setup.py bdist_msi
           if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
-          $app = Get-Item 'build/exe.*/EverythingMCP.exe'
+          $app = Get-Item 'build/exe.*/Hitch.exe'
           $installer = Get-Item 'dist/*.msi'
           python ../scripts/verify_msi.py $installer.FullName $app.DirectoryName --native
       - name: macOS disk image
         if: runner.os == 'macOS'
         run: |
           python setup.py bdist_dmg
-          build/EverythingMCP.app/Contents/MacOS/EverythingMCP --self-test
+          build/Hitch.app/Contents/MacOS/Hitch --self-test
           hdiutil verify build/*.dmg
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'

@@ -15,7 +15,8 @@ def digest(path):
 def verify(package, build, native=False):
     if os.name!='nt':
         raise RuntimeError('MSI verification requires Windows')
-    if not package.is_file() or not (build/'EverythingMCP.exe').is_file():
+    if not package.is_file() or not all((build/name).is_file() for name in
+            ('Hitch.exe','HitchCLI.exe','HitchBridge.exe','EverythingMCP.exe')):
         raise ValueError('Provide a built MSI and its matching frozen build directory')
     if package.suffix.lower()!='.msi':
         raise ValueError('Expected an MSI package')
@@ -36,7 +37,7 @@ def verify(package, build, native=False):
             if digest(build/path)!=digest(target/path):
                 raise RuntimeError('Unexpected difference in '+str(path))
         print('Verified',len(expected),'files against the frozen build')
-        command=[str(target/'EverythingMCP.exe'),'--self-test']
+        command=[str(target/'Hitch.exe'),'--self-test']
         if native:
             command.append('--native-test')
         subprocess.run(command,cwd=target,check=True,timeout=75,creationflags=subprocess.CREATE_NO_WINDOW)

@@ -14,9 +14,11 @@ function Invoke-VerifiedSignature([string]$Path) {
 }
 python setup.py build
 if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed' }
-$binary = @(Get-Item 'build/exe.*/EverythingMCP.exe')
-if ($binary.Count -ne 1) { throw 'Build from a clean desktop directory' }
-Invoke-VerifiedSignature $binary[0].FullName
+foreach ($name in 'Hitch.exe', 'HitchBridge.exe', 'HitchCLI.exe', 'EverythingMCP.exe') {
+    $binary = @(Get-Item "build/exe.*/$name")
+    if ($binary.Count -ne 1) { throw 'Build from a clean desktop directory' }
+    Invoke-VerifiedSignature $binary[0].FullName
+}
 python setup.py bdist_msi --skip-build
 if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
 $packages = @(Get-Item 'dist/*.msi')

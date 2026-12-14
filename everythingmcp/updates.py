@@ -61,7 +61,7 @@ def stage_update(settings, current, folder, *, system=sys.platform, transport=No
             return None
         if not 0<record['size']<=MAX_PACKAGE:
             raise ValueError('Invalid package size')
-        name = f'EverythingMCP-{version}.{ext}'
+        name = ('Hitch' if release_version(version)>=(2,0,0) else 'EverythingMCP') + f'-{version}.{ext}'
         folder = Path(folder)
         folder.mkdir(parents=True,exist_ok=True,mode=0o700)
         dest = folder/name

@@ -96,7 +96,7 @@ def fetch_cimd_document(client_id):
     target_path = p.path + ("?" + p.query if p.query else "")
     conn = _PinnedHTTPSConnection(p.hostname, port, pinned_ip, timeout=5)
     try:
-        conn.request("GET", target_path, headers={"Host": p.netloc, "Accept": "application/json", "User-Agent": "EverythingMCP/1.1"})
+        conn.request("GET", target_path, headers={"Host": p.netloc, "Accept": "application/json", "User-Agent": "Hitch/2.0"})
         r = conn.getresponse()
         if r.status != 200:
             raise ValueError(f"CIMD fetch returned HTTP {r.status}")

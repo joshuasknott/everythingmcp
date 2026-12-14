@@ -23,8 +23,8 @@ def main():
     args=p.parse_args()
     release_version(args.version)
     platform={'.dmg':'darwin','.msi':'win32'}.get(args.package.suffix)
-    if not platform or args.package.stem!='EverythingMCP-'+args.version:
-        p.error('Name the release EverythingMCP-VERSION.msi or EverythingMCP-VERSION.dmg')
+    if not platform or args.package.stem!='Hitch-'+args.version:
+        p.error('Name the release Hitch-VERSION.msi or Hitch-VERSION.dmg')
     size=args.package.stat().st_size
     if not 0<size<=MAX_PACKAGE:
         p.error('Unexpected package size')

@@ -21,7 +21,7 @@ def google_identity(token):
         headers={
             'Authorization': 'Bearer ' + token,
             'Accept': 'application/json',
-            'User-Agent': 'EverythingMCP/1.1',
+            'User-Agent': 'Hitch/2.0',
         },
     )
     try:

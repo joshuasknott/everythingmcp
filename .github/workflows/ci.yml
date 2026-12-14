@@ -36,3 +36,4 @@ jobs:
         run: |
           python -m pip install --no-deps .
           everythingmcp --help
+          hitch --version

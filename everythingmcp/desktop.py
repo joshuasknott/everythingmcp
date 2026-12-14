@@ -108,13 +108,13 @@ def setup_app(prefix):
         ' application in the system credential store.',show='*')
     if secret and secret.strip():
         credential_store().set_password('EverythingMCP','oauth-'+prefix,json.dumps([client_id.strip(),secret.strip()]))
-        messagebox.showinfo('EverythingMCP','Application saved. Quit and reopen EverythingMCP to use these credentials.')
+        messagebox.showinfo('Hitch','Application saved. Quit and reopen Hitch to use these credentials.')
 
 
 def recover(root, db):
     from tkinter import filedialog, messagebox
     snapshot = filedialog.askopenfilename(title='Recover encrypted backup',initialdir=root/'backups',
-        filetypes=[('EverythingMCP backup','*.emcp-backup')])
+        filetypes=[('Hitch backup','*.emcp-backup')])
     if not snapshot:
         return
     key = vault_key(db,create=False)
@@ -122,7 +122,7 @@ def recover(root, db):
     restore_snapshot(snapshot,key,target)
     messagebox.showinfo('Recovered a separate database',
         f'{target}\n\nAll recovered grants and pending actions were invalidated. '
-        'To use this copy, quit EverythingMCP, keep your current desktop.sqlite in a safe location, '
+        'To use this copy, quit Hitch, keep your current desktop.sqlite in a safe location, '
         'then rename the recovered file to desktop.sqlite and reopen the app.')
     webbrowser.open(root.as_uri())
 
@@ -138,7 +138,7 @@ class LocalServer:
             self.sock.bind(('127.0.0.1',port))
         except OSError:
             self.sock.close()
-            raise RuntimeError('The dashboard port is busy. Quit the other broker and reopen EverythingMCP.') from None
+            raise RuntimeError('The dashboard port is busy. Quit the other broker and reopen Hitch.') from None
         try:
             self.owner = secrets.token_urlsafe(36)
             self.key = key if key is not None else vault_key(db)
@@ -219,7 +219,7 @@ def check_native(root, broker, db, key):
         raise RuntimeError('Use a packaged build for the native check')
     # A random service prevents any interaction with the real keyring entry.
     backend=credential_store()
-    service='EverythingMCP test '+secrets.token_hex(18)
+    service='Hitch test '+secrets.token_hex(18)
     username='synthetic'
     value=key.decode('ascii')
     backend.set_password(service,username,value)
@@ -267,6 +267,9 @@ def run_tray(broker, root, db, key, *, check_only=False):
     def open_dashboard():
         webbrowser.open(broker.url + '/#overview')
 
+    def review():
+        webbrowser.open(broker.url + '/#activity')
+
     def copy_owner():
         # Copy only on a deliberate menu selection. Never send the token in a URL.
         pyperclip.copy(broker.owner)
@@ -293,19 +296,44 @@ def run_tray(broker, root, db, key, *, check_only=False):
         return MenuItem(prefix.title(),lambda:dialog('--oauth-app',prefix))
 
     menu = Menu(
-        MenuItem('Open dashboard', open_dashboard, default=True),
+        MenuItem('Open Hitch', open_dashboard, default=True),
+        MenuItem('Review approvals', review),
         MenuItem('Copy owner token (45 seconds)', copy_owner),
         Menu.SEPARATOR,
-        MenuItem('Configure OAuth apps',Menu(*(provider_entry(p) for p in ('GOOGLE','MICROSOFT','GITHUB')))),
+        MenuItem('Configure OAuth apps',Menu(*(provider_entry(p) for p in ('GOOGLE','MICROSOFT','GITHUB'))),
+                 enabled=not broker.store.demo),
         MenuItem('Start at login', lambda: set_startup(not startup_file().exists()),
-                 checked=lambda _:not check_only and startup_file().exists(), enabled=bool(getattr(sys,'frozen',False))),
+                 checked=lambda _:not check_only and startup_file().exists(),
+                 enabled=bool(getattr(sys,'frozen',False)) and not broker.store.demo),
         MenuItem('Show data and backups', show_folder),
-        MenuItem('Recover a backup copy…', lambda: dialog('--recover')),
+        MenuItem('Recover a backup copy…', lambda: dialog('--recover'), enabled=not broker.store.demo),
         MenuItem(lambda _:update_status[0],lambda:webbrowser.open(updates.as_uri()),
                  enabled=lambda _:updates.is_dir()),
-        MenuItem('Quit EverythingMCP', quit_app)
+        MenuItem('Quit Hitch', quit_app)
     )
-    icon = pystray.Icon('EverythingMCP',tray_image(),'EverythingMCP',menu)
+    icon = pystray.Icon('Hitch',tray_image(),'Hitch',menu)
+
+    def approvals():
+        previous = set()
+        revision = None
+        while not stop.wait(2):
+            if revision == broker.store.revision:
+                continue
+            revision = broker.store.revision
+            try:
+                with broker.store.db() as db:
+                    pending = {row[0] for row in db.execute("""
+                        SELECT p.id FROM pending p JOIN active_grants g ON g.id=p.grant_id
+                        WHERE p.state='pending' AND p.expires>unixepoch()
+                        UNION ALL SELECT t.id FROM hitch_tasks t JOIN active_grants g ON g.id=t.grant_id
+                        WHERE t.state='awaiting_approval' AND t.review_until>unixepoch()""")}
+                notify = bool(pending - previous)
+                previous = pending
+                if notify and icon.HAS_NOTIFICATION:
+                    icon.notify('Choose Review approvals in the Hitch menu.', 'Hitch needs your approval')
+            except Exception:
+                # Notifications are best effort. The originating client also gets the review URL.
+                continue
 
     def maintenance():
         next_update = 0
@@ -313,16 +341,16 @@ def run_tray(broker, root, db, key, *, check_only=False):
             try:
                 automatic_backup(db,key,root/'backups')
                 broker.store.purge_expired(vacuum=False)
-                icon.title = 'EverythingMCP'
+                icon.title = 'Hitch'
             except Exception:
-                icon.title = 'EverythingMCP · Backup or cleanup failed'
+                icon.title = 'Hitch · Backup or cleanup failed'
             if not broker.thread.is_alive():
-                icon.title = 'EverythingMCP · Service stopped'
+                icon.title = 'Hitch · Service stopped'
                 break
-            if feed.is_file() and time.monotonic()>=next_update:
+            if not broker.store.demo and feed.is_file() and time.monotonic()>=next_update:
                 try:
                     package = stage_update(json.loads(feed.read_text(encoding='utf-8')),INFO['version'],updates)
-                    update_status[0] = ('Show downloaded '+package.name) if package else 'EverythingMCP is current'
+                    update_status[0] = ('Show downloaded '+package.name) if package else 'Hitch is current'
                     next_update = time.monotonic()+86400
                 except Exception:
                     update_status[0] = 'Update check failed · Will retry'
@@ -337,6 +365,7 @@ def run_tray(broker, root, db, key, *, check_only=False):
             return
         icon.visible=True
         threading.Thread(target=maintenance,daemon=True).start()
+        threading.Thread(target=approvals,daemon=True).start()
         if '--background' not in sys.argv:
             open_dashboard()
 
@@ -358,10 +387,17 @@ def main():
             if not getattr(sys,'frozen',False):
                 raise
             import traceback
-            (Path(tempfile.gettempdir())/'everythingmcp-self-test.log').write_text(traceback.format_exc())
+            (Path(tempfile.gettempdir())/'hitch-self-test.log').write_text(traceback.format_exc())
             raise SystemExit(1)
         return
     try:
+        if sys.argv[1:] == ['--demo']:
+            with tempfile.TemporaryDirectory(prefix='hitch-demo-') as tmp:
+                root = Path(tmp)
+                db = root/'sample.sqlite'
+                with LocalServer(db,key=Fernet.generate_key(),demo=True) as broker:
+                    run_tray(broker,root,db,broker.key)
+            return
         root=data_dir()
         root.mkdir(parents=True,exist_ok=True,mode=0o700)
         db=root/'desktop.sqlite'
@@ -371,8 +407,9 @@ def main():
             return setup_app(sys.argv[2])
         load_oauth_apps(credential_store())
         catalog=root/'connectors.json'
-        with LocalServer(db,catalog=load_catalog(catalog if catalog.is_file() else None)) as broker:
+        with LocalServer(db,catalog=load_catalog(catalog if catalog.is_file() else None),
+                         live_writes=sys.argv[1:]==['--enable-live-writes']) as broker:
             run_tray(broker,root,db,broker.key)
     except Exception as exc:
         from tkinter import messagebox
-        messagebox.showerror('EverythingMCP',str(exc) if isinstance(exc,RuntimeError) else 'Could not start. Check your keychain and local data directory.')
+        messagebox.showerror('Hitch',str(exc) if isinstance(exc,RuntimeError) else 'Could not start. Check your keychain and local data directory.')
