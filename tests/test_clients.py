@@ -37,10 +37,21 @@ class LocalClients(unittest.TestCase):
                     servers=data['mcpServers']
                 self.assertEqual(data['model'],'original')
                 self.assertEqual(servers['other']['url'],'example')
-                self.assertIn(self.url,servers['everythingmcp'].values())
+                self.assertIn(self.url,servers['hitch'].values())
                 with self.assertRaises(ValueError):
                     clients.configure(client,'http://127.0.0.1:8766/mcp',home=self.root)
                 self.assertEqual(first,path.read_bytes())
+
+    def test_keep_legacy_endpoint_credentials_and_disabled_state(self):
+        path=clients._path('codex', self.root)
+        path.parent.mkdir()
+        config=(f'[mcp_servers.everythingmcp]\nurl = "{self.url}"\nenabled = false\n'
+                'bearer_token_env_var = "PREVIOUS_CLIENT_GRANT"\nenabled_tools = ["read"]\n')
+        path.write_bytes(config.encode())
+        self.assertEqual(clients.configure('codex', self.url, home=self.root)['result'], 'already configured')
+        self.assertEqual(path.read_bytes(), config.encode())
+        with self.assertRaises(ValueError):
+            clients.configure('codex','http://127.0.0.1:1234/mcp',home=self.root)
 
     def test_only_fixed_paths_and_local_url(self):
         for client in clients.CLIENTS:

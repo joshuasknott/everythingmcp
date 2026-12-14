@@ -52,7 +52,7 @@ def main():
 
         def check(expected):
             statuses.clear()
-            result = subprocess.run([*command, "mcp", "list-tools", "everythingmcp"],
+            result = subprocess.run([*command, "mcp", "list-tools", "hitch"],
                                     cwd=workspace, env=env, timeout=35, capture_output=True,
                                     encoding="utf-8", errors="replace")
             tools = set(re.findall(r"^- (\w+) \(", result.stdout, re.M))
@@ -69,7 +69,7 @@ def main():
             config = json.loads(config_path.read_text(encoding="utf-8"))
             grant = store.create_grant("Cursor", ["demo-work-gmail"], ["search", "read"], duration=300)
             try:
-                config["mcpServers"]["everythingmcp"]["headers"] = {"Authorization": "Bearer " + grant["token"]}
+                config["mcpServers"]["hitch"]["headers"] = {"Authorization": "Bearer " + grant["token"]}
                 config_path.write_text(json.dumps(config), encoding="utf-8")
                 check({"accounts", "search", "read"})
             finally:

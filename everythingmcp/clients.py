@@ -63,13 +63,22 @@ def _edit(client, original, endpoint):
     entry = {"serverUrl" if client == "antigravity" else "url":endpoint}
     if client == "claude":
         entry["type"] = "http"
-    if "everythingmcp" in servers:
-        if servers["everythingmcp"] == entry:
-            return None
-        raise ValueError("An EverythingMCP entry already exists. Review it in your client before making changes.")
-    servers["everythingmcp"] = entry
+    # Reuse the old server key, which can also key the client's OAuth cache.
+    # Keep app-specific headers, tool allowlists and disabled flags untouched.
+    found = False
+    for name in ('hitch', 'everythingmcp'):
+        if name not in servers:
+            continue
+        saved = servers[name]
+        if (not isinstance(saved, dict) or 'command' in saved or
+                any(saved.get(k) != v for k, v in entry.items())):
+            raise ValueError("A Hitch or EverythingMCP entry already exists. Review the client settings first.")
+        found = True
+    if found:
+        return None
+    servers["hitch"] = entry
     if is_toml:
-        candidate = original + '\n[mcp_servers.everythingmcp]\nurl = ' + json.dumps(endpoint) + '\n'
+        candidate = original + '\n[mcp_servers.hitch]\nurl = ' + json.dumps(endpoint) + '\n'
         if tomllib.loads(candidate) != data:
             raise ValueError("Cannot safely merge the existing client settings")
         return candidate

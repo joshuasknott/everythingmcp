@@ -33,7 +33,7 @@ def probe(exe,env,home,observed,*,revoked):
     threading.Thread(target=listen,daemon=True).start()
     try:
         for ident,method,params in [
-            (1,'initialize',dict(protocolVersion=1,clientCapabilities={},clientInfo={'name':'everythingmcp','version':'1.2'})),
+            (1,'initialize',dict(protocolVersion=1,clientCapabilities={},clientInfo={'name':'hitch','version':'2.0'})),
             (2,'session/new',dict(cwd=str(home),mcpServers=[])),
         ]:
             process.stdin.write(json.dumps(dict(jsonrpc='2.0',id=ident,method=method,params=params))+'\n')
@@ -81,8 +81,8 @@ def main():
             if method=='POST' and path=='/mcp':
                 observed.append(status)
         dispatch=server.mcp_response
-        def capture(request,broker,grant,body):
-            response=dispatch(request,broker,grant,body)
+        def capture(request,broker,grant,body,runtime):
+            response=dispatch(request,broker,grant,body,runtime)
             observed.append((body.get('method'),response.status_code))
             return response
         with patch.object(server,'mcp_response',capture),closing(LiveServer(store,'synthetic-owner-for-acceptance',observer=observe)) as srv:
@@ -90,12 +90,12 @@ def main():
             clients.configure('antigravity',url,home=home)
             result=subprocess.run([str(exe.resolve()),'mcp','list'],env=env,cwd=tmp,timeout=15,
                                   capture_output=True,encoding='utf-8',errors='replace',check=True)
-            if not re.search(r'^everythingmcp\s+http\s+enabled\s+'+re.escape(url)+r'\s*$',result.stdout,re.M):
+            if not re.search(r'^hitch\s+http\s+enabled\s+'+re.escape(url)+r'\s*$',result.stdout,re.M):
                 raise RuntimeError('Generated MCP configuration was not recognised')
             path=clients._path('antigravity',home)
             config=json.loads(path.read_text())
             grant=store.create_grant('Antigravity',['demo-work-gmail'],['search','read'],duration=300)
-            config['mcpServers']['everythingmcp']['headers']={'Authorization':'Bearer '+grant['token']}
+            config['mcpServers']['hitch']['headers']={'Authorization':'Bearer '+grant['token']}
             path.write_text(json.dumps(config))
             try:
                 probe(exe,env,home,observed,revoked=False)

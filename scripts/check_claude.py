@@ -23,7 +23,7 @@ from http_fixture import LiveServer
 
 def check_tools(binary,env,home,settings,store,grant):
     """Serve deterministic tool choices on loopback. No model or user account is used."""
-    prefix='mcp__everythingmcp__'
+    prefix='mcp__hitch__'
     completed=threading.Event()
     events=[]
 
@@ -141,7 +141,7 @@ def main():
             probe(401)
             grant=store.create_grant('Claude Code',['demo-work-gmail'],['search','read'],
                                      {'demo-work-gmail':['Label_1']},duration=300)
-            initial['mcpServers']['everythingmcp']['headers']={'Authorization':'Bearer '+grant['token']}
+            initial['mcpServers']['hitch']['headers']={'Authorization':'Bearer '+grant['token']}
             path.write_text(json.dumps(initial))
             try:
                 probe(200)

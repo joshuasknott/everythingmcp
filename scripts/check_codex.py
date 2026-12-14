@@ -68,7 +68,7 @@ def exercise(process, base, store, owner, cwd, observed, context):
                     return reply['result']
     send('initialize',{'clientInfo':{'name':'emcp_test','version':'1'},'capabilities':{'experimentalApi':True}})
     send('initialized',{},False)
-    login=send('mcpServer/oauth/login',{'name':'everythingmcp','clientRegistration':'dcr','timeoutSecs':45})
+    login=send('mcpServer/oauth/login',{'name':'hitch','clientRegistration':'dcr','timeoutSecs':45})
     consent(base, login['authorizationUrl'], owner, context)
     while True:
         notification = messages.get(timeout=25)
@@ -79,12 +79,12 @@ def exercise(process, base, store, owner, cwd, observed, context):
     print('Codex DCR, consent and local OAuth callback passed', flush=True)
     info=send('thread/start',{'ephemeral':True,'cwd':str(cwd),'sandbox':'read-only','approvalPolicy':'never'})
     thread=info['thread']['id']
-    result=send('mcpServerStatus/list',{'threadId':thread,'serverName':'everythingmcp','detail':'toolsAndAuthOnly'})
+    result=send('mcpServerStatus/list',{'threadId':thread,'serverName':'hitch','detail':'toolsAndAuthOnly'})
     tools=result['data'][0]['tools']
     if not {'accounts','search','read'}<=set(tools) or 'propose_action' in tools:
         raise RuntimeError('Unexpected tool listing: '+str(list(tools)))
     def call(tool, args):
-        result=send('mcpServer/tool/call',{'server':'everythingmcp','threadId':thread,'tool':tool,'arguments':args})
+        result=send('mcpServer/tool/call',{'server':'hitch','threadId':thread,'tool':tool,'arguments':args})
         if result.get('isError'):
             raise RuntimeError('Tool returned an error')
         return json.loads(result['content'][0]['text'])
@@ -130,7 +130,7 @@ def main():
                 base=local_proxy(stack,home,store,caddy,context,owner=owner,observer=observe)
                 env['CODEX_CA_CERTIFICATE']=str(home/'ca.pem')
                 with (config/'config.toml').open('a') as f:
-                    f.write('\n[mcp_servers.everythingmcp]\nurl = "'+base+'/mcp"\n')
+                    f.write('\n[mcp_servers.hitch]\nurl = "'+base+'/mcp"\n')
             else:
                 context=True
                 server=LiveServer(store,owner,observer=observe,loop='asyncio:SelectorEventLoop')
