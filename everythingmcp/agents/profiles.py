@@ -10,7 +10,7 @@ CATALOG = [
     {'kind': 'openai', 'name': 'OpenAI Responses', 'supports_tools': False,
      'guide': 'Use an API project key with model access. This bills the API project separately from Codex.'},
     {'kind': 'anthropic', 'name': 'Claude Messages', 'supports_tools': False,
-     'guide': 'Use a Claude API key and a model available to its workspace.'},
+     'guide': 'Use a Claude Developer API key scoped to one workspace and a model available there.'},
 ]
 
 

@@ -72,8 +72,11 @@ class ModelTests(unittest.TestCase):
         lookup, generation = self.calls
         self.assertEqual(str(lookup.url), 'https://api.anthropic.com/v1/models/example-model')
         self.assertEqual(str(generation.url), 'https://api.anthropic.com/v1/messages')
-        self.assertEqual(generation.headers['authorization'], 'Bearer test-private-anthropic')
-        self.assertEqual(generation.headers['anthropic-version'], '2026-10-21')
+        for request in self.calls:
+            self.assertEqual(request.headers['authorization'], 'Bearer test-private-anthropic')
+            self.assertEqual(request.headers['anthropic-version'], '2026-10-21')
+            self.assertNotIn('x-api-key', request.headers)
+            self.assertNotIn('anthropic-workspace-id', request.headers)
         self.assertEqual(json.loads(generation.content), {'model': 'example-model', 'max_tokens': 192,
             'messages': [{'role': 'user', 'content': 'Match checkout issues'}]})
         self.assertEqual(result['text'], 'This matches #42.')
