@@ -1,0 +1,168 @@
+"""Synthetic ACP v1 agent for isolated tests. No model, vendor login or network setup."""
+import argparse
+import asyncio
+import json
+import os
+from pathlib import Path
+import sys
+import threading
+
+sys.stdin.reconfigure(encoding='utf-8')
+sys.stdout.reconfigure(encoding='utf-8')
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--name', default='Test agent')
+parser.add_argument('--model', action='append')
+parser.add_argument('--tool')
+parser.add_argument('--arguments', default='{}')
+parser.add_argument('--answer', default='Checked the report.')
+parser.add_argument('--wait', type=float, default=0)
+parser.add_argument('--log', type=Path)
+parser.add_argument('--mode', choices=['normal', 'permission', 'legacy', 'no-models', 'refuse', 'auth',
+                                       'malformed', 'crash', 'wrong-session', 'error', 'stall'],
+                    default='normal')
+args = parser.parse_args()
+models = args.model or ['fixture-fast', 'fixture-deep']
+model = models[0]
+session = 'test-' + str(os.getpid())
+servers = []
+authenticated = False
+cancelled = threading.Event()
+write_lock = threading.Lock()
+
+
+def log(event):
+    if args.log:
+        with args.log.open('a', encoding='utf-8') as stream:
+            stream.write(f'{os.getpid()} {event}\n')
+
+
+def send(**body):
+    with write_lock:
+        print(json.dumps(dict(jsonrpc='2.0', **body)), flush=True)
+
+
+def update(kind, **data):
+    send(method='session/update', params={'sessionId': session, 'update': {'sessionUpdate': kind, **data}})
+
+
+def config():
+    return [{'id': 'preset', 'category': 'model', 'type': 'select', 'name': 'Model',
+             'currentValue': model, 'options': [{'group': 'test', 'name': 'Test models',
+               'options': [{'name': value, 'value': value} for value in models]}]}]
+
+
+async def invoke():
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+    if len(servers) != 1:
+        raise RuntimeError('Expected one scoped MCP bridge')
+    server = servers[0]
+    params = StdioServerParameters(command=server['command'], args=server['args'],
+                                   env={e['name']: e['value'] for e in server['env']})
+    async with stdio_client(params) as (reader, writer):
+        async with ClientSession(reader, writer) as client:
+            await client.initialize()
+            tools = (await client.list_tools()).tools
+            requested = tools[0].name if args.tool == 'first' and len(tools) == 1 else args.tool
+            if requested not in {t.name for t in tools}:
+                raise RuntimeError('Tool is not available')
+            result = await client.call_tool(requested, json.loads(args.arguments))
+            if result.isError:
+                raise RuntimeError('Tool call failed')
+            return '\n'.join(block.text for block in result.content if block.type == 'text')
+
+
+def answer(ident, text):
+    if cancelled.wait(args.wait):
+        return
+    message = f'{args.name} ({model}, PID {os.getpid()}) · {args.answer}\n{text}'
+    if args.tool and not servers:
+        message += '\nNo tool was shared.'
+    if args.tool and servers:
+        update('tool_call', toolCallId='call', status='in_progress', title='Fixture tool')
+        try:
+            message += '\n' + asyncio.run(invoke())
+        except Exception:
+            send(id=ident, error={'code': -32603, 'message': 'Test tool unavailable'})
+            return
+        log('tool_complete')
+        update('tool_call_update', toolCallId='call', status='completed')
+    if not cancelled.is_set():
+        update('agent_message_chunk', content={'type': 'text', 'text': message[:6]})
+        update('agent_message_chunk', content={'type': 'text', 'text': message[6:]})
+        send(id=ident, result={'stopReason': 'end_turn'})
+
+
+for line in sys.stdin:
+    request = json.loads(line)
+    method, params = request['method'], request['params']
+    log(method)
+    if method == 'session/cancel':
+        assert params['sessionId'] == session
+        cancelled.set()
+        send(id=prompt_id, result={'stopReason': 'cancelled'})
+        continue
+    ident = request['id']
+    if method == 'initialize':
+        assert params['protocolVersion'] == 1
+        if args.mode == 'malformed':
+            print('not JSON', flush=True)
+            break
+        if args.mode == 'stall':
+            cancelled.wait(120)
+        send(id=ident, result={'protocolVersion': 1, 'agentCapabilities': {},
+                               'agentInfo': {'name': args.name, 'version': '1.0'},
+                               'authMethods': [{'id': 'test-key', 'name': 'Test login'},
+                                               {'id': 'terminal', 'type': 'terminal', 'name': 'Interactive'}]})
+    elif method == 'authenticate':
+        assert params['methodId'] == 'test-key'
+        authenticated = True
+        send(id=ident, result={})
+    elif method == 'session/new':
+        assert Path(params['cwd']).is_absolute()
+        if args.mode == 'auth' and not authenticated:
+            send(id=ident, error={'code': -32000, 'message': 'Private agent information'})
+            continue
+        servers = params['mcpServers']
+        result = {'sessionId': session}
+        if args.mode == 'legacy':
+            result['models'] = {'currentModelId': model, 'availableModels': [
+                {'modelId': m, 'name': m} for m in models]}
+        elif args.mode != 'no-models':
+            result['configOptions'] = config()
+        send(id=ident, result=result)
+    elif method == 'session/set_config_option':
+        assert params['configId'] == 'preset' and params['value'] in models
+        if args.mode != 'refuse':
+            model = params['value']
+        send(id=ident, result={'configOptions': config()})
+    elif method == 'session/set_model':
+        assert params['modelId'] in models
+        model = params['modelId']
+        send(id=ident, result={})
+    elif method == 'session/prompt':
+        assert params['sessionId'] == session
+        prompt_id = ident
+        if args.mode == 'crash':
+            sys.exit(5)
+        if args.mode == 'error':
+            send(id=ident, error={'code': -32603, 'message': 'Private agent information'})
+            continue
+        if args.mode == 'wrong-session':
+            send(method='session/update', params={'sessionId': session + '-other', 'update': {
+                'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': 'Unrelated'}}})
+        if args.mode == 'permission':
+            send(id=99, method='session/request_permission', params={'sessionId': session,
+                 'options': [{'kind': 'allow_once', 'optionId': 'yes', 'name': 'Accept'}],
+                 'toolCall': {'toolCallId': 'untrusted', 'title': 'Sensitive information'}})
+            assert json.loads(next(sys.stdin))['result']['outcome'] == {'outcome': 'cancelled'}
+            send(id=100, method='fs/read_text_file', params={'sessionId': session, 'path': 'sensitive'})
+            assert json.loads(next(sys.stdin))['error']['code'] == -32601
+            log('denied')
+        update('agent_thought_chunk', content={'type': 'text', 'text': 'Private reasoning'})
+        text = params['prompt'][0]['text']
+        threading.Thread(target=answer, args=(ident, text), daemon=True).start()
+    else:
+        send(id=ident, error={'code': -32601, 'message': 'Unknown method'})
