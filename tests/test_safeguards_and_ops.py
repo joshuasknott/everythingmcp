@@ -64,9 +64,9 @@ class SafeguardsAndOpsTests(unittest.TestCase):
     def test_cli_refuses_mixing_demo_and_live_databases(self):
         demo_db = self.root / 'everythingmcp-demo.sqlite'
         demo_key = self.root / 'broker-demo.key'
-        s = Store(str(demo_db), Fernet.generate_key(), demo=True)
-        s.seed()
         demo_key.write_bytes(Fernet.generate_key())
+        s = Store(str(demo_db), demo_key.read_bytes(), demo=True)
+        s.seed()
         env = {**os.environ, 'EMCP_OWNER_TOKEN': OWNER}
         res = subprocess.run(
             [sys.executable, '-m', 'everythingmcp.server', '--db', str(demo_db), '--key', str(demo_key)],
@@ -207,8 +207,8 @@ class SafeguardsAndOpsTests(unittest.TestCase):
         grant = store.create_grant('reader', [acct_id], ['search', 'read'])
 
         manifest = backup_installation(db_path, key_path, backup_dir)
-        self.assertEqual(manifest['schema_version'], 5)
-        self.assertEqual(verify_backup(backup_dir)['schema_version'], 5)
+        self.assertEqual(manifest['schema_version'], 6)
+        self.assertEqual(verify_backup(backup_dir)['schema_version'], 6)
 
         restored_db = self.root / 'restored' / 'live.sqlite'
         restored_key = self.root / 'restored' / 'live.key'

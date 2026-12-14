@@ -21,7 +21,7 @@ from .oauth import CONFIG
 from .server import STATIC, INFO, HitchServer, create_app
 from .updates import stage_update
 from .upstream import load_catalog
-from .store import Store
+from .store import Store, SCHEMA_VERSION
 
 
 def data_dir():
@@ -143,7 +143,9 @@ class LocalServer:
             self.owner = secrets.token_urlsafe(36)
             self.key = key if key is not None else vault_key(db)
             if Path(db).exists():
-                _verify_db_and_key(db,self.key)
+                version=_verify_db_and_key(db,self.key)
+                if version<SCHEMA_VERSION and not demo:
+                    automatic_backup(db,self.key,Path(db).parent/'backups')
             self.store = Store(str(db), self.key, demo=demo, catalog=catalog, live_writes=live_writes and not demo)
             if demo and self.store.has_mode('live'):
                 raise RuntimeError('Use a separate database for the demo')
@@ -244,7 +246,8 @@ def check_native(root, broker, db, key):
             pythoncom.CoUninitialize()
     else:
         args=plistlib.loads(shortcut.read_bytes())['ProgramArguments']
-    if Path(args[0])!=Path(sys.executable) or args[1:]!=['--background']:
+    # Shell links expand 8.3 paths such as RUNNER~1 into their long spelling.
+    if not Path(args[0]).samefile(sys.executable) or args[1:]!=['--background']:
         raise RuntimeError('Startup entry points to an unexpected executable')
     set_startup(False,destination=shortcut)
     if shortcut.exists():

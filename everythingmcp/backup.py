@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 from cryptography.fernet import Fernet, InvalidToken
+from . import drafts
 
 
 def automatic_backup(db_path, key_bytes, folder, *, day=None):
@@ -52,7 +53,8 @@ def restore_snapshot(snapshot, key_bytes, target):
             conn.execute("UPDATE grants SET revoked=1")
             conn.execute("DELETE FROM pending")
             for table in ("mcp_tokens","mcp_codes","mcp_consent"):
-                conn.execute('DELETE FROM ' + table)
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                    conn.execute('DELETE FROM ' + table)
         os.link(db, target)
     return target
 
@@ -73,6 +75,11 @@ def _verify_db_and_key(db_path, key_bytes):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         if 'accounts' not in tables or 'grants' not in tables:
             raise ValueError('Database is missing Hitch tables')
+        if version >= 6:
+            drafts.verify_key(conn,fernet)
+            conn.row_factory=sqlite3.Row
+            for row in conn.execute("SELECT * FROM pending WHERE state IN ('pending','processing')"):
+                drafts.reveal(fernet,row)
         for (secret,) in conn.execute('SELECT secret FROM accounts WHERE secret IS NOT NULL').fetchall():
             fernet.decrypt(secret)
         if 'mcp_clients' in tables:

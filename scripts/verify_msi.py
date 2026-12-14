@@ -41,7 +41,15 @@ def verify(package, build, native=False):
         command=[str(target/'Hitch.exe'),'--self-test']
         if native:
             command.append('--native-test')
-        subprocess.run(command,cwd=target,check=True,timeout=75,creationflags=subprocess.CREATE_NO_WINDOW)
+        # Read errors only from this isolated run, never a previous user's log.
+        env=dict(os.environ,TEMP=str(target),TMP=str(target),TMPDIR=str(target))
+        try:
+            subprocess.run(command,cwd=target,env=env,check=True,timeout=75,creationflags=subprocess.CREATE_NO_WINDOW)
+        except subprocess.CalledProcessError:
+            log=target/'hitch-self-test.log'
+            if log.is_file():
+                print(log.read_text(errors='replace')[-2000:],flush=True)
+            raise
         print('Extracted application passed', 'including native checks' if native else 'basic checks')
         if native:
             subprocess.run([sys.executable,str(Path(__file__).with_name('check_package.py').resolve()),

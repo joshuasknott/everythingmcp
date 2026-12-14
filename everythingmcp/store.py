@@ -1,11 +1,14 @@
 import sqlite3, os, secrets, hashlib, json, pathlib, contextlib, time, threading
 from cryptography.fernet import Fernet
+from . import drafts
 from .adapters import ADAPTERS,CAPABILITIES,FIXTURES,ProviderError
 from .access import validate_policy, new_grant, decode_grant, allowed_item, search_result, sort_key
 
 class Denied(Exception): pass
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def uid(): return secrets.token_urlsafe(18)
+SCHEMA_VERSION = 6
+
 class Store:
     def __init__(self,path,key,demo=False,live_writes=False,*,catalog=None,team_policy=None):
         self.path=path; self.crypto=Fernet(key)
@@ -18,7 +21,14 @@ class Store:
         self.demo=bool(demo); self.live_writes=bool(live_writes)
         with self.db() as c:
             version=c.execute('PRAGMA user_version').fetchone()[0]
-            if version>5: raise RuntimeError('Database schema is newer than this server')
+            if version>SCHEMA_VERSION: raise RuntimeError('Database schema is newer than this server')
+            if version>=6:
+                drafts.verify_key(c,self.crypto)
+            elif version or c.execute("SELECT 1 FROM sqlite_master WHERE name='accounts'").fetchone():
+                # Never migrate or re-encrypt a previous installation under a
+                # different key. Early databases have no explicit verifier.
+                from .backup import _verify_db_and_key
+                _verify_db_and_key(path,key)
             c.executescript(pathlib.Path(__file__).with_name('schema.sql').read_text(encoding='utf-8'))
             if version<2: c.executescript((pathlib.Path(__file__).parent/'migrations'/'002_mcp_oauth.sql').read_text(encoding='utf-8'))
             if version<3: c.executescript((pathlib.Path(__file__).parent/'migrations'/'003_access.sql').read_text(encoding='utf-8'))
@@ -26,6 +36,10 @@ class Store:
             if version<5:
                 c.create_function('hitch_digest', 1, digest)
                 c.executescript((pathlib.Path(__file__).parent/'migrations'/'005_safety.sql').read_text(encoding='utf-8'))
+            if version<6:
+                c.create_function('hitch_verifier',0,lambda: self.crypto.encrypt(drafts.KEY_CHECK))
+                c.create_function('hitch_draft',8,lambda *values: drafts.encrypt(self.crypto,*values))
+                c.executescript((pathlib.Path(__file__).parent/'migrations'/'006_drafts.sql').read_text(encoding='utf-8'))
             if team_policy is not None:
                 c.execute('BEGIN IMMEDIATE')
                 for row in c.execute("SELECT * FROM active_grants").fetchall():
@@ -52,6 +66,7 @@ class Store:
     @contextlib.contextmanager
     def db(self):
         c=sqlite3.connect(self.path,timeout=10); c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON')
+        c.execute('PRAGMA secure_delete=ON')
         try:
             with c: yield c
             if c.total_changes:
@@ -302,7 +317,8 @@ class Store:
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
             self._account(g,id,action)
-            c.execute('INSERT INTO pending VALUES(?,?,?,?,?,?,?,?,?)',(p,g['id'],id,native,action,body,expires,'pending',json.dumps(preview)))
+            encrypted=drafts.encrypt(self.crypto,p,g['id'],id,native,action,expires,body,json.dumps(preview))
+            c.execute('INSERT INTO pending VALUES(?,?,?,?,?,?,?,?,?)',(p,g['id'],id,native,action,encrypted,expires,'pending','{}'))
             c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,?,'proposed')",(g['id'],id,action))
         return {'proposal_id':p,'item':x,'action':action,'body':body,'sender':preview['sender'],
                 'from_identity':a['identity'],'recipient':preview['recipient'],'expires':expires,
@@ -332,7 +348,11 @@ class Store:
                     return dict(proposal_id=proposal_id,account_id=receipt['account_id'],state=state)
             time.sleep(.15)
     def pending(self):
-        with self.db() as c: return [dict(r) for r in c.execute("SELECT p.*,a.label,a.identity,a.mode,g.name AS grant_name FROM pending p JOIN accounts a ON p.account_id=a.id JOIN active_grants g ON g.id=p.grant_id WHERE p.state='pending' AND p.expires>unixepoch() ORDER BY p.expires")]
+        with self.db() as c:
+            return [drafts.reveal(self.crypto,r) for r in c.execute("""
+                SELECT p.*,a.label,a.identity,a.mode,g.name AS grant_name FROM pending p
+                JOIN accounts a ON p.account_id=a.id JOIN active_grants g ON g.id=p.grant_id
+                WHERE p.state='pending' AND p.expires>unixepoch() ORDER BY p.expires""")]
     def approve(self,id):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -340,6 +360,7 @@ class Store:
             if not p: raise ValueError('Proposal expired or already processed')
             g=c.execute('SELECT * FROM active_grants WHERE id=?',(p['grant_id'],)).fetchone()
             if not g or p['state']!='pending': raise Denied('Originating grant revoked or expired')
+            p=drafts.reveal(self.crypto,p)
             g=decode_grant(g)
             a=self._account(g,p['account_id'],p['action'])
             if a['mode']=='live' and not self.live_writes: raise Denied('Live writes are disabled in read-only mode')

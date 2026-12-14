@@ -1,5 +1,5 @@
 import asyncio, os,json,hmac, pathlib, argparse, getpass, re, sys
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from .store import Store,Denied
 from .access import LIMITS
 from . import __version__, clients, registry, management, mcp_tools
@@ -877,7 +877,10 @@ def main():
         key.parent.mkdir(parents=True,exist_ok=True)
         fd=os.open(key,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,'wb') as f: f.write(Fernet.generate_key())
-    store=Store(db_path,key.read_bytes(),demo=args.demo,live_writes=False if args.demo else args.enable_live_writes,catalog=catalog)
+    try:
+        store=Store(db_path,key.read_bytes(),demo=args.demo,live_writes=False if args.demo else args.enable_live_writes,catalog=catalog)
+    except (InvalidToken, ValueError):
+        raise SystemExit('Could not verify the database. Use its original --key or restore a verified backup.') from None
     if args.demo and store.has_mode('live'):
         raise SystemExit('Refusing to start demo mode against a database containing live accounts')
     if not args.demo and store.has_mode('demo'):
