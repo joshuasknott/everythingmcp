@@ -19,6 +19,24 @@ RETAIN = 86400
 APPROVE_FOR = 900
 
 
+@contextmanager
+def service_lease(path):
+    """Recovery must never mistake another running broker for a crashed one."""
+    lease = Path(str(Path(path).resolve())+'.hitch-lock')
+    with lease.open('a+b') as handle:
+        try:
+            if sys.platform == 'win32':
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError('Another Hitch instance is using this database. Close it or use a separate database.') from exc
+        yield
+
+
 def summary(row):
     return {k:row[k] for k in SUMMARY}
 
@@ -29,8 +47,9 @@ def record(db, row, state):
 
 
 def transition(db, row, state, output=None):
-    db.execute('UPDATE hitch_tasks SET state=?,output=?,updated_at=unixepoch() WHERE id=?',
-               (state, output, row['id']))
+    db.execute("""UPDATE hitch_tasks SET state=?,output=?,updated_at=unixepoch(),
+                  started_at=CASE WHEN ?='running' THEN unixepoch() ELSE started_at END WHERE id=?""",
+               (state, output, state, row['id']))
     record(db, row, state)
     if row['kind'] == 'agent' and state not in BUSY:
         db.execute(f"""UPDATE hitch_tasks SET state='cancelled', updated_at=unixepoch()
@@ -46,7 +65,7 @@ def find_task(db, task_id, grant_id=None):
 
 
 def approval_deadline(row):
-    return min(row['expires'], row['created_at'] + APPROVE_FOR)
+    return min(row['expires'], row['review_until'])
 
 
 class Runtime:
@@ -114,9 +133,9 @@ class Runtime:
                             active[i].set()
                     if cycles % 20 == 0:
                         db.execute("""UPDATE hitch_tasks SET state='expired',updated_at=unixepoch()
-                                      WHERE state='awaiting_approval' AND created_at<=unixepoch()-?""", (APPROVE_FOR,))
+                                      WHERE state='awaiting_approval' AND review_until<=unixepoch()""")
                     if cycles % 240 == 0:
-                        for table in ('hitch_tasks','hitch_previews','hitch_receipts'):
+                        for table in ('hitch_tasks','hitch_previews','hitch_receipts','hitch_retired'):
                             db.execute(f"""DELETE FROM {table} WHERE expires<=unixepoch()
                                 OR grant_id NOT IN (SELECT id FROM active_grants)""")
             except Exception:
@@ -164,7 +183,8 @@ class Runtime:
             rows = db.execute(f"""SELECT t.*, g.name AS grant_name FROM hitch_tasks t JOIN active_grants g
                 ON t.grant_id=g.id WHERE t.expires>unixepoch()
                 ORDER BY t.state IN {BUSY_SQL} DESC, t.rowid DESC LIMIT 100""").fetchall()
-        return [dict(self._details(row, owner=True), grant_name=row['grant_name']) for row in rows]
+        return [dict(self._details(row, owner=True), grant_name=row['grant_name'], grant_id=row['grant_id'])
+                for row in rows]
 
     def tasks(self, grant):
         with self.store.db() as db:
@@ -195,12 +215,15 @@ class Runtime:
         if not self.enabled or self.closed.is_set():
             raise Denied('Delegation is unavailable on this service')
         task_id = key()
-        request_key = args.get('request_id')
+        request_key = digest(args['request_id']) if args.get('request_id') else None
         fingerprint = digest(encode([kind, args, parent, retry]))
         with self.store.db() as db:
             db.execute('BEGIN IMMEDIATE')
             access = requests.permitted(db, grant)
             if request_key:
+                if db.execute('SELECT 1 FROM hitch_retired WHERE grant_id=? AND digest=? AND expires>unixepoch()',
+                              (grant['id'],request_key)).fetchone():
+                    raise ValueError('Previous request retired after an access change. Check its outcome before retrying.')
                 existing = db.execute('SELECT * FROM hitch_tasks WHERE grant_id=? AND request_key=?',
                                       (grant['id'], request_key)).fetchone()
                 if existing:
@@ -209,8 +232,11 @@ class Runtime:
                     if existing['expires'] <= time.time():
                         raise ValueError('This request has expired')
                     return self._details(existing)
+            review_until = int(time.time()) + APPROVE_FOR
             if parent:
-                self._parent(db, grant, parent, args['tool_id'])
+                parent_row = self._parent(db, grant, parent, args['tool_id'])
+                timeout = registry.catalog(db)[0][parent_row['target']]['timeout']
+                review_until = min(review_until, parent_row['started_at'] + timeout)
             if retry:
                 old = find_task(db, retry, grant['id'])
                 if old['state'] not in ('interrupted', 'failed') or old['parent'] or args.get('confirm') is not True:
@@ -232,10 +258,10 @@ class Runtime:
             state = 'awaiting_approval' if permission == 'ask' or args.get('review') else 'queued'
             expires = min(grant['ends_at'] or 2**62, int(time.time())+RETAIN)
             db.execute("""INSERT INTO hitch_tasks
-                (id,grant_id,kind,target,label,model,parent,state,expires,request_key,fingerprint,payload)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (id,grant_id,kind,target,label,model,parent,state,expires,request_key,fingerprint,payload,review_until)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (task_id, grant['id'], kind, target, label, model, parent, state, expires, request_key,
-                 fingerprint, seal(self.store, 'task:'+task_id, payload)))
+                 fingerprint, seal(self.store, 'task:'+task_id, payload), min(expires, review_until)))
             row = find_task(db, task_id, grant['id'])
             record(db, row, state)
         if state == 'queued':
@@ -362,6 +388,7 @@ class Runtime:
         payload = open_data(self.store, 'task:'+parent, row['payload'])
         if tool_id not in permitted or tool_id not in payload['tools']:
             raise Denied('This tool was not delegated for this task')
+        return row
 
     @contextmanager
     def _bridge(self, grant, parent, ids, tools, cancel):

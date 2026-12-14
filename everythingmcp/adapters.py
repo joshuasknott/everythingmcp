@@ -42,6 +42,7 @@ class Gmail:
         else:
             date=str(x.get('date') or x.get('receivedDateTime') or h.get('date') or '')
         return item(x['id'],subject,body,date,'email',sender=sender,reply_to=reply_to,thread=x.get('threadId',''),message_id=h.get('message-id',x.get('messageId','')),
+                    url=x.get('webLink') or x.get('webViewLink') or '',
                     _containers=x.get('labelIds'), _snippet=x.get('snippet'))
     def read(self,t,i):
         from .google_mcp import call_google_mcp

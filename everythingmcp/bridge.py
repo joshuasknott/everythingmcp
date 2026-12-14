@@ -23,7 +23,7 @@ def main():
             return {}
         if method not in ('tools/list', 'tools/call'):
             raise ValueError()
-        client = http.client.HTTPConnection('127.0.0.1', port, timeout=930)
+        client = http.client.HTTPConnection('127.0.0.1', port, timeout=1530)
         try:
             client.request('POST', '/bridge', json.dumps(dict(method=method, params=params)),
                            {'Authorization':'Bearer ' + ticket, 'Content-Type':'application/json'})

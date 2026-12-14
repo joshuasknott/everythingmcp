@@ -50,6 +50,7 @@ class Sharing(unittest.TestCase):
             upgraded = Store(original, self.key, demo=True)
             grant = upgraded.auth('legacy')
             self.assertEqual(grant['access'], {})
+            self.assertFalse(grant['receipts'])
             self.assertEqual(grant['permissions'], ['read'])
             self.assertEqual(grant['restrictions'], {'demo-work-gmail':['INBOX']})
             self.assertEqual(upgraded.profiles(), [{'name':'Previous','accounts':['demo-work-gmail']}])
@@ -86,3 +87,29 @@ class Sharing(unittest.TestCase):
         self.assertEqual(self.store.profiles(), [])
         with self.assertRaises(Denied):
             self.store.auth(grant['token'])
+
+    def test_disconnect_preserves_remaining_profile_and_detects_mode_without_accounts(self):
+        self.store.save_profile('Template',['demo-work-gmail','demo-personal-gmail'],['read'],
+                                {'demo-work-gmail':['INBOX']}, access=self.access)
+        self.store.disconnect('demo-work-gmail')
+        profile, = self.store.profiles()
+        self.assertEqual(profile['accounts'],['demo-personal-gmail'])
+        self.assertEqual(profile['restrictions'],{})
+        self.assertEqual(profile['access'],self.access)
+        for a in self.store.accounts():
+            self.store.disconnect(a['id'])
+        self.assertTrue(self.store.has_mode('demo'))
+        self.assertFalse(self.store.has_mode('live'))
+        self.assertFalse(self.store.profiles()[0]['permissions'])
+        from everythingmcp.desktop import LocalServer
+        with self.assertRaises(RuntimeError):
+            LocalServer(self.path, self.key, port=0, demo=False)
+
+    def test_only_one_recovery_coordinator(self):
+        from everythingmcp.tasks import service_lease
+        with service_lease(self.path):
+            with self.assertRaisesRegex(RuntimeError, 'Another Hitch'):
+                with service_lease(self.path):
+                    self.fail('unexpected reuse')
+        with service_lease(self.path):
+            pass

@@ -166,3 +166,12 @@ class Tasks(unittest.TestCase):
         self.assertEqual(self.browser.post('/mcp',json={},
             headers={'Authorization':'Bearer '+self.small['token']}).status_code,401)
         self.assertTrue(self.rpc('search',query='checkout')['items'])
+
+    def test_changed_sharing_cannot_replay_a_previous_request(self):
+        args=dict(prompt='Retired',request_id='do-not-send-again')
+        task=self.rpc('start_agent',**args)
+        self.assertEqual(self.rpc('task_status',id=task['id'],wait_seconds=2)['state'],'completed')
+        self.manage('set_access',id=self.client['id'],access={**self.access,'default_model':''},confirm=True)
+        self.assertEqual(self.rpc('list_tasks'),[])
+        self.assertIn('retired',self.rpc('start_agent',denied=True,**args))
+        self.assertNotIn(b'do-not-send-again',self.path.read_bytes())

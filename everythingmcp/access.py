@@ -57,15 +57,15 @@ def validate_policy(db, accounts, permissions, restrictions=None, duration=0, ac
 
 def new_grant(db, grant_id, name, digest, policy, origin):
     db.execute(
-        """INSERT INTO grants(id,name,digest,accounts,permissions,restrictions,ends_at,origin,created_at,access)
-           VALUES(?,?,?,?,?,?,unixepoch()+NULLIF(?,0),?,unixepoch(),?)""",
+        """INSERT INTO grants(id,name,digest,accounts,permissions,restrictions,ends_at,origin,created_at,access,receipts)
+           VALUES(?,?,?,?,?,?,unixepoch()+NULLIF(?,0),?,unixepoch(),?,1)""",
         (grant_id, name, digest, json.dumps(policy["accounts"]), json.dumps(policy["permissions"]),
          json.dumps(policy["restrictions"]), policy["duration"], origin, encode(policy.get("access", {}))),
     )
 
 
 def decode_grant(row):
-    return {"id": row["id"], "ends_at": row["ends_at"],
+    return {"id": row["id"], "ends_at": row["ends_at"], "receipts": bool(row["receipts"]),
             **{key: json.loads(row[key]) for key in ("accounts", "permissions", "restrictions", "access")}}
 
 

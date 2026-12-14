@@ -3,8 +3,8 @@ from cryptography.fernet import Fernet
 from .store import Store,Denied
 from .access import LIMITS
 from . import clients, registry, management, mcp_tools
-from .tasks import Runtime
-from contextlib import asynccontextmanager
+from .tasks import Runtime, service_lease
+from contextlib import asynccontextmanager, nullcontext
 from .upstream import load_catalog
 from .adapters import ProviderError,CAPABILITIES
 
@@ -337,11 +337,13 @@ def _consent_unlocked_form(store,error_message=None,*,delegation=False):
                  f'<label class="field">Access duration<select name="duration">{choices}</select></label>')
 
     read_html=''.join(_consent_op_choice(op,desc,checked=True,disabled=False) for op,desc in _READ_OPS)
-    write_disabled=not store.live_writes
+    write_disabled=not store.live_writes and not store.demo
     write_html=''.join(_consent_op_choice(op,desc,checked=False,disabled=write_disabled) for op,desc in _WRITE_OPS)
     note=(
         'Write proposals (reply, comment) are disabled in read-only mode. Restart with --enable-live-writes to allow owner-approved write proposals.'
         if write_disabled else
+        'Demo mode simulates approved replies and comments. Nothing is sent to real providers.'
+        if store.demo else
         'Reply and comment permissions only create pending proposals. The deployment owner must still approve every write before anything is sent.'
     )
     parts.append(
@@ -758,9 +760,10 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
     ]
     @asynccontextmanager
     async def lifespan(app):
-        runtime.start()
-        try: yield
-        finally: await run_in_threadpool(runtime.close)
+        with service_lease(store.path) if runtime.enabled else nullcontext():
+            runtime.start()
+            try: yield
+            finally: await run_in_threadpool(runtime.close)
     app=Starlette(routes=routes,lifespan=lifespan)
     app.state.auth=auth
     app.state.runtime=runtime

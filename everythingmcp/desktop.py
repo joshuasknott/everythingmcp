@@ -145,6 +145,8 @@ class LocalServer:
             if Path(db).exists():
                 _verify_db_and_key(db,self.key)
             self.store = Store(str(db), self.key, demo=demo, catalog=catalog, live_writes=live_writes and not demo)
+            if demo and self.store.has_mode('live'):
+                raise RuntimeError('Use a separate database for the demo')
             if demo:
                 self.store.seed()
             elif self.store.has_mode('demo'):

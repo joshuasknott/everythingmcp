@@ -67,7 +67,7 @@ def definitions(grant, runtime):
             if name == 'invoke_tool' and not access.get('tools'):
                 continue
             yield spec
-    if {'reply', 'comment'}.intersection(grant['permissions']):
+    if grant.get('receipts') and {'reply', 'comment'}.intersection(grant['permissions']):
         yield from ACTIONS
 
 

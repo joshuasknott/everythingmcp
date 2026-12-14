@@ -18,11 +18,14 @@ class Store:
         self.demo=bool(demo); self.live_writes=bool(live_writes)
         with self.db() as c:
             version=c.execute('PRAGMA user_version').fetchone()[0]
-            if version>4: raise RuntimeError('Database schema is newer than this server')
+            if version>5: raise RuntimeError('Database schema is newer than this server')
             c.executescript(pathlib.Path(__file__).with_name('schema.sql').read_text(encoding='utf-8'))
             if version<2: c.executescript((pathlib.Path(__file__).parent/'migrations'/'002_mcp_oauth.sql').read_text(encoding='utf-8'))
             if version<3: c.executescript((pathlib.Path(__file__).parent/'migrations'/'003_access.sql').read_text(encoding='utf-8'))
             if version<4: c.executescript((pathlib.Path(__file__).parent/'migrations'/'004_hitch.sql').read_text(encoding='utf-8'))
+            if version<5:
+                c.create_function('hitch_digest', 1, digest)
+                c.executescript((pathlib.Path(__file__).parent/'migrations'/'005_safety.sql').read_text(encoding='utf-8'))
             if team_policy is not None:
                 c.execute('BEGIN IMMEDIATE')
                 for row in c.execute("SELECT * FROM active_grants").fetchall():
@@ -55,7 +58,10 @@ class Store:
                 self.revision=uid()
         finally: c.close()
     def has_mode(self,mode):
-        with self.db() as c: return bool(c.execute('SELECT 1 FROM accounts WHERE mode=? LIMIT 1',(mode,)).fetchone())
+        with self.db() as c:
+            if c.execute('SELECT 1 FROM accounts WHERE mode=? LIMIT 1',(mode,)).fetchone(): return True
+            return any(('demo' if json.loads(row['public'])['kind']=='demo' else 'live') == mode
+                       for row in c.execute('SELECT public FROM hitch_connections'))
     def seed(self):
         with self.db() as c:
             for id,provider,label,identity in [('demo-work-gmail','gmail','Work Gmail','work@example.test'),('demo-personal-gmail','gmail','Personal Gmail','personal@example.test'),('demo-gdrive','gdrive','Work Drive','work@example.test'),('demo-gcalendar','gcalendar','Work Calendar','work@example.test'),('demo-outlook','outlook','Work Outlook','work@outlook.example.test'),('demo-github','github','Work GitHub','demo-dev'),('demo-offline','outlook','Offline test account','offline@example.test')]:
@@ -115,8 +121,15 @@ class Store:
                         (json.dumps(accts),json.dumps(limits),not accts,empty,g['id']))
                     c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,'access','removed')",(g['id'],account_id))
             for row in c.execute('SELECT * FROM profiles').fetchall():
-                if account_id in json.loads(row['settings'])['accounts']:
+                settings=json.loads(row['settings'])
+                if account_id not in settings['accounts']: continue
+                settings['accounts'].remove(account_id)
+                settings.get('restrictions',{}).pop(account_id,None)
+                if not settings['accounts']: settings['permissions']=[]
+                if not settings['accounts'] and not settings.get('access'):
                     c.execute('DELETE FROM profiles WHERE name=?',(row['name'],))
+                else:
+                    c.execute('UPDATE profiles SET settings=? WHERE name=?',(json.dumps(settings),row['name']))
             c.execute('DELETE FROM accounts WHERE id=?',(account_id,))
             c.execute('INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,?,?)',('owner',account_id,'disconnect','deleted'))
         with self.db() as c:
@@ -292,7 +305,8 @@ class Store:
             c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES(?,?,?,'proposed')",(g['id'],id,action))
         return {'proposal_id':p,'item':x,'action':action,'body':body,'sender':preview['sender'],
                 'from_identity':a['identity'],'recipient':preview['recipient'],'expires':expires,
-                'state':'pending','status':'Awaiting owner review in Hitch. Poll action_status with this proposal_id.'}
+                'state':'pending','status':'Awaiting owner review in Hitch.' +
+                (' Poll action_status with this proposal_id.' if g.get('receipts') else '')}
     def action_receipt(self,g,proposal_id,wait=0,*,cancel=False):
         deadline=time.monotonic()+wait
         while True:
@@ -336,7 +350,7 @@ class Store:
                 try:
                     if current['native_id']!=p['native_id'] or not allowed_item(g,a,current):
                         raise ProviderError('Target outside policy')
-                    current_preview=self._preview(p['action'],current,'live')
+                    current_preview=self._preview(p['action'],self._decorate(a,current),'live')
                 except ProviderError:
                     outcome='target_unverified'
                 else:
@@ -388,7 +402,7 @@ class Store:
         counts={}
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
-            for table in ('hitch_tasks','hitch_previews','hitch_receipts'):
+            for table in ('hitch_tasks','hitch_previews','hitch_receipts','hitch_retired'):
                 count=c.execute(f"""DELETE FROM {table} WHERE expires<=?
                     OR grant_id NOT IN (SELECT id FROM active_grants)""",(now_ts,)).rowcount
                 if count: counts[table]=count

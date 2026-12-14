@@ -16,6 +16,7 @@ desktop/*.egg-info/
 *.pem
 *.pfx
 *.hitch-private.json
+*.hitch-lock
 *.egg-info/
 .ruff_cache/
 .pytest_cache/

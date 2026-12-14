@@ -72,7 +72,8 @@ class Teams(Microsoft):
             body = html.unescape(re.sub("<[^>]+>", " ", body)).strip()
         sender = ((message.get("from") or {}).get("user") or {}).get("displayName", "Teams")
         return item(chat_id + "/" + message["id"], "Chat with " + sender, body,
-                    message.get("createdDateTime"), "chat", sender=sender, _containers=[chat_id])
+                    message.get("createdDateTime"), "chat", sender=sender, url=message.get('webUrl',''),
+                    _containers=[chat_id])
 
     def search(self, token, q, cursor):
         chats, nxt = self.page(token, "/me/chats?$top=4", cursor, "/me/chats?")
@@ -115,7 +116,7 @@ class Slack(ReadOnly):
     def convert(channel, msg):
         ts = msg["ts"]
         return item(channel + "/" + ts, "Message in " + channel, msg.get("text"), iso(ts),
-                    "chat", sender=msg.get("user", ""), _containers=[channel])
+                    "chat", sender=msg.get("user", ""), url=msg.get('permalink',''), _containers=[channel])
 
     def search(self, token, q, cursor):
         page = int(cursor or 1)

@@ -172,7 +172,13 @@ async def approvals(lab, browser, call, proposals):
     assert task['state']=='awaiting_approval'
     assert task['approval_url']==lab.base+'/#activity'
     assert task['id'] in [i['id'] for i in lab.owner('snapshot')['hitch']['tasks'] if i.get('prompt')=='Review my customer reply.']
-    lab.owner('task_decision',id=task['id'],decision='approve')
+    page = await open_owner(browser,lab,'activity')
+    pending = page.locator('#pending-list [data-task-id="'+task['id']+'"]')
+    await pending.get_by_role('button',name='Review task').click()
+    await expect(page.locator('#confirm-dialog')).to_contain_text('Review my customer reply.')
+    await page.locator('#confirm-dialog-ok').click()
+    await expect(pending).to_have_count(0)
+    await page.close()
     final = await poll(call,task)
     assert 'Draft:' in final['result']['text']
     note('Mobile owner review approved one simulated reply. The original client received sent, rejected and withdrawn states.')

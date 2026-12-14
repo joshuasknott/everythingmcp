@@ -43,7 +43,7 @@ def preview(store, grant, sources):
         excerpt = source.get('excerpt', text[:600])
         if not excerpt or not excerpt.strip() or len(excerpt) > 4000 or excerpt not in text:
             raise ValueError('Choose a verbatim excerpt from the item body of up to 4,000 characters')
-        shared = {k:item[k] for k in ('provider','account_label','native_id','title')}
+        shared = {k:item[k] for k in ('provider','account_id','account_label','native_id','title')}
         link = item.get('url')
         if link and urlsplit(link).scheme == 'https':
             shared['url'] = link
