@@ -23,6 +23,12 @@
     else form.append(errorEl);
   }
 
+  // Read defaults apply only when the owner shares an account. A tool-only
+  // connection must never request account permissions from the broker.
+  form.addEventListener('formdata', ({formData}) => {
+    if (!formData.has('account')) formData.delete('permission');
+  });
+
   form.addEventListener('submit', event => {
     const submitter = event.submitter;
     if (!submitter || submitter.value !== 'approve') {
@@ -49,7 +55,7 @@
       event.preventDefault();
       errorEl.textContent = !hasAccount
         ? 'Select at least one account, agent or tool, or choose Deny access.'
-        : 'Select at least one operation (Search or Read) to authorize this client.';
+        : 'Select at least one operation for the accounts you chose.';
       errorEl.hidden = false;
       const target = !hasAccount ? accountInputs[0] || connections[0] : permInputs[0];
       if (target) target.focus();

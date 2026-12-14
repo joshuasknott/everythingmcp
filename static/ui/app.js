@@ -1654,7 +1654,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     if (state.status?.team) durationField.append(el('small', 'Team policy limits access to approved connectors and time-limited read-only grants.', 'field-hint'));
     const settings = () => {
       const accounts = [...form.querySelectorAll('[name="grant-account"]:checked:not(:disabled)')].map(i => i.value);
-      const permissions = [...form.querySelectorAll('[name="grant-perm"]:checked')].map(i => i.value);
+      const permissions = [...form.querySelectorAll('[name="grant-perm"]:checked:not(:disabled)')].map(i => i.value);
       const restrictions = {};
       for (const account of accounts) {
         const value = limitInputs.get(account)?.value.trim();

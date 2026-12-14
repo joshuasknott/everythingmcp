@@ -768,6 +768,9 @@ class Browser(unittest.TestCase):
 
     def test_consent_oauth_flow_and_mobile(self):
         store, srv = self._start_server(demo=True, seed=True)
+        read_store, read_srv = self._start_server(demo=False, seed=False)
+        with mock.patch.object(read_store.adapter('github'), 'identity', return_value='read-only-user'):
+            read_store.connect('github', 'Read only', 'isolated-test-credential')
         _, write_srv = self._start_server(demo=False, live_writes=True, seed=True)
         cb_srv = ThreadingHTTPServer(("127.0.0.1", 0), _CallbackHandler)
         self.addCleanup(cb_srv.server_close)
@@ -808,8 +811,10 @@ class Browser(unittest.TestCase):
         expect(page.locator(".consent-groups")).to_contain_text("Work Gmail")
         expect(page.locator('input[name="permission"][value="search"]')).to_be_checked()
         expect(page.locator('input[name="permission"][value="read"]')).to_be_checked()
-        expect(page.locator('input[name="permission"][value="reply"]')).to_be_disabled()
-        expect(page.locator('input[name="permission"][value="comment"]')).to_be_disabled()
+        for op in ('reply', 'comment'):
+            control = page.locator(f'input[name="permission"][value="{op}"]')
+            expect(control).to_be_enabled()
+            expect(control).not_to_be_checked()
 
         # 0 accounts selected -> client-side validation error without submitting
         page.get_by_role("button", name="Authorize selected access").click()
@@ -839,6 +844,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(q["iss"], [srv.base + "/"])
         self.assertEqual(len(store.grants()), 1)
         self.assertEqual(json.loads(store.grants()[0]["accounts"]), ["demo-work-gmail"])
+        self.assertCountEqual(json.loads(store.grants()[0]["permissions"]), ["search", "read"])
 
         # Deny flow
         deny_url, deny_state = _create_consent_request(srv.base, callback_redirect, "Playwright OAuth Deny")
@@ -852,11 +858,54 @@ class Browser(unittest.TestCase):
         self.assertEqual(q_deny["state"], [deny_state])
         self.assertEqual(len(store.grants()), 1)
 
+        # A second OAuth client can share one tool without any account access.
+        with httpx.Client(base_url=srv.base, trust_env=False) as client:
+            client.post('/api/owner/demo_setup', json={},
+                        headers={'Origin': srv.base, 'Authorization': 'Bearer ' + OWNER}).raise_for_status()
+        tool_url, _ = _create_consent_request(srv.base, callback_redirect, "Tool only")
+        page.goto(tool_url)
+        expect(page.locator('body')).not_to_contain_text('test_checkout')
+        page.locator('input[name="owner_token"]').fill(OWNER)
+        page.get_by_role("button", name="Unlock consent").click()
+        expect(page.locator('input[name="agent"]:checked, input[name="tool"]:checked')).to_have_count(0)
+        tool = page.locator('input[name="tool"]').first
+        tool_id = tool.input_value()
+        tool.check()
+        self._assert_no_mobile_overflow(page)
+        with page.expect_request(lambda r: r.url.endswith('/consent') and r.method == 'POST') as submit:
+            page.get_by_role("button", name="Authorize selected access").click()
+        self.assertNotIn("permission", parse_qs(submit.value.post_data))
+        page.wait_for_url(callback_redirect + "**")
+        grant = store.grants()[0]
+        self.assertEqual(json.loads(grant['accounts']), [])
+        self.assertEqual(json.loads(grant['permissions']), [])
+        self.assertEqual(grant['access']['tools'], {tool_id: 'ask'})
+        self.assertFalse(grant['access'].get('agents'))
+        self.assertFalse(grant['access'].get('agent_tools'))
+
+        # Read-only live settings omit writes from both the form POST and the saved grant.
+        read_url, _ = _create_consent_request(read_srv.base, callback_redirect, "Read-only client")
+        page.goto(read_url)
+        page.locator('input[name="owner_token"]').fill(OWNER)
+        page.get_by_role("button", name="Unlock consent").click()
+        page.locator('input[name="account"]').check()
+        for op in ('reply', 'comment'):
+            control = page.locator(f'input[name="permission"][value="{op}"]')
+            expect(control).to_be_disabled()
+            expect(control).not_to_be_checked()
+        with page.expect_request(lambda r: r.url.endswith('/consent') and r.method == 'POST') as submit:
+            page.get_by_role("button", name="Authorize selected access").click()
+        self.assertCountEqual(parse_qs(submit.value.post_data)['permission'], ['search', 'read'])
+        page.wait_for_url(callback_redirect + "**")
+        self.assertCountEqual(json.loads(read_store.grants()[0]['permissions']), ['search', 'read'])
+
         # Write operations enabled when live_writes=True
         write_url, _ = _create_consent_request(write_srv.base, callback_redirect, "Playwright Write Opt-In")
         page.goto(write_url, wait_until="networkidle")
         page.locator('input[name="owner_token"]').fill(OWNER)
         page.get_by_role("button", name="Unlock consent").click()
-        expect(page.locator('input[name="permission"][value="reply"]')).to_be_enabled()
-        expect(page.locator('input[name="permission"][value="comment"]')).to_be_enabled()
+        for op in ('reply', 'comment'):
+            control = page.locator(f'input[name="permission"][value="{op}"]')
+            expect(control).to_be_enabled()
+            expect(control).not_to_be_checked()
         self._assert_no_browser_storage(page)
