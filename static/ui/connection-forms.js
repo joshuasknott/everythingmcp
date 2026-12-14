@@ -290,6 +290,12 @@ function review(label, config, isAgent) {
   }
   add('Timeout', (config.timeout ?? 60) + ' seconds');
   const nodes = [details];
+  if (config.kind === 'local') {
+    add('Description', config.description);
+    const schema = el('details', undefined, 'tool-schema');
+    schema.append(el('summary', 'Input schema'), el('pre', JSON.stringify(config.input_schema, null, 2)));
+    nodes.push(schema);
+  }
   if (local) nodes.push(el('p', (config.kind === 'stdio' ? 'Hitch will start this program now. ' : '') +
     'This program runs with your user permissions. Even with a temporary home, it can access local files, tools and saved logins in the system keychain. Check the identity and trust the program before sharing.', 'alert-warning'));
   if (isAgent) nodes.push(el('p', 'Tasks may send data to the provider and incur charges. Check spending limits on the account before sharing this profile.', 'alert-warning'));

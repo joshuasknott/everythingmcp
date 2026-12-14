@@ -982,7 +982,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       } else if (p.configured) {
         statusBanner.textContent = p.name + ' OAuth is configured and ready.';
       } else {
-        statusBanner.textContent = 'Env setup needed: set ' + p.env_vars.join(' and ') + ' before starting Hitch to enable ' + p.name + ' OAuth.';
+        statusBanner.textContent = 'Set ' + p.env_vars.join(' and ') + ' before starting Hitch to enable ' + p.name + ' OAuth.';
       }
       detailMount.append(statusBanner);
 
@@ -1016,10 +1016,12 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       cbHead.append(copyCbBtn);
       cbBox.append(cbHead, cbPre);
       if (p.prefix === 'GOOGLE') {
-        cbBox.append(el('span', 'Google MCP mode: ' + (readiness.google_mcp_mode || 'default'), 'field-hint'));
+        cbBox.append(el('span', 'Google MCP mode · ' + (readiness.google_mcp_mode || 'default'), 'field-hint'));
       }
+      const scopes = el('span', undefined, 'field-hint');
       if (!p.manual_only) {
-        cbBox.append(el('span', 'Requested permissions · ' + p.read_scopes.join(', '), 'field-hint'));
+        scopes.setAttribute('aria-live', 'polite');
+        cbBox.append(scopes);
         detailMount.append(cbBox);
       }
 
@@ -1038,6 +1040,14 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
       const writeCheck = el('input');
       writeCheck.type = 'checkbox';
       writeCheck.disabled = writeDisabled;
+      function updateRequestedScopes() {
+        if (p.manual_only) return;
+        const requested = [...p.read_scopes];
+        if (!writeCheck.disabled && writeCheck.checked && p.write_scope) requested.push(p.write_scope);
+        scopes.textContent = 'Requested permissions · ' + requested.join(', ');
+      }
+      writeCheck.addEventListener('change', updateRequestedScopes);
+      updateRequestedScopes();
       const writeText = el('span', undefined, 'check-tile-text');
       writeText.append(el('strong', 'Enable write proposals (reply / comment)'));
       writeText.append(
@@ -1046,7 +1056,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
           !p.supports_write
             ? p.name + ' adapter supports search and read only.'
             : !readiness.live_writes
-              ? 'Disabled in read-only beta. Start with --enable-live-writes to allow owner-approved proposals.'
+              ? 'Start Hitch with --enable-live-writes to allow owner-approved proposals.'
               : 'Even with this enabled, every reply or comment requires manual approval.'
         )
       );
@@ -1181,7 +1191,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     }
     category.addEventListener('change', filterProviders);
     filter.addEventListener('input', filterProviders);
-    body.append(el('p', 'Choose a connector and review its permissions. Connecting adds an account here. Each AI client still needs a separate grant.', 'field-hint'),
+    body.append(el('p', 'Choose a connector and review its permissions. Share the account with each app separately.', 'field-hint'),
       category, filter, pickerGrid, detailMount);
     drawSelected();
   }
@@ -1291,7 +1301,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
         configure.addEventListener('click', async () => {
           const confirmed = await askConfirm({
             title: 'Configure ' + client.name + '?',
-            bodyNodes: [el('p', 'Add ' + endpointUrl + ' to your user settings in ' + client.file + '. Existing server entries stay in place. You choose accounts later during OAuth consent.')],
+            bodyNodes: [el('p', 'Add ' + endpointUrl + ' to your user settings in ' + client.file + '. Existing server entries stay in place. Choose accounts, agents and tools during sign-in.')],
             confirmText: 'Add endpoint'
           });
           if (!confirmed) return;
@@ -1634,8 +1644,8 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject } from
     const opsMeta = [
       { id: 'search', title: 'search', sub: 'Search across selected accounts', defaultChecked: true, disabled: false },
       { id: 'read', title: 'read', sub: 'Open full item contents', defaultChecked: true, disabled: false },
-      { id: 'reply', title: 'reply', sub: writeBlocked ? 'Disabled in live read-only beta' : 'Propose email replies (requires approval)', defaultChecked: false, disabled: writeBlocked },
-      { id: 'comment', title: 'comment', sub: writeBlocked ? 'Disabled in live read-only beta' : 'Propose GitHub comments (requires approval)', defaultChecked: false, disabled: writeBlocked }
+      { id: 'reply', title: 'reply', sub: writeBlocked ? 'Disabled in read-only mode' : 'Propose email replies (requires approval)', defaultChecked: false, disabled: writeBlocked },
+      { id: 'comment', title: 'comment', sub: writeBlocked ? 'Disabled in read-only mode' : 'Propose GitHub comments (requires approval)', defaultChecked: false, disabled: writeBlocked }
     ];
     for (const op of opsMeta) {
       const label = el('label', undefined, 'check-tile' + (op.disabled ? ' is-disabled' : ''));
