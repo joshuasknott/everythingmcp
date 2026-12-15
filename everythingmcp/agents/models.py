@@ -1,34 +1,14 @@
 """One-shot API calls. No remote tools, retries, ambient cookies or saved conversations."""
 import asyncio
-import json
 from urllib.parse import quote
 
 import httpx
 
+from .catalogue import check
+from .endpoints import PROVIDERS
+from .inference import inference
+from .network import read_json as _json
 from .profiles import AgentCancelled, AgentError, api_model_id, valid_id
-
-
-async def _json(client, method, path, body=None):
-    async with client.stream(method, path, json=body) as response:
-        if response.status_code != 200:
-            raise AgentError({
-                400: 'Provider rejected the model or request. Check the model and output limit.',
-                401: 'Provider sign-in failed. Check your API key and try again.',
-                403: 'The API key lacks access. Check model and project permissions.',
-                404: 'The selected model or endpoint is unavailable for this profile.',
-                429: 'Provider quota or rate limit reached. Check spending limits before retrying.',
-            }.get(response.status_code, 'Provider request failed. Check service health.'))
-        if response.headers.get('content-encoding', 'identity').lower() != 'identity':
-            raise AgentError('Unexpected provider response encoding')
-        data = bytearray()
-        async for part in response.aiter_bytes():
-            data.extend(part)
-            if len(data) > 2_000_000:
-                raise AgentError('Provider response was too large')
-        obj = json.loads(data)
-        if not isinstance(obj, dict):
-            raise AgentError('Unexpected provider response')
-        return obj
 
 
 def _result(reply, openai):
@@ -110,6 +90,8 @@ async def _local_chat(profile, prompt, emit, cancel):
 async def _call(profile, prompt, emit, cancel):
     if profile['kind'] == 'local_chat':
         return await _local_chat(profile, prompt, emit, cancel)
+    if profile['kind'] in PROVIDERS:
+        return await inference(profile, prompt, emit, cancel)
     openai = profile['kind'] == 'openai'
     model, limit = profile['model'], profile['max_output_tokens']
     headers = {'Authorization': 'Bearer ' + profile['api_key'], 'Accept-Encoding': 'identity',
@@ -122,6 +104,8 @@ async def _call(profile, prompt, emit, cancel):
         emit('progress', 'Checking model access')
         if cancel.is_set():
             raise AgentCancelled('Cancelled before provider lookup')
+        if prompt is None and not model:
+            return await check(profile, client, discovery=True)
         info = await _json(client, 'GET', 'models/' + quote(model, safe=''))
         if not valid_id(info.get('id')):
             raise AgentError('The provider did not confirm the selected model')
@@ -166,7 +150,7 @@ def model_call(profile, prompt, emit, cancel):
         error = errors.exceptions[0]
         if isinstance(error, AgentError):
             raise error from None
-        if isinstance(error, httpx.HTTPError):
+        if isinstance(error, (OSError, httpx.HTTPError)):
             raise AgentError('Provider connection failed. Check service health and usage before retrying.') from None
         raise AgentError('Unexpected provider response') from None
     except TimeoutError:

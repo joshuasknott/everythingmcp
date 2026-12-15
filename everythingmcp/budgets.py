@@ -8,9 +8,10 @@ import json
 import re
 
 from .registry import key, encode
+from .agents.endpoints import PAID_APIS
 
 ROUTES = ('research', 'coding', 'browser', 'review', 'writing', 'general')
-APIS = ('openai', 'anthropic')
+APIS = ('openai', 'anthropic', *PAID_APIS)
 MONTH = "unixepoch(?,'unixepoch','start of month')"
 MICRO = 1_000_000
 

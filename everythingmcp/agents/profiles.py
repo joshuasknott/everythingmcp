@@ -4,6 +4,7 @@ import os
 import re
 
 from .process import _path, validate_command
+from . import endpoints
 
 
 CATALOG = [
@@ -11,12 +12,13 @@ CATALOG = [
      'guide': 'Use a trusted local ACP v1 executable with its own login and working folder.'},
     {'kind': 'docker_acp', 'name': 'Offline ACP in Docker', 'supports_tools': False,
      'guide': 'Use a trusted local Linux image that runs an ACP v1 agent from its entry point. Each session starts offline without host folders, credentials or shared tools.'},
-    {'kind': 'openai', 'name': 'OpenAI Responses', 'supports_tools': False,
+    {'kind': 'openai', 'name': 'OpenAI Responses', 'supports_tools': False, 'discovery': True,
      'guide': 'Use an API project key with model access. This bills the API project separately from Codex.'},
-    {'kind': 'anthropic', 'name': 'Claude Messages', 'supports_tools': False,
+    {'kind': 'anthropic', 'name': 'Claude Messages', 'supports_tools': False, 'discovery': True,
      'guide': 'Use a Claude Developer API key scoped to one workspace and a model available there.'},
     {'kind': 'local_chat', 'name': 'Local model', 'supports_tools': False,
      'guide': 'Use a trusted llama.cpp-compatible server on this computer. The server controls how it handles your prompts.'},
+    *endpoints.PROVIDERS.values(),
 ]
 
 
@@ -44,21 +46,24 @@ def api_model_id(value):
 
 
 def validate_profile(profile, *, discovering=False):
-    if not isinstance(profile, dict) or profile.get('kind') not in ('acp', 'docker_acp', 'openai', 'anthropic', 'local_chat'):
+    if not isinstance(profile, dict) or profile.get('kind') not in tuple(p['kind'] for p in CATALOG):
         raise ValueError('Choose a supported agent or model provider')
     kind = profile['kind']
     acp = kind == 'acp'
-    local = kind == 'local_chat'
+    provider = endpoints.PROVIDERS.get(kind, {})
+    local = kind == 'local_chat' or 'port' in provider
     fields = {'command', 'args', 'env', 'cwd', 'home', 'auth_method'} if acp else {'api_key', 'max_output_tokens'}
     if kind == 'docker_acp':
         fields = {'command','image'}
     if local:
         fields.add('port')
+    if provider:
+        fields.update(endpoints.extra_fields(kind))
     if set(profile) - fields - {'kind', 'model', 'models', 'timeout'}:
         raise ValueError('Unexpected fields for this agent profile')
     model = profile.get('model', '')
     models = profile.get('models', [])
-    can_omit_model = acp or kind == 'docker_acp' or (local and discovering)
+    can_omit_model = acp or kind == 'docker_acp' or discovering
     if (not isinstance(models, list) or len(models) > 100 or any(not valid_id(m) for m in models)
             or not (valid_id(model) or can_omit_model and model == '' and not models)):
         raise ValueError('Choose a default model and up to 100 allowed model IDs')
@@ -90,14 +95,20 @@ def validate_profile(profile, *, discovering=False):
             raise ValueError('Use an advertised authentication method ID')
         result.update(command=command, args=args.copy(), env=env.copy(), cwd=cwd, home=home, auth_method=method)
     else:
-        if any(not api_model_id(m) for m in result['models']):
+        if provider:
+            result.update(endpoints.settings(profile))
+            if any(not endpoints.model_id(kind, m) for m in result['models']):
+                raise ValueError('Use exact model IDs supported by this provider')
+        elif any(not api_model_id(m) for m in result['models']):
             raise ValueError('Use exact API model IDs')
-        if local:
+        if kind == 'local_chat':
             result['port'] = _integer(profile.get('port', 8080), 1024, 65535, 'local server port')
         key = profile.get('api_key', '')
         if (not isinstance(key, str) or (not local and not key) or not re.fullmatch(r'[!-~]{0,4096}', key)
                 or key.startswith(('emcp_', 'hitch_', 'hbridge_'))):
             raise ValueError('Use a separate provider API key')
+        if key and any(key == m or len(key) >= 8 and key in m for m in result['models']):
+            raise ValueError('Do not use a provider credential as a model ID')
         cap = _integer(profile.get('max_output_tokens', 2048), 16, 64000, 'maximum output tokens')
         result.update(api_key=key, max_output_tokens=cap)
     return result

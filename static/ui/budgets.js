@@ -34,8 +34,9 @@ function fields(...content) {
 }
 
 function budgetForm(ui, agent, view) {
-  const api = {openai:'OpenAI', anthropic:'Claude'}[agent.kind];
   const settings = view.policy;
+  const api = 'provider_usd' in settings && ({openai:'OpenAI', anthropic:'Claude'}[agent.kind] ||
+    ui.state.hitch?.providers?.find(p => p.kind === agent.kind)?.name || agent.kind);
   const form = el('div', undefined, 'stack');
   const info = el('div', undefined, 'stack');
   const stats = el('dl', undefined, 'proposal-meta');

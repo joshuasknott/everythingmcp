@@ -4,6 +4,7 @@ import threading
 
 from .acp import acp_call
 from .docker_acp import docker_call
+from .endpoints import endpoint
 from .models import model_call
 from .profiles import AgentCancelled, AgentError, CATALOG, public_profile, validate_profile
 
@@ -19,7 +20,7 @@ def owner_endpoint(profile):
     """Owner-only probe confirmation details, kept out of grant catalogues."""
     if profile['kind'] == 'local_chat':
         return {'port': profile['port']}
-    return {}
+    return {'endpoint': endpoint(profile)}
 
 
 def _check_output(result, profile, servers):
