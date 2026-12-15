@@ -20,7 +20,7 @@ parser.add_argument('--arguments', default='{}')
 parser.add_argument('--answer', default='Checked the report.')
 parser.add_argument('--wait', type=float, default=0)
 parser.add_argument('--log', type=Path)
-parser.add_argument('--mode', choices=['normal', 'permission', 'legacy', 'no-models', 'refuse', 'auth',
+parser.add_argument('--mode', choices=['normal', 'permission', 'legacy', 'no-models', 'empty-options', 'refuse', 'auth',
                                        'malformed', 'crash', 'wrong-session', 'error', 'stall'],
                     default='normal')
 args = parser.parse_args()
@@ -130,7 +130,7 @@ for line in sys.stdin:
             cancelled.wait(120)
         send(id=ident, result={'protocolVersion': 1, 'agentCapabilities': {},
                                'agentInfo': {'name': args.name, 'version': '1.0'},
-                               'authMethods': [{'id': 'test-key', 'name': 'Test login'},
+                               'authMethods': [{'id': 'devin-browser' if args.mode=='empty-options' else 'test-key', 'name': 'Test login'},
                                                {'id': 'terminal', 'type': 'terminal', 'name': 'Interactive'}]})
     elif method == 'authenticate':
         assert params['methodId'] == 'test-key'
@@ -146,6 +146,9 @@ for line in sys.stdin:
         if args.mode == 'legacy':
             result['models'] = {'currentModelId': model, 'availableModels': [
                 {'modelId': m, 'name': m} for m in models]}
+        elif args.mode == 'empty-options':
+            result['configOptions'] = [{'id':'model', 'category':'model', 'name':'Model',
+                                        'type':'select', 'currentValue':'', 'options':[]}]
         elif args.mode != 'no-models':
             result['configOptions'] = config()
         send(id=ident, result=result)

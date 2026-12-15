@@ -38,6 +38,14 @@ def local_env(home, env=None):
     paths = {'PATH', 'PATHEXT', 'WINDIR', 'SYSTEMROOT', 'SYSTEMDRIVE', 'COMSPEC', 'LANG', 'LC_ALL'}
     result = {k: v for k, v in os.environ.items() if k.upper() in paths}
     home = str(home)
+    if os.name == 'nt':
+        # Some native CLIs resolve known folders from USERPROFILE instead of
+        # reading APPDATA. Windows reports "path not found" for an empty home.
+        # Keep the original environment paths for already configured profiles.
+        data = Path(home)/'AppData'
+        if not data.is_symlink() and not data.is_junction():
+            for folder in ('Roaming', 'Local'):
+                (data/folder).mkdir(parents=True, exist_ok=True)
     result.update(HOME=home, USERPROFILE=home, APPDATA=home, LOCALAPPDATA=home,
                   XDG_CONFIG_HOME=home, XDG_DATA_HOME=home, XDG_CACHE_HOME=home,
                   TEMP=home, TMP=home, TMPDIR=home, PYTHONNOUSERSITE='1', PYTHONUTF8='1',

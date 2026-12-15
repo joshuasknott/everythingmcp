@@ -188,6 +188,10 @@ def _models(response):
     for option in response.get('configOptions') or []:
         if option.get('category', option.get('id')) != 'model' or option.get('type') != 'select':
             continue
+        # Devin CLI opens an unauthenticated session with an empty model
+        # selector. This differs from an agent offering no selector at all.
+        if option.get('currentValue') == '' and option.get('options') == []:
+            raise AgentError('The agent has no available models. ' + _AUTH_REQUIRED)
         available = [item['value'] for group in option['options']
                      for item in group.get('options', [group])]
         if (not valid_id(option['id']) or not valid_id(option['currentValue'])
@@ -218,14 +222,14 @@ def _turn(channel, profile, cwd, prompt, servers):
                 raise AgentError('The agent did not offer this non-terminal authentication method')
             channel.request('authenticate', methodId=profile['auth_method'])
         session = channel.request('session/new', cwd=str(cwd), mcpServers=list(servers))
+        if not valid_id(session.get('sessionId')):
+            raise AgentError(_BAD_REPLY)
+        channel.session = session['sessionId']
+        selector, current, available = _models(session)
     except AgentError as error:
         if prompt is not None:
             raise
         return dict(ok=False, message=str(error), model='', models=[], auth_methods=methods[:20])
-    if not valid_id(session.get('sessionId')):
-        raise AgentError(_BAD_REPLY)
-    channel.session = session['sessionId']
-    selector, current, available = _models(session)
     selected = profile['model']
     if selected and selected not in available:
         message = 'The agent did not advertise this model. Check the profile or use its default.'

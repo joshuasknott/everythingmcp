@@ -74,6 +74,18 @@ class ACPTests(unittest.TestCase):
         self.assertNotEqual(implicit['text'].split('PID ')[1].split(')')[0],
                             explicit['text'].split('PID ')[1].split(')')[0])
 
+    def test_empty_model_picker_returns_sign_in_options_before_prompt(self):
+        profile = agent('--mode', 'empty-options')
+        probe = probe_profile(profile)
+        self.assertFalse(probe['ok'])
+        self.assertIn('Sign in',probe['message'])
+        self.assertEqual(probe['auth_methods'], ['devin-browser'])
+        self.assertEqual(probe['models'], [])
+        with self.assertRaisesRegex(AgentError, 'no available models'):
+            self.call(profile)
+        self.assertNotIn('session/prompt', self.records())
+        self.assertNotIn('authenticate', self.records())
+
     def test_login_required_and_explicit_non_terminal_credentials(self):
         probe = probe_profile(agent('--mode', 'auth'))
         self.assertFalse(probe['ok'])

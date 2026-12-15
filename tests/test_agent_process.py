@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -26,6 +27,20 @@ class LocalProcessTests(unittest.TestCase):
             self.assertNotIn('EMCP_ADMIN_TOKEN', env)
             self.assertNotIn('OPENAI_API_KEY', env)
             self.assertEqual(env['SAMPLE_KEY'], 'private-value')
+            self.assertEqual(env['APPDATA'],home)
+            if os.name == 'nt':
+                # Ask a real native child where it will read profile settings.
+                script = """
+import ctypes as c
+import os
+from pathlib import Path
+for code, folder in ((26,'Roaming'), (28,'Local')):
+    buf = c.create_unicode_buffer(1024)
+    assert c.windll.shell32.SHGetFolderPathW(0,code,0,0,buf) == 0
+    assert Path(buf.value).samefile(Path(os.environ['HOME'])/'AppData'/folder)
+"""
+                subprocess.run([sys.executable,'-I','-c',script], env=env, cwd=home,
+                               check=True,timeout=10,creationflags=subprocess.CREATE_NO_WINDOW)
 
     def test_explicit_executable_and_valid_environment(self):
         for override in ({'command': 'python'}, {'command': None}, {'args': '--version'},
