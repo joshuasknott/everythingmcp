@@ -1,8 +1,8 @@
 """Run the checkout prompt through an installed Codex app-server and a disposable Hitch.
 
-The local model is a deterministic Responses event generator. The CLI, MCP,
-ACP subprocesses and Chromium are real. Test accounts, agents and the shop
-are simulated. Live model decisions and vendor sign-in remain untested.
+The CLI, MCP, ACP subprocesses and Chromium are real. All model decisions,
+test accounts, deliveries and the shop are simulated. The portable mode
+uses three scripted agents. With --installed-agents only Devin is a stand-in.
 
 Run with the project dependencies, Playwright Chromium and Codex CLI on PATH.
 Tested with 0.177.4. The fixture checks that version's code-mode event format.
@@ -11,7 +11,7 @@ and both review steps. Pass --interactive to pause at both review steps.
 """
 import argparse
 import asyncio
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from http.server import ThreadingHTTPServer
 import json
 import os
@@ -257,14 +257,26 @@ async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--codex', default='codex', help='Path to the installed Codex CLI (default: codex on PATH)')
     parser.add_argument('--interactive', action='store_true', help='Wait for keyboard confirmation at both reviews')
+    parser.add_argument('--installed-agents', metavar='NODE_MODULES', type=Path,
+                        help='Use Antigravity and the Claude ACP package here. See docs/installed-agents.md')
+    parser.add_argument('--agy', help='Native Antigravity CLI path for --installed-agents')
     args = parser.parse_args()
+    if args.agy and not args.installed_agents:
+        parser.error('--agy requires --installed-agents')
     command = executable(args.codex)
-    print('Using an installed Codex app-server and a scripted loopback model. All provider results are simulated.')
+    print('Using an installed Codex app-server. All model responses, accounts, purchases and deliveries are simulated.')
     print('Reviews will pause for input.' if args.interactive else 'Both review decisions are scripted.')
-    with TemporaryDirectory() as tmp, Lab(Path(tmp)) as lab, gateway() as server:
+    with TemporaryDirectory() as tmp, Lab(Path(tmp)) as lab, gateway() as server, ExitStack() as stack:
+        adapters = None
+        if args.installed_agents:
+            from checkout_agents import installed
+            print('Real Antigravity CLI and Claude ACP adapter. Devin is a scripted ACP process.')
+            adapters = stack.enter_context(installed(lab, args.installed_agents, args.agy))
+        else:
+            print('Devin, Antigravity and Claude are scripted ACP processes.')
         async with async_playwright() as pw:
             exe = os.getenv('EMCP_TEST_CHROMIUM') or pw.chromium.executable_path
-            await asyncio.to_thread(lab.setup, exe)
+            await asyncio.to_thread(lab.setup, exe, installed=adapters.profiles if adapters else None)
             browser = await pw.chromium.launch(executable_path=exe)
             try:
                 setup = await open_owner(browser, lab, 'accounts')
@@ -273,10 +285,14 @@ async def main():
                     preview = await asyncio.to_thread(client.turn, PROMPT)
                     assert preview.count('https://') == 4 and not browser.contexts
                     assert lab.reads == set(MAIL + ['checkout-github']) and not lab.orders and not lab.deliveries
+                    if adapters:
+                        adapters.before_sharing()
                     pause(args.interactive, 'Confirm the four excerpts before any delegation.')
                     drafts = await asyncio.to_thread(client.turn, CONFIRM)
                     assert not browser.contexts and lab.orders == [True] and not lab.deliveries
                     assert lab.base + '/#activity' in drafts
+                    if adapters:
+                        adapters.verify(lab, client)
                     pause(args.interactive, 'Simulate approving Work Gmail, rejecting Work Outlook and withdrawing University.')
                     await review(browser, lab, drafts)
                     receipts = await asyncio.to_thread(client.turn, RECEIPTS)

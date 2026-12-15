@@ -104,18 +104,21 @@ class Gemini(BaseHTTPRequestHandler):
             self.send_error(400)
 
     def respond(self, path, body):
-        assert not any(s in json.dumps(body) for s in ('hbridge_', 'emcp_', 'excluded_admin', self.server.key))
+        encoded = json.dumps(body)
+        for private in ('hbridge_', 'emcp_', 'excluded_admin', 'personal@example.test', 'private-dev', self.server.key):
+            assert private not in encoded
         if not body.get('tools'):
             self.server.auxiliary += 1
             return dict(text='Saved card checkout')
         assert path == f'/v1beta/models/{MODEL}:streamGenerateContent'
-        assert PROMPT in json.dumps(body['contents'])
+        assert self.server.prompt in json.dumps(body['contents'])
         functions = [f['name'] for group in body['tools'] for f in group.get('functionDeclarations', [])]
         assert 'call_mcp_tool' in functions and TOOL in json.dumps(body['systemInstruction'])
         outputs = [part['functionResponse'] for turn in body['contents'] for part in turn['parts']
                    if 'functionResponse' in part]
         if not self.server.called:
             assert not outputs
+            self.server.contents = body['contents']
             self.server.called = True
             return dict(functionCall=dict(name='call_mcp_tool',
                         args=dict(ServerName='hitch', ToolName=TOOL, Arguments={'saved_card': True})))
@@ -130,10 +133,11 @@ class Gemini(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def gemini():
+def gemini(prompt=PROMPT):
     with ThreadingHTTPServer(('127.0.0.1', 0), Gemini) as server:
         server.url = f'http://127.0.0.1:{server.server_port}'
         server.key = 'invalid-fixture-' + secrets.token_hex(12)
+        server.prompt, server.contents = prompt, None
         server.called, server.proof, server.failure, server.auxiliary = False, None, None, 0
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()

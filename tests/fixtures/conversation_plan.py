@@ -30,7 +30,7 @@ def completed(task):
     for _ in range(16):
         result = yield 'task_status', dict(id=task['id'], wait_seconds=5)
         if result['state'] not in ('queued', 'running'):
-            assert result['state'] == 'completed', (result['label'], result['state'])
+            assert result['state'] == 'completed', (result['label'], result['state'], result.get('error'))
             return result
     raise TimeoutError('An isolated task took too long')
 
@@ -41,6 +41,8 @@ def dialogue():
     github, = (a['id'] for a in catalog['accounts'] if a['provider'] == 'github')
     assert len(mail) == 3 and len(catalog['accounts']) == 4
     agents = {a['label'].split()[0]: a['id'] for a in catalog['agents']}
+    profile = next(a for a in catalog['agents'] if a['id'] == agents['Antigravity'])
+    agy_model = 'fixture-deep' if 'fixture-deep' in profile['models'] else profile['model']
     tool, = catalog['tools']
     assert tool['name'] == 'test_checkout'
     reports = yield 'search', dict(accounts=list(mail), query='checkout')
@@ -69,14 +71,14 @@ def dialogue():
     share = preview['share_id']
     devin = yield 'start_agent', dict(agent_id=agents['Devin'], share_id=share,
                                       prompt='Investigate the code behind the reported checkout issue.')
-    agy = yield 'start_agent', dict(agent_id=agents['Antigravity'], share_id=share, model='fixture-deep',
+    agy = yield 'start_agent', dict(agent_id=agents['Antigravity'], share_id=share, model=agy_model,
                                     prompt='Reproduce on the test store.', tools=[tool['id']])
     running = yield 'task_status', dict(id=agy['id'])
     assert running['state'] in ('queued', 'running')
     finding = yield from completed(devin)
     repro = yield from completed(agy)
     assert not finding['tools'] and finding['model'] == 'fixture-fast' and finding['target'] == agents['Devin']
-    assert repro['progress'] and repro['model'] == 'fixture-deep' and repro['target'] == agents['Antigravity']
+    assert repro['progress'] and repro['model'] == agy_model and repro['target'] == agents['Antigravity']
     for result in (finding, repro):
         assert set(s['account_id'] for s in result['sources']) == {*mail, github}
     child, = repro['tool_calls']
@@ -93,13 +95,18 @@ def dialogue():
     combined = comparison['result']['text']
     code = finding['result']['text']
     observed = repro['result']['text']
-    assert all(json.dumps(text, ensure_ascii=False) in combined for text in (code, observed))
     assert issue['native_id'] in code and proof['result'] in observed
-    assert len({re.search(r'PID (\d+)', x['result']['text'])[1] for x in (finding, repro, comparison)}) == 3
+    if agy_model == 'fixture-deep':
+        assert all(json.dumps(text, ensure_ascii=False) in combined for text in (code, observed))
+        assert len({re.search(r'PID (\d+)', x['result']['text'])[1] for x in (finding, repro, comparison)}) == 3
+    else:
+        # The installed adapters don't echo prompts or process IDs. The two
+        # loopback gateways independently verify their actual request bodies.
+        assert issue['native_id'] in combined and str(proof['http_status']) in combined
     draft = combined.split('Draft: ', 1)[1].splitlines()[0]
     cause = code.splitlines()[0].split(' · ', 1)[1]
     cause = cause.replace(issue['native_id'], f"[{issue['native_id']}]({issue['url']})")
-    summary = combined.split(' · ', 1)[1].split('Draft: ', 1)[0].strip()
+    summary = combined.split(' · ', 1)[-1].split('Draft: ', 1)[0].strip()
     lines = [f"Devin ({finding['model']}) — {cause}",
              f"Antigravity ({repro['model']}) ran {tool['name']} in {proof['browser']} and received "
              f"HTTP {proof['http_status']}, {proof['result']}.",

@@ -131,7 +131,7 @@ class Lab:
             raise AssertionError(f'{operation}: {response.status_code} {response.json().get("error")}')
         return response.json()
 
-    def setup(self, browser_path):
+    def setup(self, browser_path, *, installed=None):
         for i, provider, label, _ in ACCOUNTS:
             response = self.owner('connect',provider=provider,label=label,token=self.keys[i],write=i in MAIL)
             self.accounts[i] = response['id']
@@ -149,15 +149,23 @@ class Lab:
                        'Entering the card again is a temporary workaround.', .2),
             'Standby': ('This request should be stopped.', 40),
         }
+        connections = dict(installed or {})
         for name, (answer,wait) in profiles.items():
+            if installed and name != 'Devin':
+                continue
             args = ['-I',str(FIXTURES/'agent_acp.py'),'--name',name,'--answer',answer,'--wait',str(wait),
                     '--tool','first','--arguments','{"saved_card":true}']
-            profile = dict(kind='acp',command=sys.executable, args=args, timeout=75, model='fixture-fast',
-                           models=['fixture-fast','fixture-deep'])
+            if installed:
+                args.append('--prompt-digest')
+            connections[name] = dict(kind='acp',command=sys.executable, args=args, timeout=75, model='fixture-fast',
+                                     models=['fixture-fast','fixture-deep'])
+        for name, profile in connections.items():
             self.agents[name] = self.owner('add_agent',label=name+' · isolated',profile=profile,confirm=True)['id']
+        browser_agents = ('Antigravity',) if installed else ('Devin','Antigravity')
         access = dict(agents={i:'allow' for i in self.agents.values()}, tools={self.tool:'allow'},
-                      default_agent=self.agents['Claude'],default_model='fixture-deep',
-                      agent_tools={self.agents[k]:[self.tool] for k in ('Devin','Antigravity')})
+                      default_agent=self.agents['Claude'],
+                      default_model=installed['Claude']['model'] if installed else 'fixture-deep',
+                      agent_tools={self.agents[k]:[self.tool] for k in browser_agents})
         self.full = self.owner('grant',name='Codex',accounts=[self.accounts[i] for i in MAIL+['checkout-github']],
                                permissions=['search','read','reply'],access=access,duration=3600)
 

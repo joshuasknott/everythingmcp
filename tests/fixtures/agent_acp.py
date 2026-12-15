@@ -1,6 +1,7 @@
 """Synthetic ACP v1 agent for isolated tests. No model, vendor login or network setup."""
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ parser.add_argument('--tool')
 parser.add_argument('--tool-sequence', type=json.loads, help='Ordered [name, arguments] pairs on one bridge')
 parser.add_argument('--arguments', default='{}')
 parser.add_argument('--answer', default='Checked the report.')
+parser.add_argument('--prompt-digest', action='store_true', help='Return a hash instead of echoing the prompt')
 parser.add_argument('--wait', type=float, default=0)
 parser.add_argument('--log', type=Path)
 parser.add_argument('--mode', choices=['normal', 'permission', 'legacy', 'no-models', 'empty-options', 'refuse', 'auth',
@@ -91,6 +93,8 @@ async def invoke():
 def answer(ident, text):
     if cancelled.wait(args.wait):
         return
+    if args.prompt_digest:
+        text = 'Prompt SHA-256 ' + hashlib.sha256(text.encode()).hexdigest()
     message = f'{args.name} ({model}, PID {os.getpid()}) · {args.answer}\n{text}'
     if args.tool and not servers:
         message += '\nNo tool was shared.'

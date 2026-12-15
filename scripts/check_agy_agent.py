@@ -25,6 +25,15 @@ from cross_apps_models import gateway
 from everythingmcp.agents.process import local_env
 
 
+def agy_executable(command=None):
+    path = command or shutil.which('agy')
+    if not path and os.name == 'nt' and os.getenv('LOCALAPPDATA'):
+        path = Path(os.environ['LOCALAPPDATA']) / 'agy/bin/agy.exe'
+    if not path or not Path(path).is_file() or (os.name == 'nt' and Path(path).suffix.lower() != '.exe'):
+        raise ValueError('Pass the installed native Antigravity CLI with --agy')
+    return Path(path).resolve(strict=True)
+
+
 def discover(lab, binary, endpoint, allow_native):
     home = lab.root / 'agy'
     cwd = lab.root / 'workspace'
@@ -111,15 +120,13 @@ def main():
     client.add_argument('--native-denial', action='store_true', help='Omit the tool rule and expect ACP refusal')
     client.add_argument('--codex', nargs='?', const='codex', help='Use Codex, optionally passing its CLI path')
     args = parser.parse_args()
-    path = args.agy or shutil.which('agy')
-    if not path and os.name == 'nt' and os.getenv('LOCALAPPDATA'):
-        path = Path(os.environ['LOCALAPPDATA']) / 'agy/bin/agy.exe'
-    if not path or not Path(path).is_file() or (os.name == 'nt' and Path(path).suffix.lower() != '.exe'):
-        parser.error('Pass the installed native Antigravity CLI with --agy')
+    try:
+        path = agy_executable(args.agy)
+    except ValueError as error:
+        parser.error(str(error))
     print('Temporary profiles. All model responses, approvals and checkout data are scripted locally.')
     with TemporaryDirectory() as tmp, Lab(Path(tmp)) as lab, gemini() as endpoint:
-        profile, models = discover(lab, Path(path).resolve(strict=True), endpoint,
-                                   allow_native=not (args.native_denial or args.probe_only))
+        profile, models = discover(lab, path, endpoint, allow_native=not (args.native_denial or args.probe_only))
         if args.probe_only:
             print('PASS. The real ACP session advertised its options without generating a response.')
             return
