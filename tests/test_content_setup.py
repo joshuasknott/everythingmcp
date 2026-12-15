@@ -117,3 +117,37 @@ class ContentSetup(unittest.TestCase):
         expect(self.form.get_by_label('Variable value')).to_have_value('')
         self.inspect(self.form, 'item-env')
         self.assertFalse(self.trace.exists())
+
+    def test_protocol_choice_and_remote_agent_prefill(self):
+        page, form = self.page, self.form
+        expect(form.get_by_label('MCP protocol')).to_have_value('legacy')
+        form.get_by_label('Connection name').fill('Catalogue')
+        form.get_by_label('Server URL').fill('http://127.0.0.1:7654')
+        form.get_by_label('MCP protocol').select_option('modern')
+        form.get_by_role('button', name='Review connection').click()
+        expect(form.get_by_role('alert')).to_contain_text('requires public HTTPS')
+        self.inspect(form, 'modern-protocol')
+        page.set_viewport_size(dict(width=390, height=844))
+        form.get_by_label('Server URL').fill('https://mcp.shop.com/')
+        with patch('everythingmcp.tool_sources.discover') as discover:
+            form.get_by_role('button', name='Review connection').click()
+            expect(self.confirm).to_contain_text('No purchase tools')
+            expect(self.confirm).to_contain_text('MCP 2026-07-28')
+            self.inspect(self.confirm, 'modern-shop')
+            self.confirm.get_by_role('button', name='Cancel').click()
+            discover.assert_not_called()
+        self.prefill('http', url='https://mcp.shop.com/', modern=True, publicOnly=True)
+        expect(form.get_by_label('MCP protocol')).to_have_value('modern')
+        self.inspect(form, 'modern-phone')
+        form.locator('form').evaluate("""async old => {
+            const {connectionForm} = await import('/ui/connection-forms.js');
+            const state = {hitch:{providers:[{kind:'a2a',name:'Remote agent',guide:'Use an A2A service with a public agent card.'}]}};
+            old.replaceWith(connectionForm({state}, 'agent', 'a2a',
+                            {label:'QA',url:'https://agent.example/.well-known/agent-card.json', api_key:'secret'}));
+        }""")
+        expect(form.get_by_label('Task endpoint')).to_have_value('https://agent.example/.well-known/agent-card.json')
+        expect(form.get_by_label('Bearer token')).to_have_value('')
+        form.get_by_role('button', name='Review connection').click()
+        expect(form.get_by_role('alert')).to_contain_text('choose an advertised task endpoint')
+        self.inspect(form, 'modern-a2a')
+        self.assertFalse(self.store.grants())

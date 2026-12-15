@@ -346,7 +346,7 @@ function agentSettings(form, preset, ui, submit, detected, initial = {}) {
   const model = textInput({required: !viaAcp, placeholder: viaAcp ? 'Agent default' : 'Exact model ID', maxLength: 256});
   const extras = textInput({placeholder: 'Separate model IDs with commas', maxLength: 25600});
   const timeout = numeric(initial.timeout ?? 180, 1, 3600);
-  if (preset.kind === 'a2a') return remoteFields(form, ui, submit, key, timeout);
+  if (preset.kind === 'a2a') return remoteFields(form, ui, submit, key, timeout, initial.url);
   const launch = el('div', undefined, 'stack');
   if (localModel) {
     const port = numeric(8080, 1024, 65535);
@@ -428,6 +428,7 @@ function toolSettings(form, kind, initial = {}) {
   const url = textInput({type:'url', required:true, placeholder:'https://example.org/mcp'});
   url.value = initial.url || '';
   const access = el('select');
+  const protocol = el('select');
   const client = textInput({maxLength:2048, placeholder:'Automatic when supported'});
   const secret = textInput({type:'password', maxLength:4096});
   const scopes = textInput({maxLength:2048, placeholder:'Requested by the provider'});
@@ -441,7 +442,7 @@ function toolSettings(form, kind, initial = {}) {
   if (kind === 'http') {
     if (initial.publicOnly) {
       url.pattern = 'https://.+';
-      form.append(el('p', 'Registry connections require a public HTTPS server. Confirm the domain before entering credentials.', 'alert-info'));
+      form.append(el('p', 'This connection requires a public HTTPS server. Confirm the domain before entering credentials.', 'alert-info'));
     }
     access.add(new Option('No sign-in or bearer token', 'direct'));
     access.add(new Option('Sign in with OAuth', 'oauth'));
@@ -461,7 +462,11 @@ function toolSettings(form, kind, initial = {}) {
       if (oauth) token.value = '';
       else secret.value = '';
     });
-    form.append(formField('Server URL', url, 'HTTPS or local loopback HTTP. Leave credentials, query strings and fragments out of the URL.'),
+    protocol.add(new Option('MCP 2025 · Standard session', 'legacy'));
+    protocol.add(new Option('MCP 2026-07-28 · Public HTTPS', 'modern'));
+    if (initial.modern) protocol.value = 'modern';
+    form.append(formField('Server URL', url, 'Leave credentials, query strings and fragments out of the URL.'),
+      formField('MCP protocol', protocol, 'Use the version your server supports. Local loopback HTTP requires a standard session.'),
       formField('Server access', access), manual, options.box);
     if (initial.oauth) {
       access.value = 'oauth';
@@ -501,6 +506,11 @@ function toolSettings(form, kind, initial = {}) {
     const settings = {kind, timeout: timeout.valueAsNumber};
     for (const [flag, input] of extra) if (input.checked) settings[flag] = true;
     if (kind === 'http') {
+      if (protocol.value === 'modern') {
+        if (!url.value.startsWith('https://')) throw new Error('MCP 2026-07-28 requires public HTTPS.');
+        settings.modern = true;
+        settings.public_only = true;
+      }
       if (access.value === 'oauth' && secret.value.trim() && !client.value.trim()) {
         throw new Error('Enter the registered client ID for this secret.');
       }
@@ -589,6 +599,7 @@ function review(label, config, isAgent, checking = false, provider) {
     add('Credential', config.api_key ? 'Local API key supplied' : 'None');
   } else if (!isAgent) {
     add('URL', config.url);
+    if (config.modern) add('Protocol', 'MCP 2026-07-28');
     add('Credential', config.oauth ? 'Browser sign-in' : config.token ? 'Bearer token supplied' : 'None');
   }
   if (isAgent && !checking && config.kind !== 'a2a') {
@@ -634,7 +645,13 @@ function review(label, config, isAgent, checking = false, provider) {
   if (config.kind === 'http') nodes.push(el('p', config.oauth
     ? 'Hitch will check this server and its advertised sign-in provider. You can review the permissions before signing in.'
     : 'Hitch will contact this server now and send the supplied token, if any. Verify the address before connecting.', 'alert-warning'));
-  if (config.public_only) nodes.push(el('p', 'Registry listings are supplied by publishers. Only connect if you trust this public HTTPS destination.', 'field-hint'));
+  if (config.public_only) nodes.push(el('p', 'Only connect if you trust this public HTTPS destination.', 'field-hint'));
+  if (config.modern) {
+    const shop = new URL(config.url).hostname === 'mcp.shop.com';
+    nodes.push(el('p', shop
+      ? 'Only public product and location lookups are available from Shop. No purchase tools are shared.'
+      : 'Some servers also send selected arguments in HTTP headers. Those tools require review every time.', 'field-hint'));
+  }
   nodes.push(el('p', 'You choose which apps can use this connection in App access.', 'field-hint'));
   return nodes;
 }
@@ -651,6 +668,7 @@ function initialFields(values) {
   if (Number.isInteger(values?.timeout)) fields.timeout = values.timeout;
   if (values?.publicOnly === true) fields.publicOnly = true;
   if (values?.oauth === true) fields.oauth = true;
+  if (values?.modern === true) fields.modern = true;
   if (values?.registeredClient === true) fields.registeredClient = true;
   if (line(values?.scopes) && values.scopes.length <= 2048) fields.scopes = values.scopes;
   if (Array.isArray(values?.envKeys) && values.envKeys.length <= 64 &&

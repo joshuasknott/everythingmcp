@@ -100,8 +100,9 @@ export function remoteReview(config, checking, add) {
   ];
 }
 
-export function remoteFields(form, ui, submit, key, timeout) {
+export function remoteFields(form, ui, submit, key, timeout, url = '') {
   const endpoint = el('input');
+  endpoint.value = url;
   Object.assign(endpoint, {type:'url', required:true, placeholder:'https://agent.example.com/rpc',
     autocomplete:'off', spellcheck:false, maxLength:512, pattern:'https://[^@?#%\\\\]+'});
   const version = el('select');
@@ -171,10 +172,16 @@ export function remoteFields(form, ui, submit, key, timeout) {
       }
     }
   });
-  form.append(formField('Task endpoint', endpoint, 'Start with the public HTTPS origin or enter the exact JSON-RPC URL.'),
+  form.append(formField('Task endpoint', endpoint, 'For a public agent card, choose Check agent card and select its JSON-RPC endpoint.'),
     formField('A2A version', version), info,
     formField('Bearer token', key, 'Optional. Use a dedicated token for this agent.'),
     formField('Timeout in seconds', timeout),
     el('p', 'Hitch can stop waiting and request cancellation. Work already started on the remote service may still finish.', 'field-hint'));
-  return read;
+  return () => {
+    const settings = read();
+    if (settings.rpc_url === cardUrl(settings)) {
+      throw new Error('Check the agent card and choose an advertised task endpoint before saving.');
+    }
+    return settings;
+  };
 }
