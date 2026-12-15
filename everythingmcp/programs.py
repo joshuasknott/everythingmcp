@@ -51,7 +51,8 @@ class Programs:
                 roaming = Path(os.getenv('APPDATA') or roaming)
                 if os.getenv('ProgramFiles'):
                     nodes.append(Path(os.environ['ProgramFiles']) / 'nodejs/node.exe')
-            self.specific = {'agy':local / 'agy/bin', 'devin':local / 'devin/cli/bin'}
+            self.specific = {'agy':[local / 'agy/bin'],
+                             'devin':[local / 'devin/cli/bin', local / 'EverythingMCP/agents/devin/bin']}
             self.bins.append(roaming / 'npm')
             self.modules.extend([local / 'EverythingMCP/agents/node_modules', roaming / 'npm/node_modules'])
             nodes.extend(_windows_nodes(local / 'Programs'))
@@ -73,8 +74,7 @@ class Programs:
     def native(self, name):
         filename = name + ('.exe' if self.windows else '')
         candidates = [self.find(filename), *(folder / filename for folder in self.bins)]
-        if name in self.specific:
-            candidates.append(self.specific[name] / filename)
+        candidates.extend(folder / filename for folder in self.specific.get(name, ()))
         if name == 'codex' and self.windows:
             # npm launchers can be .cmd files. Use the corresponding packaged
             # native binary only. Never hand a batch file to a shell.

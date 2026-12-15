@@ -59,6 +59,17 @@ class Onboarding(unittest.TestCase):
         self.assertEqual(installed['claude'], dict(command=str(node), args=[str(adapters[1])]))
         self.assertEqual(installed['antigravity']['command'], str(agy))
         self.assertEqual(installed['devin']['command'], str(devin))
+        if os.name == 'nt':
+            bundled = root / 'EverythingMCP/agents/devin/bin/devin.exe'
+            bundled.parent.mkdir(parents=True)
+            bundled.write_text('alternate fixture')
+            # Keep the existing user install first, support the isolated copy
+            # if there is no standalone install or entry in PATH.
+            self.assertEqual(Programs(self.home, {}.get).native('devin'), str(devin))
+            devin.unlink()
+            profile = clients.installed_agents(home=self.home, find={}.get)['devin']
+            self.assertEqual(profile['command'], str(bundled))
+            self.assertEqual(profile['args'], ['acp','--process-model','in-process'])
 
     def test_check_is_read_only_alias_safe_and_scoped(self):
         for client in clients.CLIENTS:
