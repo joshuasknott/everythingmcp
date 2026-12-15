@@ -1,8 +1,15 @@
-# Hitch 2.0
+# Hitch 2.1
 
 **Development build for local use.** Hitch keeps one MCP endpoint running for the app you choose. Connections, model choices, approvals and results belong to the local service. Your existing app remains the place where you ask questions and get answers.
 
 [Start here](desktop/START-HERE.md) · [Download builds](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) · [Verification record](TEST-RESULTS.md) · [Original checkpoint](https://github.com/joshuasknott/everythingmcp/tree/pre-hitch)
+
+## New in 2.1
+
+- Connect an installed Codex client, review the account scope and check detected ACP adapters. Reuse GitHub CLI for read-only access to one repository. Renew a read-only Gmail login under **Accounts → Reconnect**.
+- Keep an MCP request open during a short approval wait or resume by task ID. Set optional monthly limits and named routes for agent work. Review the selected model and proposed handoff before dispatch.
+- Authorize compatible upstream MCP tools with OAuth. Use separate local work folders for native agents. Live native programs retain the permissions of the operating system user.
+- Check signed releases with the [publisher guide](docs/signed-releases.md). These development builds remain unsigned and have no automatic feed.
 
 ## What changed
 
@@ -21,7 +28,7 @@ The [pre-Hitch commit](https://github.com/joshuasknott/everythingmcp/commit/d395
 
 1. Make a verified private backup with your previous version, including the original key. Quit the old service. Follow the [desktop guide](desktop/README.md) or [CLI guide](docs/operations.md).
 2. Reuse your original paths. The repository, Python distribution, `everythingmcp` command, existing `EMCP_*` configuration, desktop data paths and credential names remain supported. Windows keeps the MSI upgrade identity and login shortcut target. macOS keeps its bundle identifier.
-3. Opening a legacy database migrates it to schema 7. Hitch verifies the key before encrypting existing pending drafts and destinations. Earlier account grants keep their scope. They gain no automatic agent, tool, receipt or withdrawal capabilities. Explicitly share profiles or issue a new scoped grant when needed.
+3. Opening a legacy database migrates it to schema 8. Hitch verifies the key before encrypting existing pending drafts and destinations. Earlier account grants keep their scope. They gain no automatic agent, tool, receipt or withdrawal capabilities. Explicitly share profiles or issue a new scoped grant when needed.
 4. Check the app, identities and grant restrictions before allowing an action. Read-only account mode leaves existing write choices intact. It blocks dispatch until an explicitly write-enabled session. Shared tools and agents have independent privileges.
 5. To roll back, quit Hitch and restore the pre-upgrade database **and its matching key** with the original version. Do not open a migrated database with the previous program. Review historical credentials, grants and pending actions before reconnecting.
 
@@ -42,4 +49,4 @@ Packages are unsigned development artifacts. A checksum verifies integrity again
 
 ## Notices
 
-The [MIT licence](LICENSE) covers original software and documentation. The desktop build collects available package and runtime notices in `THIRD-PARTY-NOTICES.txt`. Use `python scripts/license_inventory.py desktop/dist/notices-2.0.0` in a fresh desktop build environment to collect installed Python metadata, licence files and hashes. Review the actual frozen payload and native runtimes separately. Check [website assets](marketing/assets/NOTICES.txt), [interface assets](static/ui/assets/NOTICES.txt), [Inter](marketing/assets/inter-license.txt) and third-party marks before redistribution. The [earlier film and soundtrack](video/README.md) remain separate from the Hitch software and the new captioned walkthrough.
+The [MIT licence](LICENSE) covers original software and documentation. The desktop build collects available package and runtime notices in `THIRD-PARTY-NOTICES.txt`. Use `python scripts/license_inventory.py desktop/dist/notices-2.1.0` in a fresh desktop build environment to collect installed Python metadata, licence files and hashes. Review the actual frozen payload and native runtimes separately. Check [website assets](marketing/assets/NOTICES.txt), [interface assets](static/ui/assets/NOTICES.txt), [Inter](marketing/assets/inter-license.txt) and third-party marks before redistribution. The [earlier film and soundtrack](video/README.md) remain separate from the Hitch software and the new captioned walkthrough.

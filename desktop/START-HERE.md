@@ -8,7 +8,7 @@ Hitch gives your current app one connection to the accounts, agents and tools yo
 
 - **Windows.** Install the per-user MSI. In PowerShell run `& "$env:LOCALAPPDATA\Programs\EverythingMCP\Hitch.exe" --demo`.
 - **macOS.** If your device permits unsigned software, move Hitch to Applications, then run `/Applications/Hitch.app/Contents/MacOS/Hitch --demo` in Terminal.
-- **Python.** Use a private working directory and a Python 3.12 or 3.13 virtual environment. Run `python -m pip install ./everythingmcp-2.0.0-py3-none-any.whl` and `hitch --demo`. Choose a private owner token of 24 characters or more. Keep the terminal open. The CLI saves demo state separately from live data.
+- **Python.** Use a private working directory and a Python 3.12 or 3.13 virtual environment. Run `python -m pip install ./everythingmcp-2.1.0-py3-none-any.whl` and `hitch --demo`. Choose a private owner token of 24 characters or more. Keep the terminal open. The CLI saves demo state separately from live data.
 
 Open [local settings](http://127.0.0.1:8765/) and unlock. On desktop choose **Copy owner token** in the Hitch menu. Keep this token out of your AI app. The desktop demo is temporary.
 

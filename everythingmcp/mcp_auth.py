@@ -10,6 +10,7 @@ from mcp.server.auth.provider import (
     AuthorizeError, TokenError, construct_redirect_uri,
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from . import __version__
 from .store import digest, uid, Denied
 from .access import new_grant, decode_grant
 
@@ -96,7 +97,7 @@ def fetch_cimd_document(client_id):
     target_path = p.path + ("?" + p.query if p.query else "")
     conn = _PinnedHTTPSConnection(p.hostname, port, pinned_ip, timeout=5)
     try:
-        conn.request("GET", target_path, headers={"Host": p.netloc, "Accept": "application/json", "User-Agent": "Hitch/2.0"})
+        conn.request("GET", target_path, headers={"Host": p.netloc, "Accept": "application/json", "User-Agent": f"Hitch/{__version__}"})
         r = conn.getresponse()
         if r.status != 200:
             raise ValueError(f"CIMD fetch returned HTTP {r.status}")

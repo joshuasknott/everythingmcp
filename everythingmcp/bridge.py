@@ -18,7 +18,7 @@ def main():
             version = params.get('protocolVersion')
             versions = ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
             return dict(protocolVersion=version if version in versions else versions[0],
-                        serverInfo=dict(name='Hitch', version='2.0.0'), capabilities={'tools':{}})
+                        serverInfo=dict(name='Hitch', version='2.1.0'), capabilities={'tools':{}})
         if method == 'ping':
             return {}
         if method not in ('tools/list', 'tools/call'):

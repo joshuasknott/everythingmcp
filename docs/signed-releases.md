@@ -59,8 +59,8 @@ The native command produces `Hitch-VERSION.msi` or `Hitch-VERSION.dmg` and print
 Use the following example from the repository root, substituting the intended platform, version, paths and reviewed digest. For macOS use `darwin` and `.dmg`. The signer requires both public settings above, even while offline.
 
 ```sh
-python scripts/release_manifest.py /media/reviewed/Hitch-2.0.0.msi 2.0.0 --encrypted-pem /secure/offline/hitch-releases.pem --sha256 "$VERIFIED_SHA256"
-python scripts/check_release.py verify --directory /media/reviewed --platform win32 --version 2.0.0 --sha256 "$VERIFIED_SHA256"
+python scripts/release_manifest.py /media/reviewed/Hitch-2.1.0.msi 2.1.0 --encrypted-pem /secure/offline/hitch-releases.pem --sha256 "$VERIFIED_SHA256"
+python scripts/check_release.py verify --directory /media/reviewed --platform win32 --version 2.1.0 --sha256 "$VERIFIED_SHA256"
 ```
 
 Signing checks the encrypted key against the expected public key and refuses to overwrite a manifest. Both commands replay the local files through the desktop staging code without network access. The platform manifest expires in 30 days. Use a fresh folder to renew it after verifying the same immutable package and digest again.
@@ -70,7 +70,7 @@ Signing checks the encrypted key against the expected public key and refuses to 
 After distribution approval, upload only the checked installer and its matching `win32.json` or `darwin.json`. Keep file names and bytes unchanged. Upload the installer first, then replace the platform manifest atomically. Serve both directly over HTTPS without redirects. Give manifests a short cache lifetime. For an explicit post-publication test, run the following on a networked verification machine with the independently pinned settings and digest.
 
 ```sh
-python scripts/check_release.py verify --published --platform win32 --version 2.0.0 --sha256 "$VERIFIED_SHA256"
+python scripts/check_release.py verify --published --platform win32 --version 2.1.0 --sha256 "$VERIFIED_SHA256"
 ```
 
 The command downloads into a temporary directory, validates the manifest, signature, platform, expiration, byte count, version and digest, and removes the test copy. It never executes the download. A configured desktop checks daily and stages newer versions for manual installation. Check the OS publisher again before installing. Verify the real upgrade, grant preservation, rollback and startup with a disposable account before wider release.

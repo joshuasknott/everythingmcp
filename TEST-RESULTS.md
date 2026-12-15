@@ -1,3 +1,20 @@
+# Hitch 2.1 verification
+
+## Live checks from Codex on Windows
+
+A signed-in Codex client used a local Hitch OAuth grant. A fresh Codex conversation then found the saved results through MCP and compared the two reviews without starting new jobs. Settings were closed for the follow-up. These checks used the development broker before packaging.
+
+| Connection | Observed | Scope |
+| --- | --- | --- |
+| Gmail | Search, exact message read and source link worked through the Gmail REST fallback when Google Workspace MCP refused access. | One read-only test user. [Google testing credentials expire after seven days](https://developers.google.com/identity/protocols/oauth2#expiration). Same-account renewal and rejection of a different identity used simulated responses. |
+| GitHub CLI | Issue and pull request searches completed with no matches. An out-of-scope repository query was denied. | One repository, read-only. This check did not exercise a populated private issue. |
+| Devin and Antigravity | Separate live ACP sessions used `swe-2-high` and `gemini-4-neon`. Both identified missing session expiry checks in a synthetic checkout example. | One approved task per provider. No mailbox or private repository data was supplied to either agent. |
+| Playwright and Microsoft Learn | An isolated browser opened the public Hitch page. The remote documentation tool returned links to Microsoft Learn. | Direct tool calls. Each live tool and agent request returned to the original client after review. |
+
+The full multi-inbox checkout, agent-run browser reproduction, Claude handoff and mail delivery scenarios below use isolated fixtures. No real email, issue comment or production checkout was submitted. The same distinction applies to the live tests above and to the historical results below.
+
+---
+
 # Hitch 2.0 verification
 
 The checkout workflow ran with the setup window closed. A real MCP client searched three isolated inboxes, linked them to a work issue, sent reviewed excerpts to separate ACP processes, obtained a browser result and received the findings and draft receipts in the original conversation. Account data, checkout and delivery were isolated. The full conversation used scripted model gateways. **A separate run used real local model inference.**

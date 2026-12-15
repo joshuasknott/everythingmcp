@@ -18,7 +18,7 @@ A phone cannot reach a PC by entering that PC’s loopback address on the phone.
 ## Keep an existing installation
 
 1. Locate the original database and key. For the CLI, the defaults remain `everythingmcp.sqlite` and `broker.key` in the working directory. `EVERYTHINGMCP_KEY_FILE` remains supported. A new working directory creates an independent installation.
-2. Back up with the original version first. Stop other copies before upgrading. Install Hitch and reuse the same paths or desktop profile. Opening the database migrates it to schema 7. Never open that migrated file in an old broker.
+2. Back up with the original version first. Stop other copies before upgrading. Install Hitch and reuse the same paths or desktop profile. Opening the database migrates it to schema 8. Never open that migrated file in an old broker.
 3. Review **Overview**. Existing account permissions, limits, grant expiry, OAuth client data and saved profiles are retained. A pre-Hitch client has no agent, tool, receipt or withdrawal access added by migration. To use new proposal receipts with an older grant, explicitly issue a new grant and retire the old one.
 4. Keep existing `everythingmcp` client entries when they point to the same URL. Adding the endpoint again will leave those entries and their local restrictions alone. A conflicting entry needs manual review. The optional [pre-Hitch source checkpoint](https://github.com/joshuasknott/everythingmcp/tree/pre-hitch) contains no private database or credentials.
 

@@ -6,6 +6,7 @@ import urllib.error
 import urllib.request
 
 import httpx
+from . import __version__
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -21,7 +22,7 @@ def google_identity(token, *, verified_subject=False):
         headers={
             'Authorization': 'Bearer ' + token,
             'Accept': 'application/json',
-            'User-Agent': 'Hitch/2.0',
+            'User-Agent': f'Hitch/{__version__}',
         },
     )
     try:
