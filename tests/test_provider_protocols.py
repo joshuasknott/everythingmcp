@@ -35,6 +35,7 @@ class ProviderFixture(unittest.TestCase):
         self.dns = self.enterContext(patch.object(asyncio.BaseEventLoop, 'getaddrinfo', return_value=self.resolution))
 
         async def request(transport, request):
+            self.assertEqual(b''.join([chunk async for chunk in request.stream]), request.content)
             self.calls.append(request)
             return await self.response(request)
         self.enterContext(patch.object(httpx.AsyncHTTPTransport, 'handle_async_request', new=request))

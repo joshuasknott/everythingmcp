@@ -43,6 +43,8 @@ class PublicTransport(httpx.AsyncHTTPTransport):
         # Keep the logical origin for HTTPX response metadata and auth flows.
         # Only the transport sees the pinned IP, never an auth retry.
         outgoing = copy.copy(request)
+        # HTTPX excludes the live byte stream from its copy/pickle state.
+        outgoing.stream = request.stream
         outgoing.url = request.url.copy_with(host=self.pinned)
         outgoing.extensions = dict(request.extensions, sni_hostname=self.origin.host)
         return await super().handle_async_request(outgoing)
