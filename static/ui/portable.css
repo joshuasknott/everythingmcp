@@ -1,0 +1,57 @@
+.portable { min-width: 0; overflow-wrap: anywhere; }
+.portable-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.portable-nav button { white-space: normal; }
+.portable-entries {
+  display: flex;
+  flex-direction: column;
+  border-block: 1px solid var(--line);
+  max-height: 30dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.portable-choice, .portable-row {
+  display: grid;
+  align-items: center;
+  gap: .44rem .75rem;
+  padding: .68rem .25rem;
+}
+.portable-choice { grid-template-columns: minmax(0, 1fr) auto; }
+.portable-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+.portable-choice + .portable-choice, .portable-row + .portable-row { border-top: 1px solid var(--line); }
+.portable-name { display: grid; gap: .24rem; font-size: .91rem; line-height: 1.3; }
+.portable-name .field-hint { font-size: .8rem; }
+.portable-check { display: flex; gap: .75rem; align-items: center; cursor: pointer; font-size: .87rem; }
+.portable-check input { flex: 0 0 auto; margin: 0; }
+.portable-sensitive { font-size: .8rem; padding: .5rem .25rem; }
+.portable-sensitive:has(:disabled) { color: var(--muted); cursor: default; }
+.portable-settings {
+  max-height: 22dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  padding: .75rem;
+  border-radius: .52rem;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}
+.portable .field input[type=file] { min-width: 0; max-width: 100%; }
+.portable .field input[type=file]::file-selector-button {
+  padding: .44rem .7rem;
+  margin-inline-end: .7rem;
+  font: inherit;
+  background: var(--subtle);
+  color: var(--ink);
+  border-radius: .4rem;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.portable .proposal-meta { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
+@media (max-width: 540px) {
+  .portable.stack, .portable > .stack { gap: .68rem; }
+  .portable-nav .btn { padding-inline: .25rem; font-size: .83rem; }
+  .portable-choice { grid-template-columns: minmax(0, 1fr); }
+  .portable-sensitive { margin-left: 1.65rem; padding-block: .26rem; }
+  .portable-row { grid-template-columns: auto minmax(0, 1fr); }
+  .portable-row .row-wrap { grid-column: 2; }
+}
