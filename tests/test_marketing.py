@@ -64,9 +64,11 @@ class MarketingBrowser(unittest.TestCase):
         root = Path(__file__).resolve().parents[1] / 'marketing'
         config = json.loads((root / 'vercel.json').read_text(encoding='utf-8'))
         redirect, = config['redirects']
-        self.assertEqual(redirect['has'], [{'type': 'host', 'value': 'everythingmcp.vercel.app'}])
+        # Vercel compiles /:path* without a match for / and /docs/.
+        self.assertEqual(redirect['source'], '/:path(.*)')
+        self.assertEqual(redirect['has'], [{'type': 'host', 'value': r'everythingmcp\.vercel\.app'}])
         self.assertTrue(redirect['permanent'])
-        self.assertEqual(redirect['destination'], site + '/:path*')
+        self.assertEqual(redirect['destination'], site + '/:path')
         self.assertIn(site + '/sitemap.xml', (root / 'robots.txt').read_text())
         for width, route, link in ((320, '/docs/', 'Setup guide'), (1400, '/', 'Go to Hitch')):
             self.page.set_viewport_size({'width': width, 'height': 800})

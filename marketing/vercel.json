@@ -3,9 +3,9 @@
   "trailingSlash": true,
   "redirects": [
     {
-      "source": "/:path*",
-      "has": [{ "type": "host", "value": "everythingmcp.vercel.app" }],
-      "destination": "https://withhitch.vercel.app/:path*",
+      "source": "/:path(.*)",
+      "has": [{ "type": "host", "value": "everythingmcp\\.vercel\\.app" }],
+      "destination": "https://withhitch.vercel.app/:path",
       "permanent": true
     }
   ],
