@@ -1,11 +1,12 @@
-"""Run the installed CLI and its ACP-to-MCP helper against disposable local fixtures."""
+"""Check installed account scopes and the ACP-to-MCP helper on disposable local fixtures."""
 import argparse
 import asyncio
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import os
 from pathlib import Path
 import secrets
 import socket
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -64,34 +65,84 @@ class Installation:
         return response.json()
 
 
-async def check(command, home):
+async def account_checks(app):
+    """Use the packaged owner API and two real MCP sessions with no external credentials."""
+    root = app.home.resolve(strict=True)
+    folder = root/'Notes'
+    folder.mkdir()
+    (folder/'checkout.md').write_text('Checkout failed in the fixture.',encoding='utf-8')
+    db_path = root/'reports.sqlite'
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute('CREATE TABLE articles(id INTEGER PRIMARY KEY,title TEXT,body TEXT,hidden TEXT)')
+        db.execute('INSERT INTO articles VALUES (1,?,?,?)', ('Report', 'Checkout failed twice.', 'private column'))
+    notes = app.owner('connect_source_account',provider='local_files',label='Notes',confirm=True,
+                      settings={'path':str(folder)})['id']
+    reports = app.owner('connect_source_account',provider='sqlite',label='Reports',confirm=True,
+                        settings={'path':str(db_path),'table':'articles'})['id']
+    main = app.owner('grant',name='Both accounts',accounts=[notes,reports],permissions=['search','read'])
+    limited = app.owner('grant',name='Notes only',accounts=[notes],permissions=['search','read'])
+    async with sdk(app.base,main['token']) as first, sdk(app.base,limited['token']) as second:
+        items = (await first('search',query='checkout'))['items']
+        assert {i['account_id'] for i in items} == {notes,reports}
+        assert 'private column' not in str(items)
+        assert [a['id'] for a in await second('accounts')] == [notes]
+        await second('read', account_id=reports, native_id='1', denied=True)
+        assert (await second('read', account_id=notes, native_id='checkout.md'))['title'] == 'checkout.md'
+        app.owner('revoke',id=limited['id'])
+        revoked = httpx.post(app.base+'/mcp',headers={'Authorization':'Bearer '+limited['token']},
+                             json=dict(jsonrpc='2.0',method='tools/list',id=1),trust_env=False)
+        assert revoked.status_code == 401
+        record = await first('read',account_id=reports,native_id='1')
+        assert record['summary'] == 'Checkout failed twice.' and 'private column' not in str(record)
+    return main['token'], reports
+
+
+async def restored_accounts(app, token, reports):
+    async with sdk(app.base,token) as accounts:
+        restored = await accounts('read',account_id=reports,native_id='1')
+        assert restored['summary'] == 'Checkout failed twice.'
+        print('The original account grant survived restart and returned the selected SQLite fields.',flush=True)
+
+
+async def start_agent(app, home):
+    tool,=app.owner('add_source', label='Local test', confirm=True,
+        config=dict(kind='stdio',command=sys.executable, args=['-I',str(FIXTURES/'agent_tool.py')],
+                    env={'TEST_RUN_ID':'bridge-test'}))['tools']
+    target=tool['id']
+    log=home/'agent-events.txt'
+    agent=app.owner('add_agent',label='Disposable agent',confirm=True,profile=dict(kind='acp',
+        command=sys.executable,model='fixture-fast',timeout=90,
+        args=['-I',str(FIXTURES/'agent_acp.py'),'--log',str(log),'--wait','2','--tool','first',
+              '--arguments','{"site":"https://checkout.example.test"}']))['id']
+    grant=app.owner('grant',name='Only one agent', accounts=[], permissions=[],
+                    access=dict(agents={agent:'allow'}, tools={target:'allow'},agent_tools={agent:[target]}))
+    work=dict(agent_id=agent, prompt='Check checkout', tools=[target], request_id='interrupted-checkout')
+    async with sdk(app.base,grant['token']) as call:
+        pending=await call('start_agent',**work)
+        deadline=time.monotonic()+25
+        while time.monotonic()<deadline:
+            if log.is_file() and 'session/prompt' in log.read_text(encoding='utf-8'):
+                break
+            await asyncio.sleep(.05)
+        else:
+            raise RuntimeError('Fixture never received the prompt')
+        assert (await call('task_status',id=pending['id']))['state']=='running'
+    return grant, work, pending, target, log
+
+
+async def check(command, home, *, accounts_only=False):
     app=Installation(command,home)
     with app.run():
         assert not app.owner('snapshot')['accounts']
-        tool,=app.owner('add_source', label='Local test', confirm=True,
-            config=dict(kind='stdio',command=sys.executable, args=['-I',str(FIXTURES/'agent_tool.py')],
-                        env={'TEST_RUN_ID':'bridge-test'}))['tools']
-        target=tool['id']
-        log=home/'agent-events.txt'
-        agent=app.owner('add_agent',label='Disposable agent',confirm=True,profile=dict(kind='acp',
-            command=sys.executable,model='fixture-fast',timeout=90,
-            args=['-I',str(FIXTURES/'agent_acp.py'),'--log',str(log),'--wait','2','--tool','first',
-                  '--arguments','{"site":"https://checkout.example.test"}']))['id']
-        grant=app.owner('grant',name='Only one agent', accounts=[], permissions=[],
-                        access=dict(agents={agent:'allow'}, tools={target:'allow'},agent_tools={agent:[target]}))
-        work=dict(agent_id=agent, prompt='Check checkout', tools=[target], request_id='interrupted-checkout')
-        async with sdk(app.base,grant['token']) as call:
-            pending=await call('start_agent',**work)
-            deadline=time.monotonic()+25
-            while time.monotonic()<deadline:
-                if log.is_file() and 'session/prompt' in log.read_text(encoding='utf-8'):
-                    break
-                await asyncio.sleep(.05)
-            else:
-                raise RuntimeError('Fixture never received the prompt')
-            assert (await call('task_status',id=pending['id']))['state']=='running'
-    print('Stopped packaged Hitch during the ACP request.',flush=True)
+        token, reports = await account_checks(app)
+        if not accounts_only:
+            grant, work, pending, target, log = await start_agent(app, home)
+    if not accounts_only:
+        print('Stopped packaged Hitch during the ACP request.',flush=True)
     with app.run():
+        await restored_accounts(app, token, reports)
+        if accounts_only:
+            return
         async with sdk(app.base,grant['token']) as call:
             original=await call('start_agent',**work)
             assert original['state']=='interrupted' and original['id']==pending['id']
@@ -113,6 +164,9 @@ if __name__=='__main__':
         raise RuntimeError('Use a Python interpreter with assertions enabled')
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cli',type=Path,help='Path to HitchCLI or an installed hitch executable')
+    parser.add_argument('--accounts-only',action='store_true',help='Only exercise local accounts and grant isolation')
     args=parser.parse_args()
     with TemporaryDirectory() as tmp:
-        asyncio.run(check(str(args.cli.resolve(strict=True)),Path(tmp)))
+        asyncio.run(check(str(args.cli.resolve(strict=True)),Path(tmp),accounts_only=args.accounts_only))
+        if args.accounts_only:
+            print('Passed packaged folder, SQLite and independent grant checks. Skipped the agent bridge.')

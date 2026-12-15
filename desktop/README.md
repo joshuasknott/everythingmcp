@@ -57,6 +57,10 @@ The desktop checks hourly for a new UTC day and keeps seven encrypted daily snap
 
 Use a clean checkout and a Python 3.13 virtual environment. From `desktop/`, run `python -m pip install -r requirements.txt` and `python launch.py --self-test`. The self-test uses disposable sample data. A source checkout also supports `python launch.py --demo`.
 
+The offline self-test checks the PostgreSQL binary driver, MySQL, MongoDB and Redis codecs, SQLite snapshot support, DAV XML, OpenAPI YAML and the Amazon S3 request signer. It does not connect to a real service. The S3 connector signs specific requests directly, so the frozen bundle omits the AWS service catalogue. Run `python -m unittest desktop.test_licenses` at the repository root with the desktop environment to check that Python package extras such as `psycopg[binary]` appear in the dependency inventory.
+
+For a check without installing anything, build a standalone directory with `python setup.py build_exe` from `desktop/`. Run its Hitch executable with `--self-test`. From the repository root, run `python scripts/check_package.py PATH_TO_HITCHCLI` with that build’s console executable. The check uses a temporary profile and two MCP clients to verify folder and SQLite grants, denied reads, revocation and restart recovery. It then verifies an interrupted ACP request through the packaged bridge. The narrower `--accounts-only` option skips agent and bridge execution. A successful account check alone leaves packaged delegation unverified. If local policies block an unsigned executable, use a trusted build or the hosted packaging checks.
+
 On Windows, run the following from this directory.
 
 ```powershell

@@ -14,20 +14,33 @@ from packaging.utils import canonicalize_name
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def inventory():
-    pending = [Requirement(line.strip()) for path in [ROOT/'requirements.txt',ROOT/'desktop/requirements.txt']
-               for line in path.read_text().splitlines() if line.strip() and not line.startswith(('-','#'))]
-    seen = set()
+def dependencies(requirements):
+    """Evaluate each dependency marker with the extra requested from its parent."""
+    pending = [(req,'') for req in requirements]
+    seen = {}
     while pending:
-        req = pending.pop()
-        if req.marker and not req.marker.evaluate():
+        req, parent_extra = pending.pop()
+        if req.marker and not req.marker.evaluate({'extra':parent_extra}):
             continue
         name = canonicalize_name(req.name)
-        if name in seen:
+        # A plain dependency may be encountered before the same dependency
+        # with an extra. Follow only new edges and emit the component once.
+        visited = seen.setdefault(name,set())
+        extras = {'', *req.extras} - visited
+        if not extras:
             continue
-        seen.add(name)
+        first = not visited
+        visited.update(extras)
         dist = metadata.distribution(req.name)
-        pending.extend(Requirement(dep) for dep in dist.requires or ())
+        pending.extend((Requirement(dep),extra) for dep in dist.requires or () for extra in sorted(extras))
+        if first:
+            yield name, dist
+
+
+def inventory():
+    requirements = [Requirement(line.strip()) for path in [ROOT/'requirements.txt',ROOT/'desktop/requirements.txt']
+                    for line in path.read_text().splitlines() if line.strip() and not line.startswith(('-','#'))]
+    for name, dist in dependencies(requirements):
         info = dist.metadata
         description = (info.get('License-Expression') or info.get('License') or '').strip()
         if not description or len(description)>80 or '\n' in description:

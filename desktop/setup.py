@@ -21,6 +21,8 @@ from scripts.license_inventory import desktop_notices
 from scripts.release_feed import release_settings
 notices = icon.parent / 'THIRD-PARTY-NOTICES.txt'
 desktop_notices(notices)
+if not any(line.startswith('psycopg-binary ') for line in notices.read_text(encoding='utf-8').splitlines()):
+    raise RuntimeError('The desktop notices are missing the PostgreSQL binary driver.')
 
 options = {
     'build_exe': {
@@ -31,6 +33,9 @@ options = {
                      'python_multipart','pydantic','cryptography','certifi','httpcore'],
         'includes': ['win32com.client','pythoncom','win32api','pywintypes','win32timezone'] if windows else ['AppKit','Foundation','PyObjCTools.AppHelper'],
         'excludes': ['playwright', 'test', 'pytest', 'numpy', 'tkinter.test'],
+        # Hitch uses only the SigV4 signer. Keep the Python modules in
+        # library.zip to avoid copying the entire AWS service catalogue.
+        'zip_include_packages': ['botocore'],
         'include_files': [
             (root/'LICENSE','LICENSE.txt'),
             (notices,'THIRD-PARTY-NOTICES.txt'),

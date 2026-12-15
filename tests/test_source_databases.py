@@ -7,6 +7,12 @@ from everythingmcp.provider import ProviderError
 
 
 class DatabaseAccounts(unittest.TestCase):
+    def test_desktop_dependencies_load_offline(self):
+        from everythingmcp.sources.selfcheck import check_dependencies
+        with patch('socket.socket.connect',side_effect=AssertionError('Unexpected network access')) as dial:
+            check_dependencies()
+            dial.assert_not_called()
+
     def setUp(self):
         self.settings = dict(user='reader', password='test-secret', host='demo.example', database='articles',
                              table='notes')

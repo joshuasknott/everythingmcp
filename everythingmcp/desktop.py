@@ -227,6 +227,8 @@ def tray_image():
 
 def smoke(*, native=False):
     # No user database, real startup folder, browser or clipboard access.
+    from .sources.selfcheck import check_dependencies
+    check_dependencies()
     import pystray
     import pyperclip
     import tkinter
