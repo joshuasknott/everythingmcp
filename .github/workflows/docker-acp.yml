@@ -1,0 +1,32 @@
+name: Offline ACP
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build the fixture image entirely on this runner
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/acp-fixture"
+          mkdir "$root"
+          CGO_ENABLED=0 GO111MODULE=off go build -trimpath -o "$root/acp" ./tests/fixtures/offline.go
+          printf 'FROM scratch\nCOPY acp /acp\nENTRYPOINT ["/acp"]\n' > "$root/Dockerfile"
+          docker build --network=none --pull=false --iidfile "$RUNNER_TEMP/image-id" "$root"
+      - name: Install Hitch and verify isolation, result delivery and cancellation
+        run: |
+          set -euo pipefail
+          python -m pip install .
+          cd "$RUNNER_TEMP"
+          python "$GITHUB_WORKSPACE/scripts/check_docker_acp.py" "$(cat image-id)"

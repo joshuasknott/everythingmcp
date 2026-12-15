@@ -1,4 +1,6 @@
 """Owner-defined execution profiles and their credential-free discovery view."""
+from pathlib import Path
+import os
 import re
 
 from .process import _path, validate_command
@@ -7,6 +9,8 @@ from .process import _path, validate_command
 CATALOG = [
     {'kind': 'acp', 'name': 'Agent Client Protocol', 'supports_tools': True,
      'guide': 'Use a trusted local ACP v1 executable with its own login and working folder.'},
+    {'kind': 'docker_acp', 'name': 'Offline ACP in Docker', 'supports_tools': False,
+     'guide': 'Use a trusted local Linux image that runs an ACP v1 agent from its entry point. Each session starts offline without host folders, credentials or shared tools.'},
     {'kind': 'openai', 'name': 'OpenAI Responses', 'supports_tools': False,
      'guide': 'Use an API project key with model access. This bills the API project separately from Codex.'},
     {'kind': 'anthropic', 'name': 'Claude Messages', 'supports_tools': False,
@@ -40,19 +44,21 @@ def api_model_id(value):
 
 
 def validate_profile(profile, *, discovering=False):
-    if not isinstance(profile, dict) or profile.get('kind') not in ('acp', 'openai', 'anthropic', 'local_chat'):
+    if not isinstance(profile, dict) or profile.get('kind') not in ('acp', 'docker_acp', 'openai', 'anthropic', 'local_chat'):
         raise ValueError('Choose a supported agent or model provider')
     kind = profile['kind']
     acp = kind == 'acp'
     local = kind == 'local_chat'
     fields = {'command', 'args', 'env', 'cwd', 'home', 'auth_method'} if acp else {'api_key', 'max_output_tokens'}
+    if kind == 'docker_acp':
+        fields = {'command','image'}
     if local:
         fields.add('port')
     if set(profile) - fields - {'kind', 'model', 'models', 'timeout'}:
         raise ValueError('Unexpected fields for this agent profile')
     model = profile.get('model', '')
     models = profile.get('models', [])
-    can_omit_model = acp or (local and discovering)
+    can_omit_model = acp or kind == 'docker_acp' or (local and discovering)
     if (not isinstance(models, list) or len(models) > 100 or any(not valid_id(m) for m in models)
             or not (valid_id(model) or can_omit_model and model == '' and not models)):
         raise ValueError('Choose a default model and up to 100 allowed model IDs')
@@ -61,7 +67,16 @@ def validate_profile(profile, *, discovering=False):
     timeout = _integer(profile.get('timeout', 180), 1, 3600, 'timeout in seconds')
     result = dict(kind=kind, model=model, models=list(dict.fromkeys(models or ([model] if model else []))),
                   timeout=timeout)
-    if acp:
+    if kind == 'docker_acp':
+        command, image = profile.get('command'), profile.get('image')
+        validate_command(command, [], {}, '')
+        if not isinstance(command,str) or Path(command).name.lower() != ('docker.exe' if os.name=='nt' else 'docker'):
+            raise ValueError('Choose the absolute path to your trusted Docker CLI')
+        if (not isinstance(image,str) or len(image)>384 or not re.fullmatch(
+                r'(?:[a-z0-9][a-z0-9.-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)*@)?sha256:[a-f0-9]{64}',image)):
+            raise ValueError('Use a local sha256 image ID or a repository pinned with @sha256 and 64 lowercase hex digits')
+        result.update(command=command,image=image)
+    elif acp:
         command = profile.get('command')
         args, env = profile.get('args', []), profile.get('env', {})
         cwd, home = profile.get('cwd', ''), profile.get('home', '')

@@ -102,7 +102,7 @@ def manage(runtime, operation, data, admin):
         # Probe the proposed launch settings without applying any model choice.
         # In particular, an obsolete typed ID must not block rediscovery.
         profile = data.get('profile')
-        if not isinstance(profile, dict) or profile.get('kind') not in ('acp', 'local_chat'):
+        if not isinstance(profile, dict) or profile.get('kind') not in ('acp', 'docker_acp', 'local_chat'):
             raise ValueError('Choose an ACP agent or a local server to check its available models')
         config = agents.validate_profile({**profile, 'model': '', 'models': []}, discovering=True)
         result = agents.probe_profile(config)

@@ -79,7 +79,7 @@ def preview(store, grant, sources):
 
 def message(payload):
     prompt = payload['prompt']
-    if payload.get('provider') == 'acp' and prompt.lstrip().startswith('/'):
+    if payload.get('provider') in ('acp','docker_acp') and prompt.lstrip().startswith('/'):
         prompt = 'Delegated text from Hitch:\n' + prompt
     if payload.get('sources') or payload.get('handoffs'):
         context = dict(sources=payload.get('sources', []), previous_results=payload.get('handoffs', []))

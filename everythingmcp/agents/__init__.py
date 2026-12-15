@@ -3,6 +3,7 @@ import json
 import threading
 
 from .acp import acp_call
+from .docker_acp import docker_call
 from .models import model_call
 from .profiles import AgentCancelled, AgentError, CATALOG, public_profile, validate_profile
 
@@ -34,6 +35,10 @@ def run_agent(profile, prompt, *, emit, cancel, mcp_servers=()):
         raise AgentCancelled('Cancelled before dispatch')
     if profile['kind'] == 'acp':
         result = acp_call(profile, prompt, emit, cancel, mcp_servers)
+    elif profile['kind'] == 'docker_acp':
+        if mcp_servers:
+            raise AgentError('Offline Docker profiles cannot receive shared tools')
+        result = docker_call(profile, prompt, emit, cancel)
     else:
         if mcp_servers:
             raise AgentError('This model API profile does not accept delegated MCP tools')
@@ -51,6 +56,8 @@ def probe_profile(profile):
     try:
         if profile['kind'] == 'acp':
             result = acp_call(*args, ())
+        elif profile['kind'] == 'docker_acp':
+            result = docker_call(*args)
         else:
             result = model_call(*args)
         return _check_output(result, profile, ())
