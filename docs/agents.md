@@ -7,9 +7,9 @@ Connect Codex or Claude Code **as an app** to the local Hitch MCP endpoint. Then
 For a self-contained local image with no network, host folders, account credentials or shared tools, see [Run an offline ACP agent in Docker](docker-acp.md).
 
 1. In the local, single-owner service open **Agents → Add agent**. Use a label that identifies the login or billing project, such as **Claude · Work**. Labels are supplied by the owner. Hitch cannot verify the user behind every agent login.
-2. Choose an installed ACP agent or a model API below. Set credentials only in the local form or the agent's dedicated login environment. Keep keys out of arguments, labels, model names and conversations.
+2. Choose an installed ACP agent, [model provider or remote A2A agent](providers.md). Set credentials only in the local form or the agent's dedicated login environment. Keep keys out of arguments, labels, model names and conversations.
 3. For ACP, optionally choose **Check agent**. Review the command and confirm **Run check** to start a session with no prompt or shared tools. If sign-in is required, choose a supported method, supply any credentials and check again. Choose an advertised model and **Set default**, then **Also allow** for each additional model. Leave both model fields empty to use the agent’s own default. Changing the launch settings clears the suggestions and keeps your choices for review.
-4. Choose **Review connection → Add profile** to save. Use **Check connection** on the saved profile to verify your selected model. For ACP this starts the program and opens a session. For an API it checks the default model with the supplied key. No generation is requested. A successful check does not establish billing readiness or permission to use a particular tool.
+4. Choose **Review connection → Add profile** to save. Use **Check connection** on the saved profile. For ACP this starts the program and opens a session. For a model API it checks the provider catalogue. For A2A it reads the public agent card. No generation is requested. A successful check cannot establish billing readiness, deployment access or permission to use a particular tool.
 5. In **App access**, share the profile with one app and select whether each request needs review. Give it only the tools it needs. To share a tool with an agent, enable that app–agent pairing too. Save a default profile and model if useful. Existing grants gain nothing automatically.
 6. Close the settings window and leave the service running. Ask your app to list its Hitch connections, choose the profile and return the answer in your current conversation.
 
@@ -51,6 +51,8 @@ Verify the program listening on that port before trusting it with a prompt or be
 The opt-in [inference check](../scripts/check_local_model.py) starts its own temporary server and Chromium shop. It uses a fresh local key, approves a comparison of the two checkout results and checks the answer returned through MCP. Use `python scripts/check_local_model.py --binary /path/to/llama-server --model /path/to/model.gguf --codex` with the dependencies from the [test guide](../README.md#repeat-the-checks). Omit `--codex` to use the Python MCP SDK. The [isolated Linux workflow](../.github/workflows/local-model.yml) pins the server and [Qwen2.5 0.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) by SHA-256. The model and runtime are separate downloads.
 
 ## Direct model APIs
+
+See [model providers and remote agents](providers.md) for Gemini, Grok, DeepSeek, regional cloud providers, local servers, other OpenAI-compatible APIs and A2A.
 
 Use [Usage and limits](budgets.md) to set monthly task caps, enter token rates, share an estimated budget across API profiles, review usage and opt into task routing.
 
