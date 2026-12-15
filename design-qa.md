@@ -1,44 +1,41 @@
-# Accounts screen verification
+# Hitch interface checks
 
-Compared the rendered /preview page with the supplied 1774 × 887 reference. The initial comparison showed excess space above the provider grid. Tightened the title spacing and account padding and captured the revised page at the same viewport.
+Hitch’s management pages cover accounts, agent and tool setup, app access, approvals, connection health and troubleshooting. The existing inbox remains available. The [public site](marketing/index.html) starts with a checkout investigation in the chosen app. The [setup guide](marketing/docs/index.html) includes a [captioned recording](marketing/assets/demo.mp4) and text alternative.
 
-The revised page displays ten provider groups in two rows, twenty account tiles, the selected cobalt mark, the endpoint and the Connect control. System typography differs slightly from the raster reference. The preview footer identifies the example data and links to the console.
+## Settings and review
 
-Verified the clipboard value, adding an example account, owner authentication error feedback, and absence of horizontal overflow at 390 pixels. The existing test suite passed all 30 tests.
+The running local service was inspected in Chromium on Windows at desktop and mobile viewport sizes. [21 browser tests](tests/test_browser.py) exercise separate owner and client sessions, including a 390 × 844 owner view and a 1440 × 900 desktop. The responsive preview covers widths of 320, 390, 768, 1024 and 1440 pixels.
 
-final result: passed
+| Flow | What was checked |
+| --- | --- |
+| Account directory | Unlock, copy endpoint, provider setup, read-only consent, search and read isolation, account switching and simulated outage. Existing inbox, lock and emergency stop still work. |
+| Connect an app | Current permissions stay visible while preparing a grant. Disabled or previously configured entries remain in place. A conflicting Devin configuration reports the conflict, retains the existing file and allows a retry. |
+| Set up an agent | Choose an executable explicitly. Check advertised ACP models and sign-in methods without saving or sending a prompt. Changing launch settings invalidates a slow response. A missing selector or sign-in error keeps the form available for correction. |
+| Local model | Review the exact loopback destinations. Cancel a check without a request. Recover from authentication failure, select the default and one additional model, exclude a third and save privately. The key remains masked. Checked at 320, 390 and 1440 pixels with a test server. |
+| Tools and permissions | Review a plugin and its command. Check a stdio server. Assign individual tools to approved agents, change an app’s default model and inspect the resulting grant. New connections start private. |
+| Review and recovery | Inspect the exact sender, recipient, source and draft. Approve, reject or cancel requests. Revoke access in a separate owner context and check that the client loses access and stale data disappears. Verify that cancelling a confirmation leaves work pending. |
 
-## Marketing homepage
+The [closed-window acceptance test](scripts/check_hitch.py) closes the setup browser context before starting tasks. It opens the owner interface only for the protected actions. Task results and draft receipts return over MCP. The [browser session check](scripts/check_browser_session.py) tests cancellation and restart during delegated tool use.
 
-Compared the approved 1536 × 1024 mockup with a Chromium capture at the same viewport and 1× device scale. Adjusted the headline tracking, intro line break and the navy preview band's blue and yellow corners after the first comparison. The final capture places the band at y=851 against y=850 in the reference. The live text uses the site's system font stack.
+## Website and guide
 
-Inspected the four-by-five provider grid, all nine harness marks and the three captions. All three captions share a baseline. The black Devin symbol occupies the middle cell and Hermes Agent occupies the bottom-left cell. Each icon has an accessible name.
+The [nine website tests](tests/test_marketing.py) run against an HTTP server serving the actual marketing directory. Coverage includes 320, 375, 390, 705, 961 and 1366 pixel layouts and enlarged text up to 200% at selected widths.
 
-Browser checks passed at 320, 390, 740, 768, 1024 and 1536 CSS pixels. All images loaded with no horizontal overflow or browser errors. Verified the docs, Get started and Connect destinations and read back the copied endpoint on desktop and mobile.
+- Switch the demo’s host app. Inspect the search results, review excerpts, stop a task, restart and compare the narrower second grant.
+- Complete a simulated approval and return to the original app. Confirm that sample data and setup remain readable without scripting.
+- Follow the standalone guide, copy a command and exercise the manual fallback after clipboard access fails. Check the recording, captions and text alternative.
+- Inspect the packaged setup, Devin, local model and compatibility sections on desktop and phone layouts. Check long model names, app labels, status text and links for horizontal overflow.
 
-final result: passed
+## Repeat on a clean checkout
 
-## Railway marketing homepage
+With Python 3.12 or 3.13 and project dependencies installed, run the following from the repository root. Browser downloads are separate from the product.
 
-The source is `everythingmcp-with-accounts.jpg` in this design session’s visualization folder. It is a 1280 × 3717 desktop composition. Captures in `%TEMP%/everythingmcp-rail-release-3byhJS/` include `desktop-initial.jpg`, `desktop-final.jpg`, `mobile-final.jpg` and `comparison-final.png`. The desktop viewport was 1280 × 900 with a 1265-pixel content area after the scrollbar. The final page capture is 1265 × 3630. Both full-page images were normalized to equal width for comparison with Codex selected and the work Gmail and studio GitHub accounts checked.
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python -m tests_ci
+```
 
-The first comparison caught a blank Accounts capture below the fold and slightly different title widths. Eagerly loading the product image, tightening the hero spacing and adjusting the heading scale resolved these issues. In the final comparison both directory rows appear. The original pixel-art trains, their unboxed liveries, the E tower, the icon-only connection map, the periwinkle access surface and the navy footer follow the approved design. The provider and harness marks use the project's existing assets. The system font stack and native form controls have minor differences from the raster target.
+[CI](.github/workflows/ci.yml) also runs a focused [six-test selection](scripts/check_layout.py) on Linux Firefox and WebKit. Install those engines and run `python scripts/check_layout.py firefox` or `python scripts/check_layout.py webkit`. The full Chromium suite covers additional flows.
 
-On a 390-pixel phone the map flows vertically, all ten provider groups reflow into two columns and the sharing summary sits below the checkboxes. Checked the native harness selector, independent selections across harnesses, the empty sharing state, icon label dismissal, copy feedback and setup-guide anchors. The public walkthrough runs in page memory and makes no account changes. The application test suite passed all 30 tests.
-
-final result: passed
-
-## Unified broker UI and launch overhaul QA
-
-Audited the unified broker web app (`/`, `/accounts`, `/preview`, `/console`, `/consent`, `/oauth/callback/gmail?error=access_denied`) and marketing site (`/`, `/docs/`) in headless Chromium across Desktop (`1440 × 900`) and Mobile (`390 × 844`), inspecting all Round 1 and Round 2 full-page and modal screenshots directly.
-
-Round 1 caught five concrete UX and layout blemishes that were addressed in a follow-up polish pass and verified in Round 2:
-- **Stale token banner after revocation:** Fixed in `static/ui/app.js` so `renderTokenReveal()` and `refreshOwnerData()` immediately clear the one-time `"Shown once"` / `"Load in Unified inbox"` banner when the newly created grant is revoked.
-- **Consistent provider order in Grant Builder:** Updated `renderGrantBuilder()` in `static/ui/app.js` to group `"Accounts to share"` in canonical `PROVIDERS` order (`Gmail`, `Outlook`, `GitHub`, `Google Calendar`, `Google Drive`), matching `Accounts` and `/consent`.
-- **Connect an AI modal sizing:** Widened `#connect-ai-dialog` in `static/ui/app.css` so all five client tabs (`Claude Code`, `Codex CLI`, `Cursor`, `Antigravity`, `Generic OAuth / HTTP`) sit on a single row and the full `claude mcp add --transport http everythingmcp ...` command fits unclipped on desktop.
-- **Live provider readiness density:** Adjusted `.readiness-grid` and dialog spacing in `static/ui/app.css` so all five providers fit in one row on desktop (keeping `Continue with <Provider>` and `Advanced` visible without awkward mid-control clipping) and two columns on `390px` mobile.
-- **Mobile (`390 × 844`) wrapping and truncation:** Tightened topbar link label (`Preview`) to eliminate an orphan header row (reducing mobile topbar height from `225px` to `158px`), pinned `Dismiss` top-right inside `.token-reveal-top`, stacked `.audit-row` and normalized `.consent-choice-main` wrapping under `640px`, and shortened the `#q` placeholder to `"Search emails, files, events, issues…"` across `static/accounts.html` and `static/index.html`.
-
-Round 2 verification across all 40 captures (`20` Desktop + `20` Mobile) recorded `0px` horizontal overflow (`scrollWidth <= innerWidth`), `0` broken images (`brokenImgCount === 0`), `0` entries in `localStorage` and `sessionStorage`, and `0` unexpected console/page errors. The full suite (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`), `node --check` across all 6 JS files, and outside-repository wheel asset resolution from `$env:TEMP` all passed (`35/35` tests, `0` skipped).
-
-final result: passed
+Desktop and mobile checks used browser viewports, including touch emulation. Linux WebKit coverage does not establish Safari or iPhone compatibility. Real devices, operating system permission dialogs, assistive technologies and end-to-end OS upgrade behavior need separate checks. See the [verification record](TEST-RESULTS.md) and [release checklist](RELEASE.md).
