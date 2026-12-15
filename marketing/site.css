@@ -204,6 +204,71 @@ footer { background: white; border-top: 1px solid var(--line); }
 .logos img, .logos svg { width: 2rem; height: 2rem; min-width: 0; object-fit: contain; }
 .uses p { color: var(--muted); margin-block: .8rem 1rem; line-height: 1.65; }
 .uses a { margin-top: auto; font-weight: 570; }
+.setup-links {
+  display: flex; flex-wrap: wrap; gap: .5rem 1.65rem;
+  margin-top: 1.4rem; font-size: .96rem; font-weight: 570;
+}
+.setup-links a { display: inline-flex; align-items: center; min-height: 2.6rem; }
+
+/* Filter the same connection names and scope notes used in the local utility. */
+#finder { margin-top: 1.8rem; }
+#finder svg {
+  stroke: currentColor; stroke-width: 1.8; stroke-linecap: round;
+  stroke-linejoin: round; fill: none; color: var(--muted);
+}
+.lookup { display: flex; align-items: center; gap: .8rem; }
+.lookup label { position: relative; flex: 1; min-width: 0; }
+.lookup label svg { position: absolute; left: 1rem; top: calc(50% - .7rem); width: 1.38rem; pointer-events: none; }
+.lookup input, .lookup select {
+  background: white; border: 1px solid #aebcd5; border-radius: .75rem;
+  min-height: 3.3rem; padding: .6rem 1rem; font-weight: 520; min-width: 0;
+}
+.lookup input { width: 100%; padding-left: 3.1rem; }
+.lookup input::placeholder { color: var(--muted); font-weight: 430; opacity: 1; }
+.lookup select { padding-right: 2rem; }
+.lookup-body {
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: clamp(1.35rem, 4vw, 4rem); margin-block: 1.2rem;
+}
+#find-count, .pages { font-size: .88rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+#find-count { margin: .25rem .85rem .65rem; }
+#find-results button {
+  display: grid; align-items: center;
+  grid-template-columns: 1.45rem 1fr auto .65rem;
+  text-align: left; gap: .65rem; border-radius: .65rem;
+  width: 100%; min-height: 3.25rem; padding: .65rem .95rem; font-weight: 620;
+}
+#find-results button small, #connection-notes small { font-size: .86rem; color: var(--muted); font-weight: 480; }
+#find-results button :is(img,svg) { width: 1.35rem; height: 1.35rem; object-fit: contain; }
+#find-results button::after {
+  content: ""; width: .38em; height: .38em; justify-self: end;
+  border: solid var(--muted); border-width: 0 .1rem .1rem 0; transform: rotate(-45deg);
+}
+#find-results button:hover { background: #f6f8ff; }
+#find-results button:is([aria-pressed=true],[aria-expanded=true]) { color: #2334b8; background: #e8edff; }
+#find-results button:is([aria-pressed=true],[aria-expanded=true]) :is(svg,small) { color: inherit; }
+#find-results button[aria-expanded=true]::after { transform: rotate(45deg); }
+.pages { display: flex; gap: .55rem; align-items: center; flex-wrap: wrap; justify-content: space-between; padding: .65rem .9rem 0; }
+.pages .text-button { font-size: .94rem; }
+.pages :disabled { color: var(--muted); opacity: .8; }
+#connection-notes {
+  background: var(--paper); border-radius: 1.15rem; padding: clamp(1.75rem, 3.75vw, 3.2rem);
+  font-size: clamp(1rem, 1.2vw, 1.1rem); line-height: 1.58;
+}
+#connection-notes header { display: flex; align-items: center; gap: .9rem; margin-bottom: 1rem; }
+#connection-notes header :is(img,svg) { width: 2.65rem; height: 2.65rem; object-fit: contain; }
+#connection-notes h3 { font-size: clamp(1.4rem, 2.2vw, 1.85rem); margin-top: .16rem; }
+#connection-notes strong { display: block; margin: 1.25rem 0 .35rem; }
+#connection-notes p { max-width: 56ch; }
+#connection-notes p + a { display: inline-block; margin-top: 1rem; font-weight: 620; }
+#no-matches p { max-width: 54ch; }
+.directory { container-type: inline-size; }
+@container (max-width: 25rem) {
+  #find-results button { grid-template-columns: 1.3rem 1fr .6rem; gap: .15rem .75rem; padding: .68rem .76rem; }
+  #find-results button small { grid-column: 2; }
+  #find-results button :is(svg,img) { grid-row: 1/3; }
+  #find-results button::after { grid-area: 1/3/3/4; }
+}
 .permissions {
   margin-top: 2rem; display: grid; grid-template-columns: 1fr 1fr;
   border: 1px solid #d5deef; border-radius: 1.2rem; background: white;
@@ -275,6 +340,8 @@ footer { background: white; border-top: 1px solid var(--line); }
 .guide section { margin-top: 2.35rem; scroll-margin-block-start: .8rem; }
 .guide section + section { padding-top: 2.35rem; border-top: 1px solid var(--line); }
 .guide section:target h2 { color: #293bbf; }
+.guide h3:target { color: #293bbf; }
+.guide .guide-shortcuts { padding-left: 1rem; border-left: .2rem solid #aab5ff; }
 .guide p, .guide ol, .guide ul, .guide dl { margin-block: .95rem; }
 .guide ul, .guide ol { padding-inline-start: 1.4rem; }
 .guide li { padding-left: .35rem; }
@@ -317,6 +384,16 @@ code, kbd { font: .92em/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
   .contents a { padding: .65rem .25rem; color: var(--blue); }
   .contents a:hover { text-decoration: underline; }
 }
+@media (max-width: 60rem) and (min-height: 28rem) {
+  :root:has(.guide) { scroll-padding-top: 4rem; }
+  .contents:has(#contents-toggle:not([hidden])) {
+    position: sticky; top: .35rem; max-height: 75dvh; z-index: 1;
+    box-shadow: 0 0 0 1px #e0e5f1, 0 0 0 .4rem white;
+  }
+  #contents-toggle { position: sticky; top: 0; background: var(--paper); }
+  #contents-toggle:focus-visible { outline-offset: 0; }
+  #section-links a { scroll-margin-top: 3rem; }
+}
 @media (max-width: 35rem) {
   .guide section { margin-top: 1.9rem; }
   .guide section + section { padding-top: 1.9rem; }
@@ -354,6 +431,10 @@ code, kbd { font: .92em/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 @media (max-width: 48rem) {
   .masthead .wide { display: none; }
+  .lookup-body { grid-template-columns: 1fr; }
+  #connection-notes { margin: .25rem 0 .85rem; padding: 1.35rem; }
+  #connection-notes header { display: none; }
+  .setup-links { gap: .15rem 1rem; }
   .permissions { grid-template-columns: 1fr; }
   .summary { border-left: 0; border-top: 1px solid var(--line); border-radius: 0 0 1.2rem 1.2rem; }
   .footer-links .brand { flex-basis: 100%; }
@@ -362,6 +443,14 @@ code, kbd { font: .92em/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
 @media (max-width: 35rem) {
   .masthead { padding-block: .55rem; gap: .15rem .8rem; }
   .masthead nav { font-size: .9rem; }
+  .masthead .repo-link span { display: none; }
+  .lookup { flex-direction: column; align-items: stretch; gap: .6rem; }
+  .lookup input, .lookup select { min-height: 2.9rem; }
+  .lookup select { padding-right: .25rem; }
+  .lookup-body { margin-top: .9rem; }
+  #connection-notes { padding: 1rem; }
+  #find-count { margin-left: .7rem; }
+  .setup-links { flex-direction: column; align-items: start; }
   .brand { font-size: 1.56rem; }
   .introduction > p { font-size: 1rem; }
   .hero-actions { gap: .5rem; }
@@ -380,6 +469,7 @@ code, kbd { font: .92em/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
   .permissions fieldset label { min-height: 2.7rem; }
 }
 @media (max-width: 21rem) {
+  .masthead nav { gap: .6rem; }
   .hero-actions .button { padding-inline: .72rem; font-size: .875rem; }
   .hero-actions .button svg { display: none; }
 }

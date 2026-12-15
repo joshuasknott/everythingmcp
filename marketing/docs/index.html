@@ -26,10 +26,10 @@
 <header class="masthead shell">
   <a class="brand" href="/" aria-label="Hitch home"><img src="/assets/brand.svg" alt="" width="36" height="36">Hitch</a>
   <nav aria-label="Main navigation">
-    <a class="wide" href="/#connections">How it works</a>
+    <a href="/#connections">Connections</a>
     <a class="wide" href="/#access">Permissions</a>
     <a href="/docs/" aria-current="page">Docs</a>
-    <a class="repo-link" href="https://github.com/joshuasknott/everythingmcp"><img src="/assets/github.svg" alt="" width="20" height="20">GitHub</a>
+    <a class="repo-link" href="https://github.com/joshuasknott/everythingmcp" aria-label="GitHub"><img src="/assets/github.svg" alt="" width="20" height="20"><span>GitHub</span></a>
   </nav>
 </header>
 <main id="guide" class="guide shell">
@@ -40,12 +40,17 @@
       <a href="#get-started">Start Hitch</a>
       <a href="#add-harness">Connect your app</a>
       <a href="#checkout">Try the checkout example</a>
+      <a href="#library">Add a connection</a>
       <a href="#connect">Link accounts</a>
-      <a href="#agents">Choose an agent or model</a>
+      <a href="#agents">Delegate to agents</a>
+      <a href="#providers">Pick models and limits</a>
       <a href="#tools">Add tools and plugins</a>
+      <a href="#builder">Build an API connector</a>
+      <a href="#events">Receive local events</a>
       <a href="#permissions">Manage access</a>
       <a href="#progress">Check progress</a>
       <a href="#troubleshooting">Troubleshoot</a>
+      <a href="#transfer">Move your setup</a>
       <a href="#privacy">Privacy and upgrades</a>
       <a href="#connection-support">Compatibility</a>
     </div>
@@ -53,9 +58,11 @@
   <article>
   <h1>Set up Hitch</h1>
   <p class="lead">Connect the app where you work, choose what it can use and close the settings window. Hitch keeps running on your computer.</p>
+  <p class="guide-shortcuts">Already running Hitch 3.0? <a href="/#connections">Find a connection</a>, <a href="#import">import from an app</a> or <a href="#transfer">move your setup</a>.</p>
   <section id="get-started">
     <h2>Start Hitch with sample accounts</h2>
-    <p>For a tray app, choose a successful <a href="https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml">packaging run</a> and download the Windows or macOS artifact. These development builds are unsigned. Each includes checksums and a <a href="https://github.com/joshuasknott/everythingmcp/blob/main/desktop/START-HERE.md">guide to starting the demo</a>. Use <strong>Copy owner token</strong> in the tray and unlock settings.</p>
+    <p>For the tray app, sign in to GitHub and open a successful <a href="https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml">desktop packaging run</a>. Choose the Windows or macOS artifact for the revision you want. These unsigned development builds expire after 30 days. Review the source and verify the included checksums before installing.</p>
+    <p>Follow the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/desktop/START-HERE.md">desktop demo instructions</a>. Choose <strong>Copy owner token</strong> in the tray to unlock settings. Keep this token private. The desktop demo uses temporary data.</p>
     <h3>Run from source</h3>
     <p>Install Git and Python 3.12 or 3.13. Run these commands in a new terminal. The repository keeps its original name so existing checkouts still work.</p>
     <div class="snippet">
@@ -80,7 +87,7 @@ cd everythingmcp</code></pre>
       <li>Open <a href="http://127.0.0.1:8765/" rel="noreferrer">local Hitch settings</a> and unlock with that token. Demo mode uses separate files and blocks external account, agent and tool connections.</li>
       <li>Keep the terminal running. You can close the settings tab after setup. An AI app you connect may still use its own sign-in, cloud service and billing.</li>
     </ol>
-    <p>The <a href="https://github.com/joshuasknott/everythingmcp/blob/main/desktop/README.md">tray utility</a> uses its own data folder. Run only one version on the default port.</p>
+    <p>The <a href="https://github.com/joshuasknott/everythingmcp/blob/main/desktop/README.md">tray utility</a> uses its own data folder. Run only one version on the default port. For daily use, choose <strong>Start at login</strong> on the installed desktop app. Closing the window leaves the service running. <strong>Quit Hitch</strong> stops it.</p>
   </section>
   <section id="add-harness">
     <h2>Connect your app</h2>
@@ -101,7 +108,7 @@ cd everythingmcp</code></pre>
       <div class="snippet-head"><strong>Codex login</strong><button type="button" class="copy-code" data-copy="codex-login" aria-label="Copy Codex login" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
       <pre><code id="codex-login">codex mcp login hitch --oauth-client-registration dcr</code></pre>
     </div>
-      <p><a href="https://developers.openai.com/codex/mcp/">Codex MCP guide</a></p>
+      <p>For an installed Codex client, open <strong>Connect app → Codex CLI → Check setup</strong>. This checks the endpoint. In live mode, follow the sign-in prompt when available. Start a new conversation and ask Codex to list the accounts and tools shared through Hitch. <a href="https://developers.openai.com/codex/mcp/">Codex MCP guide</a></p>
     </details>
     <details>
       <summary><img src="/assets/claude.svg" alt="">Claude Code</summary>
@@ -149,11 +156,25 @@ cd everythingmcp</code></pre>
       <p><a href="https://docs.devin.ai/cli/extensibility/mcp/configuration">Devin MCP guide</a></p>
     </details>
     <details>
-      <summary>Other MCP apps</summary>
-      <p>Choose Streamable HTTP and use the local MCP address. For T3 Code, configure the underlying agent. Check your app’s support for OAuth or local bearer tokens. A hosted app cannot reach your computer’s loopback address.</p>
+      <summary><img src="/assets/github-copilot.svg" alt="">VS Code and GitHub Copilot</summary>
+      <p>In <strong>Connect app</strong>, choose <strong>VS Code · Copilot</strong> for Copilot Global. This user setting also applies to compatible Copilot CLI sessions. Use <strong>VS Code · Local</strong> for the older Local profile. Check the host, particularly when using a remote container with its own loopback address.</p>
+    </details>
+    <details>
+      <summary>Claude Desktop and Windsurf</summary>
+      <p>On Windows or macOS, Hitch can configure a local launcher. Review the generated command and use a distinct stdio profile for each app. Authorise it in the browser and restart the client. A launcher profile refers to a credential in the system vault. Another program using the same profile can receive the same access.</p>
+    </details>
+    <details>
+      <summary>Zed, JetBrains, OpenCode and Gemini CLI</summary>
+      <p>Choose the user settings for Zed, JetBrains Air, Junie, OpenCode or Gemini CLI. Confirm the change, reload the client and check for sign-in. JetBrains AI Assistant uses a manual snippet under Tools → AI Assistant → Model Context Protocol in your chosen IDE.</p>
+    </details>
+    <details>
+      <summary>Other MCP apps and local stdio launchers</summary>
+      <p>Choose Streamable HTTP and use the local MCP address. In T3 Code, configure the underlying agent. For a client that accepts only local processes, use Hitch’s stdio launcher with a separate app profile. Follow the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/clients-and-import.md">client instructions</a> for the exact command, profile sign-in and private token alternative.</p>
     </details>
     <p>On the Hitch consent screen, check the client ID and exact return address. Unlock only on your own Hitch origin. Choose the accounts and operations to share. A registered client’s display name alone cannot prove its identity.</p>
     <p>For an app that supports a manual bearer token, create a separate grant in <strong>App access</strong>. Use its token in that app’s private credential settings. Keep it out of shared project files.</p>
+    <h3 id="hosted">ChatGPT and Claude on the web</h3>
+    <p>Hosted clients cannot reach this computer’s loopback address. A compatible workspace needs a <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/clients-and-import.md#hosted-apps">separately hosted HTTPS service with OAuth</a>. Check your plan and organisation policy. Keep the owner interface private. Local agents, plugins and the event receiver are unavailable on the hosted service.</p>
   </section>
   <section id="checkout">
     <h2>Try the checkout example</h2>
@@ -184,9 +205,26 @@ cd everythingmcp</code></pre>
       <p>The client runs a checkout test and proposes a reply from Support to Jules. The owner reviews the sender, recipient and message in Activity, then confirms. The original client receives a simulated receipt. No email is sent.</p>
     </details>
   </section>
+  <section id="library">
+    <h2>Add a connection</h2>
+    <p>Quit the demo, then start the desktop utility normally or use the <a href="#connect">live CLI commands</a>. Unlock the local window and choose <strong>Add connection</strong>. Look up the service by name. You can also start from an MCP address, configuration, API description or supported file path.</p>
+    <ol>
+      <li><strong>Pick what you need.</strong> An account adds a source to search and read. An agent or model accepts work. A tool exposes specific operations. The same service may offer more than one option.</li>
+      <li><strong>Review the destination.</strong> A recipe can prefill a third-party MCP address or local command. Check its publisher, service permissions, arguments and sign-in requirements. A local command can download and execute code as your OS user. Some services require your own endpoint, OAuth application or installed runtime.</li>
+      <li><strong>Start privately.</strong> Confirm the connection and inspect what it offers. Choose individual accounts, profiles and tools in <a href="#permissions">App access</a>. Confirm a minimal request from your chosen app before adding more.</li>
+    </ol>
+    <p><a href="/#connections">Search the connection guide</a> for supported options and limits. A recipe is a setup aid. A provider controls which tools it offers, how it handles data and whether your plan has access.</p>
+    <details>
+      <summary>Search public MCP and ACP registries</summary>
+      <p>Choose <strong>Tools → MCP registry</strong> or <strong>Agents → ACP registry</strong>. Use public project names only. A registry search contacts the directory. Reviewing a result prepares a draft without launching code. Verify the publisher and exact package version, then add your own sign-in settings. See <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/directories.md">supported package formats and limits</a>.</p>
+    </details>
+    <h3 id="import">Import from another app</h3>
+    <p>Choose <strong>Add connection → Import from an app → Find local connections</strong>. On request Hitch checks known user settings for MCP servers, installed agent adapters, supported skill folders and desktop bundles. Or choose a file or paste JSON, JSONC or TOML after removing credentials.</p>
+    <p>Pick one candidate, verify the editable draft and supply any missing fields. Private headers, environment values and approval rules stay with the original app. Sign in separately where required. Only a confirmed check or connection can start a program or contact a service. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/clients-and-import.md#import-an-existing-tool-or-local-extension">Check where Hitch looks</a>.</p>
+  </section>
   <section id="connect">
     <h2>Link real accounts</h2>
-    <p>Stop the demo with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Restart using a dedicated live database and encryption key. Keep these files private. Review the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/CONNECTORS.md">connector catalogue</a> for permissions and provider-specific limits.</p>
+    <p>For the CLI, stop the demo with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Restart using a dedicated live database and encryption key. Keep these files private. Review the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/CONNECTORS.md">connector catalogue</a> for permissions and provider-specific limits.</p>
     <div class="snippet">
       <div class="snippet-head"><strong>Live mode on Windows</strong><button type="button" class="copy-code" data-copy="live-windows" aria-label="Copy Live mode on Windows" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
       <pre><code id="live-windows">.\.venv\Scripts\hitch.exe --db live.sqlite --key live.key</code></pre>
@@ -205,10 +243,21 @@ cd everythingmcp</code></pre>
       <summary>Slack, Notion, Linear, GitLab and Stripe</summary>
       <p>Follow the connector’s instructions for a limited token. Use a restricted test key for Stripe. Replace manual credentials when they expire. Search coverage varies by service and can depend on the current page of results.</p>
     </details>
-    <p>Account writes start disabled. To request owner-approved replies and issue comments with the CLI, restart with <code>--enable-live-writes</code>, connect the account with write permission and grant the app the matching proposal operation. Every send still requires approval.</p>
+    <p>Account writes start disabled. To request owner-approved replies and issue comments with the CLI, restart with <code>--enable-live-writes</code>, connect the account with write permission and grant the app the matching proposal operation. Every send still requires approval. Separate agent and tool permissions can allow other changes.</p>
+    <h3 id="office">Google and Microsoft accounts</h3>
+    <p>Use <strong>Add a sign-in application</strong> for separate OAuth projects. Choose the intended application, verify the callback and review scopes at sign-in. Connect each reader separately. A Drive grant alone cannot access a new Sheets connection.</p>
+    <p>Google readers include Docs, Sheets, Slides, Tasks, Contacts, Chat, Meet conference records and YouTube uploads. Microsoft readers cover Outlook Calendar, To Do, SharePoint site details, OneNote and Word, Excel and PowerPoint files on OneDrive. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/office-accounts.md">Check scopes and file limits</a>.</p>
+    <h3 id="sources">Mail, courses, files, projects and databases</h3>
+    <p>Use <strong>Accounts → Add account</strong> to select a source and verify its scope, such as one mailbox, project, folder or database table. Review the exact destination before entering a restricted credential. One service can have several accounts with distinct scopes.</p>
+    <ul>
+      <li>IMAP reads one mailbox. The separate SMTP option permits reviewed replies when live writes are enabled. CalDAV and CardDAV read one calendar or address book each.</li>
+      <li>Connect selected files from a local folder, Dropbox, Box or Amazon S3. A folder includes future eligible files. Database readers expose selected fields or a key prefix.</li>
+      <li>Choose a project in Jira or Asana, a course in Brightspace, Canvas or Moodle, or a Zotero library. Research queries sent to public indexes can leave your computer.</li>
+    </ul>
+    <p>Search may cover one page at a time. Ask for the next page and check each account’s status before treating an empty result as final. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/account-sources.md">Review individual connector requirements</a>.</p>
   </section>
   <section id="agents">
-    <h2>Choose an agent or model</h2>
+    <h2>Delegate to an agent</h2>
     <p>Connecting an app lets it ask Hitch for work. Adding an agent lets Hitch send work to that agent. You can do both, for instance to ask Claude from Codex and Codex from Claude.</p>
     <p>In live mode, choose <strong>Agents → Add agent</strong>. Use a separate profile for each identity. Set a timeout and, where supported, choose a default model and the other model IDs apps may request. Run <strong>Check connection</strong> before sharing a profile. This checks access without asking for a model response. It cannot verify the user behind every login.</p>
     <h3>Local ACP agents</h3>
@@ -220,12 +269,23 @@ cd everythingmcp</code></pre>
     </ul>
     <p>On Windows, use an executable or an interpreter with the script path as an argument. Select <strong>Check agent</strong> and confirm the command to see the available sign-in methods and models. Choose the models to allow or leave both fields blank for the agent’s own default.</p>
     <p>Keep delegated profiles separate from clients with broader permissions. See the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/agents.md">per-agent setup instructions</a> for logins, selection and tool limits.</p>
+    <p>For a self-contained Linux agent, <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/docker-acp.md">Offline ACP in Docker</a> starts a local image without network access, host folders or shared tools. Review the image and the text you send.</p>
+    <h3 id="remote-agents">Remote agents with A2A</h3>
+    <p>Choose <strong>Remote agent · A2A</strong> and enter the service’s HTTPS origin. Check its public agent card and verify the same-origin JSON-RPC address. Add a dedicated bearer token if required. Hitch supports compatible text agents using Agent2Agent 1.0 or 0.3. The service chooses its own model.</p>
+    <p>Hitch sends only the task and selected context. The remote agent uses its own tools. A cancellation may arrive after the service has acted. Verify remote progress before repeating work. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/providers.md#remote-agents">Read the A2A limitations</a>.</p>
+  </section>
+  <section id="providers">
+    <h2>Choose models and set limits</h2>
+    <p>Open <strong>Agents → Add agent</strong> and create one profile per provider identity or billing project. Use <strong>Check models</strong> to request the provider’s catalogue without sending a task. Choose a default and explicitly allow alternatives. A model listing cannot verify quota or successful generation. Your app’s own model is still selected in that app.</p>
     <h3>Local models</h3>
-    <p>Already running a model on this computer? Choose <strong>Local model</strong> and enter the port of a trusted llama.cpp-compatible server. Use a dedicated local key if required. Choose <strong>Check models</strong> to review the address and list models without sending a prompt. Set a default, save and choose which apps can ask it for help.</p>
+    <p>Start a trusted Ollama, LM Studio, vLLM or llama.cpp-compatible server on your computer. Pick its preset and confirm the port. Check for downloaded models and choose a text model. Use a dedicated local key if required.</p>
     <p>Local servers can log or forward data. Check the server before sharing anything private. See <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/agents.md#local-models">local setup and the browser example</a>.</p>
     <h3>Model APIs</h3>
     <p>OpenAI Responses and Claude Messages profiles need a provider API key, a model ID available to that key and an output token limit. For Claude, use an Anthropic key scoped to a single workspace. These profiles handle text tasks. Use a compatible ACP agent when a task needs delegated tools.</p>
-    <p>API billing is separate from client subscriptions. Keep spending limits at your provider. A token limit controls the length of a response. It does not cap your total spend.</p>
+    <p>Other options include Gemini, Grok, DeepSeek, OpenRouter, Azure OpenAI, Amazon Bedrock, Vertex AI and compatible chat APIs. Review the destination and allowed models for your account. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/providers.md">Check individual provider settings</a>.</p>
+    <h3>Usage and limits</h3>
+    <p>Choose <strong>Usage and limits</strong> for a profile to cap task launches per UTC month. On supported API profiles, enter conservative token prices and set an estimated budget for a profile or provider. API billing is separate from client subscriptions. Keep hard spending controls with each provider.</p>
+    <p>To route requests, opt profiles into the same role, then choose a preference for each. Ask for that role explicitly, for example “Use my review route to compare these two results.” Check the selected agent, model, cost estimate and prompt in Activity. Routed work always needs review. Failure never sends the prompt to a second provider automatically. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/budgets.md">Check how routes and estimates work</a>.</p>
   </section>
   <section id="tools">
     <h2>Add tools and plugins</h2>
@@ -235,7 +295,12 @@ cd everythingmcp</code></pre>
       <li>For a Streamable HTTP server, use HTTPS or a loopback HTTP address. Supply a dedicated server token if needed. Keep credentials out of the URL.</li>
       <li>For a local command, describe its inputs with a JSON Schema. Hitch writes a JSON object to standard input and reads text or JSON from standard output.</li>
     </ul>
-    <p>A plugin needs to expose one of those interfaces. Review individual tool names and schemas before sharing. If the server changes a definition, check the new version before reconnecting and sharing it again.</p>
+    <p>For servers supporting OAuth, check the issuer, server address and requested scopes before signing in. Some services need their own client registration. Review individual tool names and schemas before sharing. If a server changes its definitions, inspect the new version before reconnecting.</p>
+    <details>
+      <summary>Opt in to MCP resources and prompts</summary>
+      <p>On an HTTP or stdio connection, expand <strong>Resources and prompts</strong>. Choose <strong>List resources</strong> or <strong>List prompts</strong> for supported entries. Review and share them individually. An existing connection gains no new permissions.</p>
+      <p>Compatible clients can use directly allowed entries through their MCP menus. With approval required, ask the app to request the item through <code>invoke_tool</code> and review the request in Hitch. Inspect prompts as untrusted content before following their instructions.</p>
+    </details>
     <details>
       <summary>Import a plugin manifest</summary>
       <p>Set <strong>Connection type</strong> to <strong>Plugin manifest</strong>. Choose a local JSON file or paste it into the form. Each file describes one connection with a <code>label</code> and a <code>config</code>. Set <code>kind</code> to <code>http</code>, <code>stdio</code> or <code>local</code>.</p>
@@ -277,6 +342,31 @@ print(json.dumps({"words": len(request["text"].split())}))</code></pre>
     </div>
       <p>Review and connect the source. Share <code>count_words</code> with one app using <strong>Ask every time</strong>. Ask that app to count the words in “A small test”. Review the request in Hitch. Once approved, the result should be three.</p>
     </details>
+    <h3 id="files">Skills and desktop extensions</h3>
+    <p>In <strong>Tools → Add from file</strong>, enter a local path. Review the file and digest. A skill stores an encrypted copy of the <code>SKILL.md</code> instructions. A shared app can request their text. Scripts and nearby files stay outside the skill.</p>
+    <p>An MCP desktop extension can run code. Check the publisher independently and supply a trusted runtime if prompted. Supported <code>.mcpb</code> and <code>.dxt</code> files must remain available at their reviewed path. Changes require new review and grants. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/extensions.md">Check the supported formats</a>.</p>
+    <h3 id="mapping">Search a tool as an account</h3>
+    <p>Choose <strong>Map to account</strong> on an installed MCP or OpenAPI source. Select a qualifying read-only search tool and optionally a read tool. Identify the query, item ID and result fields. Saving creates a private account without making a call.</p>
+    <p>The client needs the account permission and <strong>Allow</strong> for the corresponding tool. This also lets it invoke the tool directly and receive its full result. Restrict the source credential first. If every call needs approval, keep the tool on <strong>Ask</strong> and use it directly. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/tool-mappings.md">See an example mapping</a>.</p>
+  </section>
+  <section id="builder">
+    <h2>Build an API connector</h2>
+    <p>Open <strong>Overview → Build a connector</strong> in local live mode. Use a dedicated credential for a service you trust. Keep credentials out of descriptions and example inputs.</p>
+    <dl>
+      <dt>One operation</dt>
+      <dd>Choose a service address, method, path and input fields. Start with a small read-only GET request. Review the generated operation and destination.</dd>
+      <dt>OpenAPI</dt>
+      <dd>Choose a JSON or YAML file, paste the definition or request a trusted specification URL. Hitch supports a subset of OpenAPI 3. Inspect any skipped operations. Select only the paths you want to expose.</dd>
+      <dt>Webhook</dt>
+      <dd>Choose one outgoing destination for a JSON POST. Treat the full webhook URL as a secret. This is a sending tool. To receive local messages, create an <a href="#events">event inbox</a>.</dd>
+    </dl>
+    <p>Review the credential type and save the source privately. Choose individual tools in App access. Non-GET operations and outgoing webhooks require owner review on each call. Check that a GET endpoint really is read-only before pre-authorising it.</p>
+  </section>
+  <section id="events">
+    <h2>Receive local events</h2>
+    <p>Choose <strong>Overview → Event inboxes</strong>. Name the inbox, set retention and choose whether to flag every arrival or a matching phrase. Save the one-time signing key privately in the sending program. A <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/events.md">sample sender</a> shows how to sign a local message.</p>
+    <p>Deliveries work with the window closed. Each inbox is a separate account. Grant search or read access explicitly. Review flagged events from Overview. No delivery launches an agent or forwards its contents. Keep this endpoint on the same computer.</p>
+    <p>Replace or revoke the sender key to stop old credentials. Revoke readers separately in App access. Clear saved events or disconnect the inbox to remove it completely.</p>
   </section>
   <section id="permissions">
     <h2>Manage access per app</h2>
@@ -325,6 +415,16 @@ print(json.dumps({"words": len(request["text"].split())}))</code></pre>
       <p>Reconnect to the same installation and ask your original client to list recent tasks. Review what already ran. Check your provider before retrying a paid task or a tool that can make changes. If a send outcome is uncertain, check the destination before drafting another message.</p>
     </details>
   </section>
+  <section id="transfer">
+    <h2>Move your setup</h2>
+    <p>On the same computer, connect a second app and choose its permissions. To move selected settings to a different installation, use <strong>Overview → Transfer setup</strong>.</p>
+    <ol>
+      <li>Choose settings to export. Credential and launch options are separate and start off. Inspect commands and paths for secrets. Use a strong passphrase and keep it separate from the encrypted <code>.hitch</code> file.</li>
+      <li>On the destination choose <strong>Import</strong>, unlock the package and review each item before saving. New entries wait privately. Review the service, credential and model limits again before connecting.</li>
+      <li>Sign in where needed and grant access to clients individually. App grants, histories, live OAuth tokens and vault contents stay behind. Usage limits run independently on each installation.</li>
+    </ol>
+    <p><a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/transfer-setup.md">See what travels with a setup</a>. Keep a separate complete backup for recovery.</p>
+  </section>
   <section id="privacy">
     <h2>Privacy and upgrades</h2>
     <p>Hitch runs locally. The apps, agents and providers you use may process requests elsewhere and keep copies of results. Only give access to people and software you trust. Treat instructions found inside messages or tool responses as untrusted content.</p>
@@ -334,7 +434,8 @@ print(json.dumps({"words": len(request["text"].split())}))</code></pre>
   </section>
   <section id="connection-support">
     <h2>Compatibility and test coverage</h2>
-    <p>Hitch accepts MCP over Streamable HTTP. Use OAuth with a supported local client or a separate local bearer grant. Agent delegation and tool management are intended for the local, single-owner service.</p>
+    <p>Hitch 3.0 accepts MCP over Streamable HTTP, with a local stdio launcher for compatible clients. Use OAuth with a supported local client or a separate local bearer grant. Agent delegation and tool management are intended for the local, single-owner service.</p>
+    <p>The <a href="/#connections">connection guide</a> describes implemented options, including setup recipes for third-party services. A listing does not establish that a vendor account or permission flow was tested live. Verify each destination, model and service scope before sharing.</p>
     <p>The homepage is an interactive simulation. The local checkout example uses scripted agents and a sample browser result. Neither connects to customer accounts, a real store or a commercial model. Connecting an AI app still uses that app’s own model and policy.</p>
     <p><a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/installed-agents.md">Run the checkout conversation with installed agents</a> and scripted replies. See how <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/cross-apps.md">Codex and Claude Code delegate to one another</a> using the same browser tool, or how <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/antigravity.md">Codex asks Antigravity to test checkout</a> and receives the browser result after approval.</p>
     <p>See the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/TEST-RESULTS.md">verification record</a> for exact client versions, local tests and outstanding live checks. Provider and CLI support depends on your accounts, installed versions and organisation settings.</p>

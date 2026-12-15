@@ -26,10 +26,10 @@
 <header class="masthead shell">
   <a class="brand" href="/" aria-label="Hitch home"><img src="/assets/brand.svg" alt="" width="36" height="36">Hitch</a>
   <nav aria-label="Main navigation">
-    <a class="wide" href="/#connections">How it works</a>
+    <a href="/#connections">Connections</a>
     <a class="wide" href="/#access">Permissions</a>
     <a href="/docs/">Docs</a>
-    <a class="repo-link" href="https://github.com/joshuasknott/everythingmcp"><img src="/assets/github.svg" alt="" width="20" height="20">GitHub</a>
+    <a class="repo-link" href="https://github.com/joshuasknott/everythingmcp" aria-label="GitHub"><img src="/assets/github.svg" alt="" width="20" height="20"><span>GitHub</span></a>
   </nav>
 </header>
 <main id="main">
@@ -177,8 +177,41 @@
   </section>
   <div class="paper">
     <section class="connections shell" id="connections" aria-labelledby="connections-heading">
-      <h2 id="connections-heading">Connect once. Take it with you.</h2>
-      <p>Hitch runs in the background on your computer. Close the settings window and carry on in your favourite app through one MCP connection.</p>
+      <h2 id="connections-heading">What can you connect?</h2>
+      <p>Check what each connection can do. Set it up once in Hitch, then close the window and keep working in your favourite app.</p>
+      <div id="finder" hidden>
+        <div role="search" aria-label="Connection guide" class="lookup">
+          <label>
+            <span class="sr-only">Search connections</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+            <input type="search" id="find" placeholder="Try Gmail, Claude or Playwright" autocomplete="off" spellcheck="false" maxlength="100">
+          </label>
+          <select id="kind" aria-label="Connection type">
+            <option value="">All connections</option>
+            <option value="app">Apps</option>
+            <option value="account">Accounts</option>
+            <option value="agent">Agents and models</option>
+            <option value="tool">Tools and setup</option>
+            <option value="recipe">Recipes</option>
+          </select>
+        </div>
+        <div class="lookup-body">
+          <div class="directory">
+            <p id="find-count" role="status"></p>
+            <div id="find-results" role="group" aria-label="Connection matches"></div>
+            <div class="pages" hidden>
+              <button type="button" class="text-button" id="prev-page">Previous</button>
+              <span id="find-page"></span>
+              <button type="button" class="text-button" id="next-page">Next</button>
+            </div>
+          </div>
+          <article id="connection-notes" aria-labelledby="entry-name" hidden></article>
+        </div>
+        <div id="no-matches" hidden>
+          <p>Try a shorter name or select another type. You can also connect a <a href="/docs/#tools">compatible MCP server</a> or <a href="/docs/#builder">build an API connector</a>.</p>
+          <button type="button" class="text-button" id="find-reset">Show all connections</button>
+        </div>
+      </div>
       <div class="uses">
         <article>
           <div class="logos" aria-hidden="true">
@@ -207,6 +240,12 @@
           <a href="/docs/#tools">Share a tool</a>
         </article>
       </div>
+      <nav aria-label="Setup shortcuts" class="setup-links">
+        <a href="/docs/#library">Add a connection</a>
+        <a href="/docs/#import">Import from another app</a>
+        <a href="/docs/#transfer">Move your setup</a>
+        <a href="/docs/#connection-support">Check compatibility</a>
+      </nav>
     </section>
   </div>
   <section id="access" class="access shell" aria-labelledby="access-title">
@@ -304,5 +343,6 @@
 <script type="module" src="/copy.js"></script>
 <script type="module" src="/story.js"></script>
 <script type="module" src="/preview.js"></script>
+<script type="module" src="/finder.js"></script>
 </body>
 </html>

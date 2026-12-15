@@ -8,6 +8,7 @@ const narrow = matchMedia("(max-width: 60rem)");
 function expand(open) {
   links.hidden = !open;
   toggle.setAttribute("aria-expanded", String(open));
+  if (!open) navigation.scrollTop = 0;
 }
 
 function layout() {
@@ -16,7 +17,10 @@ function layout() {
   expand(!narrow.matches);
 }
 
-toggle.addEventListener("click", () => expand(links.hidden));
+toggle.addEventListener("click", () => {
+  toggle.focus({preventScroll:true});
+  expand(links.hidden);
+});
 navigation.addEventListener("keydown", event => {
   if (event.key === "Escape" && narrow.matches) {
     expand(false);
@@ -25,6 +29,9 @@ navigation.addEventListener("keydown", event => {
 });
 links.addEventListener("click", event => {
   if (narrow.matches && event.target.closest("a")) expand(false);
+});
+document.addEventListener("click", event => {
+  if (narrow.matches && !links.hidden && !navigation.contains(event.target)) expand(false);
 });
 narrow.addEventListener("change", layout);
 layout();
@@ -39,8 +46,21 @@ function updateCurrent() {
     current?.removeAttribute("aria-current");
     active.setAttribute("aria-current", "location");
     current = active;
+    if (!narrow.matches && !navigation.matches(":focus-within")) {
+      const panel = navigation.getBoundingClientRect();
+      const row = active.getBoundingClientRect();
+      if (row.bottom > panel.bottom) navigation.scrollTop += row.bottom - panel.bottom;
+      if (row.top < panel.top) navigation.scrollTop -= panel.top - row.top;
+    }
   }
 }
 addEventListener("scroll", updateCurrent, {passive: true});
 addEventListener("resize", updateCurrent);
 updateCurrent();
+
+// The walkthrough is silent. Some engines leave the default text track
+// disabled until playback, so initialise it once, before the first play.
+const captions = document.querySelector('#checkout track[default]');
+if (captions?.track?.mode === 'disabled' && captions.parentElement.paused) {
+  captions.track.mode = 'showing';
+}
