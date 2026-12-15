@@ -19,6 +19,21 @@ On macOS, use `/Applications/Hitch.app/Contents/MacOS/Hitch --demo`. Follow [One
 
 **Live account writes are opt-in for one launch.** To review live replies or issue comments, quit the normal instance, launch the installed executable with `--enable-live-writes` and verify the status in the header. Only proposals with the required provider and app permissions are eligible. An owner must approve each exact draft. Agent and tool permissions are independent and can allow actions outside these account controls.
 
+## Connect Codex
+
+1. Open **Connect app → Codex CLI**. **App found** or **Settings found** means Hitch located a launcher or a settings file. Choose **Check setup** to inspect the selected app’s MCP entry without editing it. This checks the endpoint only. It does not test credentials.
+2. If the endpoint is missing, choose **Configure Codex CLI** and review the destination. **Add endpoint** writes the local URL. Hitch preserves existing entries, including disabled ones. Resolve any conflict in Codex before retrying.
+3. If Codex needs access, choose **Sign in with Codex**. Check the full program path and command. **Open sign-in** runs the installed CLI and opens browser consent. Review the requested permissions. If you already have access, choose **Done** instead.
+4. Refresh the MCP connection or start a new conversation. Ask “Which accounts, agents and tools can I use through Hitch?” Compare the result with **App access**.
+
+The sign-in button requires a local live service, a Codex executable and a compatible entry named `hitch` or `everythingmcp`. On Windows, Hitch uses the native executable. For other setups, use the existing server name in Codex and follow its [MCP sign-in instructions](https://developers.openai.com/codex/mcp/). Never enter the Hitch owner token in Codex. If the browser does not open, wait up to three minutes for the attempt to expire before retrying from a terminal.
+
+## Ask an installed agent for help
+
+Open **Agents → Add agent**. Under **On this computer**, select an installed adapter to prefill its launch settings. **Check again** refreshes suggestions after an installation. Detection runs no agents and checks no credentials. Codex and Claude Code each require a separate ACP adapter for delegation. A Codex connection to Hitch does not sign in the delegated Codex profile.
+
+Review the executable, arguments, dedicated login and working folder. **Check agent** can start the program and contact its provider after confirmation. It sends no prompt. Choose an advertised model, review the profile, then use **App access** to grant it to a specific app. See [agent profiles and sign-in options](../docs/agents.md).
+
 ## Existing installations
 
 Keep a private backup of the original database and key, then quit EverythingMCP before installing. Hitch retains the MSI upgrade identity, Windows installation folder, macOS bundle ID, credential names and data locations. Keep the existing client URL. Old account grants gain no delegate or tool permissions.
