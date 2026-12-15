@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
 import re
-from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
 import time
 from urllib.parse import urlsplit
@@ -25,7 +24,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.types import PaginatedRequestParams
 from referencing import Registry
 
-from .agents.process import local_env, local_process, validate_command
+from .agents.process import local_env, local_process, private_folders, validate_command
 from .registry import encode
 
 
@@ -106,9 +105,9 @@ def _check_secrets(config, result):
 
 
 def _local(config, arguments, cancel):
-    with TemporaryDirectory() as home, local_process(
-            config['command'], config.get('args', []), cwd=config.get('cwd') or home,
-            env=local_env(home, config.get('env'))) as proc:
+    with private_folders('hitch-command-') as (work, home, scratch), local_process(
+            config['command'], config.get('args', []), cwd=config.get('cwd') or work,
+            env=local_env(home, config.get('env'), temporary=scratch)) as proc:
         done, output = Event(), []
 
         def exchange():
@@ -154,9 +153,9 @@ async def _transport(config):
             async with streamable_http_client(config['url'], http_client=client) as (reader, writer, _):
                 yield reader, writer
     else:
-        with TemporaryDirectory() as home, open(os.devnull, 'w') as discard:
+        with private_folders('hitch-tool-') as (work, home, scratch), open(os.devnull, 'w') as discard:
             params = StdioServerParameters(command=config['command'], args=config.get('args', []),
-                env=local_env(home, config.get('env')), cwd=config.get('cwd') or home)
+                env=local_env(home, config.get('env'), temporary=scratch), cwd=config.get('cwd') or work)
             async with stdio_client(params, errlog=discard) as streams:
                 yield streams
 

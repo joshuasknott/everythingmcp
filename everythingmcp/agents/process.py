@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+from tempfile import TemporaryDirectory
 
 
 def _path(value, name):
@@ -32,11 +33,24 @@ def validate_command(command, args, env, cwd):
         raise ValueError('Use a mapping of environment variable names to strings')
 
 
-def local_env(home, env=None):
+@contextmanager
+def private_folders(prefix='hitch-acp-'):
+    """An agent listing its project should never see profile settings or temp files."""
+    with TemporaryDirectory(prefix=prefix, ignore_cleanup_errors=True) as location:
+        folders = [Path(location)/name for name in ('work', 'profile', 'tmp')]
+        for folder in folders:
+            folder.mkdir(mode=0o700)
+        yield tuple(map(str, folders))
+
+
+def local_env(home, env=None, *, temporary=None):
     """Start with system paths only. Each owner-chosen override is an explicit grant."""
     _path(home, 'the local home directory')
-    paths = {'PATH', 'PATHEXT', 'WINDIR', 'SYSTEMROOT', 'SYSTEMDRIVE', 'COMSPEC', 'LANG', 'LC_ALL'}
+    paths = {'PATHEXT', 'WINDIR', 'SYSTEMROOT', 'SYSTEMDRIVE', 'COMSPEC', 'LANG', 'LC_ALL'}
     result = {k: v for k, v in os.environ.items() if k.upper() in paths}
+    # Empty and relative PATH elements can resolve inside the current project.
+    result['PATH'] = os.pathsep.join(p for p in os.get_exec_path()
+        if Path(p).is_absolute() and not (os.name == 'nt' and p.replace('/', '\\').startswith('\\\\')))
     home = str(home)
     if os.name == 'nt':
         # Some native CLIs resolve known folders from USERPROFILE instead of
@@ -51,7 +65,12 @@ def local_env(home, env=None):
                   TEMP=home, TMP=home, TMPDIR=home, PYTHONNOUSERSITE='1', PYTHONUTF8='1',
                   DISABLE_TELEMETRY='1', AGY_DISABLE_AUTO_UPDATE='1',
                   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1', DISABLE_AUTOUPDATER='1')
+    if os.name == 'nt':
+        result['NoDefaultCurrentDirectoryInExePath'] = '1'
     result.update(env or {})
+    if temporary:
+        _path(temporary, 'the temporary folder')
+        result.update(TEMP=temporary, TMP=temporary, TMPDIR=temporary)
     return result
 
 
@@ -83,7 +102,10 @@ def _windows_job(pid):
         raise c.WinError(c.get_last_error())
     try:
         settings = _Extended()
-        settings.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        # Bound the number of child processes across the Windows job, including
+        # browser subprocesses, and terminate them when the broker handle closes.
+        settings.basic.flags = 0x2000 | 0x8  # KILL_ON_JOB_CLOSE | ACTIVE_PROCESS
+        settings.basic.active_limit = 64
         if not api.SetInformationJobObject(job, 9, c.byref(settings), c.sizeof(settings)):
             raise c.WinError(c.get_last_error())
         process = api.OpenProcess(0x0101, False, pid)  # SET_QUOTA | TERMINATE
@@ -112,6 +134,7 @@ def local_process(command, args, *, cwd, env):
         [str(command), *args], cwd=cwd, env=env, shell=False, close_fds=True,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         start_new_session=not windows, creationflags=subprocess.CREATE_NO_WINDOW if windows else 0,
+        umask=-1 if windows else 0o077,
     )
     close_job = None
     try:

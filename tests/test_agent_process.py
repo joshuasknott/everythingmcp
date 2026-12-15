@@ -9,10 +9,24 @@ import unittest
 from unittest.mock import patch
 
 from everythingmcp.agents import public_profile, validate_profile
-from everythingmcp.agents.process import local_env, local_process
+from everythingmcp.agents.process import local_env, local_process, private_folders
 
 
 class LocalProcessTests(unittest.TestCase):
+    def test_work_does_not_contain_settings_or_temp(self):
+        with private_folders() as (work, settings, scratch):
+            with patch.dict(os.environ, {'PATH':os.pathsep.join(['','.', 'bin', str(Path(sys.executable).parent)])}):
+                env = local_env(settings, temporary=scratch)
+            self.assertEqual(env['PATH'], str(Path(sys.executable).parent))
+            Path(settings, 'sample').write_text('fixture')
+            Path(scratch, 'temp').touch()
+            self.assertEqual(os.listdir(work), [])
+            self.assertEqual(env['TMPDIR'], scratch)
+            self.assertNotEqual(env['USERPROFILE'], work)
+            with private_folders() as other:
+                self.assertFalse(set(other).intersection({work, settings, scratch}))
+        self.assertFalse(any(Path(p).exists() for p in (work, settings, scratch)))
+
     def test_private_launch_settings_and_minimal_environment(self):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {
             'EMCP_ADMIN_TOKEN': 'synthetic-owner', 'OPENAI_API_KEY': 'synthetic-unrelated',

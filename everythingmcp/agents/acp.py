@@ -2,11 +2,10 @@
 import json
 from pathlib import Path
 import queue
-from tempfile import TemporaryDirectory
 import threading
 import time
 
-from .process import local_env, local_process
+from .process import local_env, local_process, private_folders
 from .profiles import AgentError, AgentCancelled, valid_id
 
 
@@ -276,12 +275,11 @@ def acp_call(profile, prompt, emit, cancel, servers):
     if cancel.is_set():
         raise AgentCancelled('Cancelled before launch')
     try:
-        with TemporaryDirectory(prefix='hitch-acp-', ignore_cleanup_errors=True) as scratch:
-            cwd, home = profile['cwd'] or scratch, profile['home'] or scratch
+        with private_folders() as (work, settings, scratch):
+            cwd, home = profile['cwd'] or work, profile['home'] or settings
             if not Path(home).is_dir():
                 raise AgentError('Create or reconnect the configured agent home')
-            env = local_env(home, profile['env'])
-            env.update(TEMP=scratch, TMP=scratch, TMPDIR=scratch)
+            env = local_env(home, profile['env'], temporary=scratch)
             with local_process(profile['command'], profile['args'], cwd=cwd, env=env) as proc:
                 channel = _Channel(proc, profile['timeout'], emit, cancel)
                 try:
