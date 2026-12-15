@@ -102,3 +102,16 @@ Use a token issued by your institution for API access. Browser sessions, passwor
 | [Zotero](https://www.zotero.org/support/dev/web_api/v3/basics) | Supply a dedicated read-only key and one numeric user or group library ID. Search titles and creators. Read citation fields and text notes. Attachment files are excluded. |
 
 The public indexes give source metadata and links. Publisher downloads and sign-ins stay with the source. To repeat the three public checks without saved accounts, run `python -m scripts.check_research_accounts` from the project root in an installed environment. The script asks each index for “general relativity” and verifies the first exact result.
+
+## Check account isolation from two apps
+
+With the project dependencies installed, run the [account check](../scripts/check_source_story.py) from the repository root against a trusted CLI. This starts a separate broker on a temporary loopback port. It does not require the management window, your usual configuration or any login.
+
+```sh
+python scripts/check_source_story.py PATH_TO_HITCHCLI
+python scripts/check_source_story.py PATH_TO_HITCHCLI --public-crossref
+```
+
+The default check stays local. Two separate Python MCP SDK processes receive different grants. The first can search Work and University folders and a SQLite snapshot. The second sees only University. Both are denied the Personal folder, even with its exact account ID. The test checks duplicate file names, account identity, selected columns, narrower searches, an unavailable folder and recovery. Revoking the second client returns HTTP 401 while the first continues reading. A hard broker restart preserves the first grant and the second client’s revocation. The script verifies source file hashes and modification times and checks there are no pending proposals.
+
+The optional public check also connects an anonymous Crossref account to the first app. It makes an index availability check, searches for “general relativity” and reads one returned DOI, verifying its title, source link and originating account. No local document text, private search terms, keys or contact details are sent. The second app is denied the DOI read through Hitch. This exercises the public index and leaves publisher access, private cloud services, actual message delivery and agent execution untested.
