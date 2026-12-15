@@ -55,6 +55,8 @@
   <p class="lead">Connect the app where you work, choose what it can use and close the settings window. Hitch keeps running on your computer.</p>
   <section id="get-started">
     <h2>Start Hitch with sample accounts</h2>
+    <p>For a tray app, choose a successful <a href="https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml">packaging run</a> and download the Windows or macOS artifact. These development builds are unsigned. Each includes checksums and a <a href="https://github.com/joshuasknott/everythingmcp/blob/main/desktop/START-HERE.md">guide to starting the demo</a>. Use <strong>Copy owner token</strong> in the tray and unlock settings.</p>
+    <h3>Run from source</h3>
     <p>Install Git and Python 3.12 or 3.13. Run these commands in a new terminal. The repository keeps its original name so existing checkouts still work.</p>
     <div class="snippet">
       <div class="snippet-head"><strong>Clone the repository</strong><button type="button" class="copy-code" data-copy="clone" aria-label="Copy Clone the repository" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
@@ -78,7 +80,7 @@ cd everythingmcp</code></pre>
       <li>Open <a href="http://127.0.0.1:8765/" rel="noreferrer">local Hitch settings</a> and unlock with that token. Demo mode uses separate files and blocks external account, agent and tool connections.</li>
       <li>Keep the terminal running. You can close the settings tab after setup. An AI app you connect may still use its own sign-in, cloud service and billing.</li>
     </ol>
-    <p>For a background tray app, follow the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/desktop/README.md">desktop build guide</a>. The tray utility uses its own data folder. Don’t run both versions on the same port.</p>
+    <p>The <a href="https://github.com/joshuasknott/everythingmcp/blob/main/desktop/README.md">tray utility</a> uses its own data folder. Run only one version on the default port.</p>
   </section>
   <section id="add-harness">
     <h2>Connect your app</h2>
@@ -132,6 +134,19 @@ cd everythingmcp</code></pre>
   }
 }</code></pre>
     </div>
+    </details>
+    <details>
+      <summary><img src="/assets/devin.svg" alt="">Devin CLI</summary>
+      <p>Use these commands in a current Devin CLI to connect it as an app. Skip the first command if you added the endpoint in Hitch. If your existing entry uses a different name, use that name when signing in.</p>
+      <div class="snippet">
+        <div class="snippet-head"><strong>Devin user settings</strong><button type="button" class="copy-code" data-copy="devin-config" aria-label="Copy Devin setup" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+        <pre><code id="devin-config">devin mcp add -s user hitch http://127.0.0.1:8765/mcp</code></pre>
+      </div>
+      <div class="snippet">
+        <div class="snippet-head"><strong>Devin login</strong><button type="button" class="copy-code" data-copy="devin-login" aria-label="Copy Devin login" hidden><img src="/assets/copy.svg" alt=""><span>Copy</span></button></div>
+        <pre><code id="devin-login">devin mcp login hitch</code></pre>
+      </div>
+      <p><a href="https://docs.devin.ai/cli/extensibility/mcp/configuration">Devin MCP guide</a></p>
     </details>
     <details>
       <summary>Other MCP apps</summary>
@@ -199,11 +214,12 @@ cd everythingmcp</code></pre>
     <h3>Local ACP agents</h3>
     <p>Install a trusted program that speaks Agent Client Protocol v1 over standard input and output. Give Hitch the executable’s absolute path, one argument per line and a working folder you trust. Select a dedicated login home or supply the credentials the agent expects.</p>
     <ul>
-      <li><a href="https://docs.devin.ai/cli/acp/zed">Devin CLI</a> uses the <code>devin</code> executable with the argument <code>acp</code>.</li>
-      <li><a href="https://antigravity.google/docs/ide/extensions/acp/">Antigravity</a> uses <code>agy</code> with the argument <code>acp</code>.</li>
+      <li>The <a href="https://docs.devin.ai/cli/acp/zed">Devin CLI</a> preset runs <code>devin acp --process-model in-process</code>. Sign in with a dedicated profile before requesting work.</li>
+      <li>The <a href="https://antigravity.google/docs/ide/extensions/acp/">Antigravity</a> preset runs <code>agy acp --process-per-session --disable-telemetry</code>. Review the agent’s native tool permissions as well as the Hitch grant.</li>
       <li>For Codex and Claude, use a compatible adapter such as <a href="https://github.com/agentclientprotocol/codex-acp">codex-acp</a> or <a href="https://github.com/agentclientprotocol/claude-agent-acp">claude-agent-acp</a>.</li>
     </ul>
-    <p>On Windows, use an executable or an interpreter with the script path as an argument. Keep the model blank to use the agent’s own default. An explicit model must be available from that agent. An agent’s sign-in, policies and support for shared MCP tools can differ by installation. Never give a delegated agent an existing client configuration with wider Hitch access. See the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/agents.md">per-agent setup instructions</a> for sign-in options, model selection and tool limits.</p>
+    <p>On Windows, use an executable or an interpreter with the script path as an argument. Select <strong>Check agent</strong> and confirm the command to see the available sign-in methods and models. Choose the models to allow or leave both fields blank for the agent’s own default.</p>
+    <p>Keep delegated profiles separate from clients with broader permissions. See the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/agents.md">per-agent setup instructions</a> for logins, selection and tool limits.</p>
     <h3>Model APIs</h3>
     <p>OpenAI Responses and Claude Messages profiles need a provider API key, a model ID available to that key and an output token limit. For Claude, use an Anthropic key scoped to a single workspace. These profiles handle text tasks. Use a compatible ACP agent when a task needs delegated tools.</p>
     <p>API billing is separate from client subscriptions. Keep spending limits at your provider. A token limit controls the length of a response. It does not cap your total spend.</p>
@@ -317,6 +333,7 @@ print(json.dumps({"words": len(request["text"].split())}))</code></pre>
     <h2>Compatibility and test coverage</h2>
     <p>Hitch accepts MCP over Streamable HTTP. Use OAuth with a supported local client or a separate local bearer grant. Agent delegation and tool management are intended for the local, single-owner service.</p>
     <p>The homepage is an interactive simulation. The local checkout example uses scripted agents and a sample browser result. Neither connects to customer accounts, a real store or a commercial model. Connecting an AI app still uses that app’s own model and policy.</p>
+    <p>Follow two checks with installed clients and scripted local model responses. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/cross-apps.md">Codex and Claude Code delegate to one another</a> using the same browser tool. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/antigravity.md">Codex asks Antigravity to test checkout</a> and receives the browser result after approval.</p>
     <p>See the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/TEST-RESULTS.md">verification record</a> for exact client versions, local tests and outstanding live checks. Provider and CLI support depends on your accounts, installed versions and organisation settings.</p>
     <p><a href="#guide">Back to the start</a></p>
   </section>

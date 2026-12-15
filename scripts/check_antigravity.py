@@ -24,7 +24,8 @@ from http_fixture import LiveServer
 
 def probe(exe,env,home,observed,*,revoked):
     observed.clear()
-    process=subprocess.Popen([str(exe.resolve()),'acp'],cwd=home,env=env,stdin=subprocess.PIPE,
+    process=subprocess.Popen([str(exe.resolve()),'acp','--process-per-session','--disable-telemetry'],
+        cwd=home,env=env,stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,encoding='utf-8')
     messages=Queue()
     def listen():
@@ -72,8 +73,12 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         env={k:v for k,v in os.environ.items() if k.upper() in ('PATH','PATHEXT','SYSTEMROOT','WINDIR','COMSPEC')}
         env.update(HOME=tmp,USERPROFILE=tmp,APPDATA=tmp,LOCALAPPDATA=tmp,TMP=tmp,TEMP=tmp,
-                   XDG_CONFIG_HOME=tmp,AGY_DISABLE_AUTO_UPDATE='1',GIT_ALLOW_PROTOCOL='file')
+                   XDG_CONFIG_HOME=tmp,AGY_DISABLE_AUTO_UPDATE='1',GIT_ALLOW_PROTOCOL='file',
+                   GEMINI_API_KEY='synthetic-test-only',GOOGLE_GEMINI_BASE_URL='http://127.0.0.1:9')
         home=Path(tmp)
+        config_file=home/'.gemini/antigravity-cli/settings.json'
+        config_file.parent.mkdir(parents=True)
+        config_file.write_text(json.dumps({'modelProvider':'gemini'}),encoding='utf-8')
         store=Store(str(home/'sample.sqlite'),Fernet.generate_key(),demo=True)
         store.seed()
         observed=[]
