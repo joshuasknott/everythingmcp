@@ -18,6 +18,13 @@ Grant search access carefully. Search terms go to the selected providers. An uns
 2. Ask the app to propose a reply to one exact message. Check the account, original sender, proposed recipient and full body in the owner window. The sole recipient is a single valid Reply-To address or the original From address. No reply-all, extra recipients or attachments are supported.
 3. Approve or reject the held reply. Hitch reads the original again before sending and checks its content, recipient, grant and expiry. A changed message, multiple reply targets, missing Message-ID, another account’s address, an incomplete message or a revoked grant blocks sending. A server disconnect after submission can leave delivery uncertain. Check the provider before drafting another reply.
 
+## Calendars and address books
+
+Use the direct HTTPS collection URL, username and app password from your provider. Connect each calendar or address book separately. Hitch verifies the [DAV collection](https://www.rfc-editor.org/rfc/rfc4918.html), lists direct members and requests only those exact names. It refuses redirects, external hosts and paths outside the selected collection. Search examines up to 15 entries per page. Subcollections and automatic principal discovery are outside this scope.
+
+- [CalDAV](https://www.rfc-editor.org/rfc/rfc4791.html) reads event titles, times, organizer, status, recurrence rules, location and description. Times keep the supplied time zone. A series appears once. Multiple event components are marked partial and individual recurrences are not expanded.
+- [CardDAV](https://www.rfc-editor.org/rfc/rfc6352.html) reads formatted names, organization, job title, email addresses, phone numbers, postal addresses and notes. Photos and attachments are excluded.
+
 ## Local files
 
 Choose a dedicated folder of up to 10,000 entries. Every current and future eligible file directly inside the folder becomes available under that account. Move out anything you do not want to share first. Only UTF-8 `.txt`, `.md`, `.rst`, `.csv` and `.tsv` files up to 512 KiB qualify. Search examines file names and the first 100,000 text characters. A truncated read has `partial: true`. Hidden entries, links, nested folders, binary files and network shares on Windows are excluded. Use the exact file name as the native item ID. If you replace the folder itself, connect it again.
