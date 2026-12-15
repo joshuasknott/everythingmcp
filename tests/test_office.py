@@ -29,9 +29,13 @@ def archive(files):
 
 SAMPLE = {
     'word':{'word/document.xml':'<doc><p><r><t>Delivery evidence</t></r></p></doc>'},
-    'excel':{'xl/sharedStrings.xml':'<sst><si><t>Delivery evidence</t></si></sst>',
+    'excel':{'xl/workbook.xml':'<workbook xmlns:r="urn:rels"><sheets><sheet name="Sales" r:id="r1"/></sheets></workbook>',
+             'xl/_rels/workbook.xml.rels':'<Relationships><Relationship Id="r1" Type="urn:test/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+             'xl/sharedStrings.xml':'<sst><si><t>Delivery evidence</t></si></sst>',
              'xl/worksheets/sheet1.xml':'<rows><c t="s" r="B1"><v>0</v></c><c r="B2"><f>NO_EXECUTE()</f><v>8</v></c></rows>'},
-    'powerpoint':{'ppt/slides/slide2.xml':'<root><p><t>Delivery evidence</t></p></root>',
+    'powerpoint':{'ppt/presentation.xml':'<presentation xmlns:r="urn:rels"><sldIdLst><sldId r:id="r2"/><sldId r:id="r10"/></sldIdLst></presentation>',
+                  'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="r2" Type="urn:test/slide" Target="slides/slide2.xml"/><Relationship Id="r10" Type="urn:test/slide" Target="slides/slide10.xml"/></Relationships>',
+                  'ppt/slides/slide2.xml':'<root><p><t>Delivery evidence</t></p></root>',
                   'ppt/slides/slide10.xml':'<root><p><t>Closing</t></p></root>'}
 }
 
@@ -189,6 +193,59 @@ class OfficeAccounts(unittest.TestCase):
 
 
 class OfficeText(unittest.TestCase):
+    def test_sheet_order_names_and_hidden_or_detached_content(self):
+        data = {
+            'xl/workbook.xml':"""
+                <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+                  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                  <sheets><sheet name="Costs" r:id="B" sheetId="7"/>
+                          <sheet name="Private" state="veryHidden" r:id="C" sheetId="8"/>
+                          <sheet name="Revenue" r:id="A" sheetId="3"/></sheets>
+                </workbook>""",
+            'xl/_rels/workbook.xml.rels':"""
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                  <Relationship Id="A" Type="urn:test/worksheet" Target="/xl/worksheets/sheet1.xml"/>
+                  <Relationship Id="B" Type="urn:test/worksheet" Target="worksheets/sheet2.xml"/>
+                  <Relationship Id="C" Type="urn:test/worksheet" Target="worksheets/sheet3.xml"/>
+                </Relationships>""",
+            'xl/worksheets/sheet1.xml':'<worksheet><c r="C3"><v>40</v></c></worksheet>',
+            'xl/worksheets/sheet2.xml':'<worksheet><c r="A1" t="inlineStr"><is><t>Expenses</t></is></c></worksheet>',
+            'xl/worksheets/sheet3.xml':'<worksheet><c r="A1"><v>Private</v></c></worksheet>',
+            'xl/worksheets/sheet4.xml':'<worksheet><c r="A1"><v>Unlinked</v></c></worksheet>',
+        }
+        text = office_text(archive(data),'xlsx')
+        self.assertEqual(text, 'Sheet 1 · Costs\nA1\tExpenses\nSheet 3 · Revenue\nC3\t40')
+        rel = 'xl/_rels/workbook.xml.rels'
+        for invalid in ('../worksheets/sheet1.xml','https://example.test/data','worksheets/sheet2.xml'):
+            bad = {**data,rel:data[rel].replace('/xl/worksheets/sheet1.xml',invalid)}
+            with self.assertRaises(ProviderError):
+                office_text(archive(bad),'xlsx')
+
+    def test_slide_display_order_and_hidden_content(self):
+        data = {**SAMPLE['powerpoint'],'ppt/presentation.xml':"""
+            <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+              xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+              <p:sldIdLst>
+                <p:sldId id="256" r:id="r10"/>
+                <p:sldId id="257" r:id="r2"/>
+              </p:sldIdLst>
+            </p:presentation>""",
+            'ppt/slides/slide1.xml':'<root><p><t>Unlinked text</t></p></root>'}
+        text = office_text(archive(data),'pptx')
+        self.assertEqual(text,'Slide 1\nClosing\nSlide 2\nDelivery evidence')
+        data['ppt/slides/slide10.xml'] = '<root show="0"><p><t>Hidden text</t></p></root>'
+        self.assertEqual(office_text(archive(data),'pptx'),'Slide 2\nDelivery evidence')
+        rel = 'ppt/_rels/presentation.xml.rels'
+        data[rel] = data[rel].replace('Id="r2"','Id="r2" TargetMode="External"')
+        with self.assertRaises(ProviderError):
+            office_text(archive(data),'pptx')
+
+    def test_long_single_paragraph_is_bounded_and_reported(self):
+        raw = archive({'word/document.xml':'<doc><p><t>'+'x'*500000+'</t></p></doc>'})
+        row = SERVICES['word'].adapter.convert({'id':'x','name':'test.docx'},office_text(raw,'docx'))
+        self.assertEqual(len(row['summary']),100000)
+        self.assertTrue(row['truncated'])
+
     def test_limits_xml_and_malformed_input(self):
         sample = office_text(archive(SAMPLE['powerpoint']),'pptx')
         self.assertLess(sample.index('evidence'),sample.index('Closing'))
