@@ -107,6 +107,42 @@ class _IMAP(_TLSHandler):
             send(tag+b' OK done\r\n')
 
 
+class _SMTP(_TLSHandler):
+    def handle(self):
+        send = self.wfile.write
+        send(b'220 localhost ESMTP\r\n')
+        authenticated = False
+        recipients = []
+        while line := self.rfile.readline():
+            verb = line.split(b' ')[0].strip().lower()
+            if verb == b'ehlo':
+                send(b'250-localhost\r\n250 AUTH PLAIN\r\n')
+            elif verb == b'auth':
+                import base64
+                value = base64.b64decode(line.strip().split()[-1])
+                authenticated = value == b'\0user@example.test\0test-smtp-password'
+                send(b'235 OK\r\n' if authenticated else b'535 Login failed\r\n')
+            elif verb == b'quit':
+                send(b'221 Bye\r\n')
+                return
+            elif not authenticated:
+                send(b'530 Authenticate first\r\n')
+            elif verb in (b'mail',b'rcpt'):
+                recipients.append(line.strip())
+                send(b'250 OK\r\n')
+            elif verb == b'data':
+                send(b'354 Continue\r\n')
+                content = bytearray()
+                while row := self.rfile.readline():
+                    if row == b'.\r\n':
+                        break
+                    content.extend(row[1:] if row.startswith(b'..') else row)
+                self.server.messages.append((recipients, BytesParser(policy=policy.default).parsebytes(bytes(content))))
+                send(b'250 OK\r\n')
+            else:
+                send(b'502 Unexpected command\r\n')
+
+
 class MailAccounts(unittest.TestCase):
     def listen(self, handler):
         server = ThreadingTCPServer((HOST, 0), handler)
@@ -184,3 +220,61 @@ class MailAccounts(unittest.TestCase):
                 self.connect(**data)
             self.assertNotIn('private-wrong',str(caught.exception))
         self.assertFalse(self.store.accounts())
+
+    def writable(self):
+        self.outbox = self.listen(_SMTP)
+        self.outbox.messages = []
+        self.enterContext(patch.object(mail, '_SMTP_PORT', self.outbox.server_address[1]))
+        account = self.connect('imap_smtp', smtp_host=HOST, smtp_password='test-smtp-password')
+        return account,self.grant(account,permissions=('search','read','reply'))
+
+    def test_every_smtp_reply_needs_the_exact_approved_target(self):
+        account, grant = self.writable()
+        result = self.store.search(grant)
+        native = result['items'][0]['native_id']
+        text = 'Thank you for the report.\n.Bcc: plain body content'
+        draft = self.store.propose(grant,account,native,'reply',text)
+        proposal = draft['proposal_id']
+        self.assertEqual(draft['recipient'],'support@example.test')
+        self.assertNotIn('_message_id', draft['item'])
+        self.assertEqual(self.outbox.messages, [])
+        self.assertEqual(self.store.approve(proposal)['status'],'sent')
+        self.assertEqual(len(self.outbox.messages),1)
+        envelope, message = self.outbox.messages[0]
+        self.assertEqual([value.lower() for value in envelope],
+                         [b'mail from:<user@example.test>',b'rcpt to:<support@example.test>'])
+        self.assertEqual(message['From'], 'user@example.test')
+        self.assertEqual(message['To'], 'support@example.test')
+        self.assertEqual(message['In-Reply-To'], '<issue-1@example.test>')
+        self.assertEqual(message['Subject'], 'Re: Checkout failure')
+        self.assertEqual(message.get_content().strip().replace('\r\n','\n'),text)
+        self.assertIsNone(message['Bcc'])
+        with self.assertRaises(ValueError):
+            self.store.approve(proposal)
+        self.assertEqual(len(self.outbox.messages),1)
+
+    def test_changed_content_recipients_unaddressed_headers_and_revocation(self):
+        account, grant = self.writable()
+        native = self.store.search(grant)['items'][0]['native_id']
+        draft = self.store.propose(grant,account,native,'reply','Thanks')
+        self.inbox.message = incoming(recipient='other@example.test')
+        self.assertNotEqual(self.store.approve(draft['proposal_id'])['status'],'sent')
+        for data in [dict(user='different@example.test'),dict(recipient='a@example.test,b@example.test'),
+                     dict(recipient='user@example.test'), dict(body='x'*300000)]:
+            self.inbox.message = incoming(**data)
+            native = self.store.search(grant)['items'][0]['native_id']
+            with self.assertRaises(ProviderError):
+                self.store.propose(grant,account,native,'reply','Thanks')
+        self.inbox.message = incoming()
+        native = self.store.search(grant)['items'][0]['native_id']
+        draft = self.store.propose(grant,account,native,'reply','Held')
+        self.store.revoke(grant['id'])
+        with self.assertRaises(Denied):
+            self.store.approve(draft['proposal_id'])
+        self.assertFalse(self.outbox.messages)
+
+    def test_no_smtp_profile_in_read_only_mode(self):
+        self.store.live_writes = False
+        with self.assertRaises(ValueError):
+            self.connect('imap_smtp', smtp_host=HOST, smtp_password='test-smtp-password')
+        self.assertFalse(self.inbox.commands)

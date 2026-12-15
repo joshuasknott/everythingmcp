@@ -8,6 +8,16 @@ In your app, ask “Find reports about shipping delays in Work invoices and Univ
 
 Grant search access carefully. Search terms go to the selected providers. An unscoped search includes every account shared for search with the app, including public indexes. Use a separate app grant for sensitive work or select explicit account IDs. Limit the provider credential at the source as well. A key labeled read-only in Hitch can still have broader permissions elsewhere.
 
+## Mail
+
+**IMAP mail** opens one folder over [implicit TLS](https://www.rfc-editor.org/rfc/rfc8314.html) on port 993. Set its host, email login, provider-issued app password and an ASCII folder name such as INBOX. The server must support password authentication. For providers requiring OAuth, use the dedicated provider connection where available. Hitch uses [read-only mailbox selection and BODY.PEEK](https://www.rfc-editor.org/rfc/rfc9051.html). Searches use the server’s text search. Reads expose the preferred text part from up to 256 KiB of the original message. Attachments are excluded. An item ID binds the mailbox UID validity, message UID and content digest. A replaced mailbox requires a new connection.
+
+**IMAP with SMTP replies** is a separate optional connection available only when live writes are enabled. Enter the SMTP submission host and its app password for the same email login. Verification logs into both services without sending. The SMTP server must support implicit TLS on port 465. Login alone cannot prove that the server permits that sender address. Hitch does not add a separate Sent folder copy.
+
+1. Share that connection with an app and grant read and reply access explicitly.
+2. Ask the app to propose a reply to one exact message. Check the account, original sender, proposed recipient and full body in the owner window. The sole recipient is a single valid Reply-To address or the original From address. No reply-all, extra recipients or attachments are supported.
+3. Approve or reject the held reply. Hitch reads the original again before sending and checks its content, recipient, grant and expiry. A changed message, multiple reply targets, missing Message-ID, another account’s address, an incomplete message or a revoked grant blocks sending. A server disconnect after submission can leave delivery uncertain. Check the provider before drafting another reply.
+
 ## Local files
 
 Choose a dedicated folder of up to 10,000 entries. Every current and future eligible file directly inside the folder becomes available under that account. Move out anything you do not want to share first. Only UTF-8 `.txt`, `.md`, `.rst`, `.csv` and `.tsv` files up to 512 KiB qualify. Search examines file names and the first 100,000 text characters. A truncated read has `partial: true`. Hidden entries, links, nested folders, binary files and network shares on Windows are excluded. Use the exact file name as the native item ID. If you replace the folder itself, connect it again.

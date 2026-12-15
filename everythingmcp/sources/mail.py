@@ -15,6 +15,7 @@ from .net import hostname, plain
 
 _MAX_MESSAGE = 256 * 1024
 _IMAP_PORT = 993
+_SMTP_PORT = 465
 _UID = r'[1-9][0-9]{0,9}'
 _NATIVE = rf'({_UID}):({_UID}):[a-f0-9]{{64}}'
 _ADDRESS = r'[a-zA-Z0-9_+%-]+(?:\.[a-zA-Z0-9_+%-]+)*@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+'
@@ -180,3 +181,62 @@ class IMAP(Source):
         if not records or records[0]['native_id'] != native:
             raise ProviderError('The selected message has changed or was removed. Search again.')
         return records[0]
+
+
+@contextmanager
+def _smtp(settings):
+    try:
+        with smtplib.SMTP_SSL(settings['smtp_host'], _SMTP_PORT, local_hostname='[127.0.0.1]',
+                             timeout=10, context=_tls()) as server:
+            server.login(settings['username'], settings['smtp_password'])
+            yield server
+    except smtplib.SMTPException:
+        raise ProviderError('Check the SMTP submission service, login and sender permissions.') from None
+
+
+class IMAPReply(IMAP):
+    id = 'imap_smtp'
+    name = 'IMAP with SMTP replies'
+    supports_write = True
+    guide = ('Use one email login for IMAP on port 993 and SMTP on 465 with verified TLS. '
+             'Hitch checks both logins without sending. A separate reply grant lets apps submit one-recipient '
+             'replies for your review. Choose IMAP mail for read-only access.')
+    fields = (*IMAP.fields, Field('smtp_host', 'SMTP host', placeholder='smtp.example.org', limit=253),
+              password('SMTP app password', key='smtp_password',
+                       hint='Use a dedicated provider app password for this same email address.'))
+
+    def prepare(self, settings, store):
+        settings['smtp_host'] = hostname(settings['smtp_host'])
+        if not settings['smtp_password'].isascii():
+            raise ValueError('Use an ASCII app password for SMTP.')
+        return super().prepare(settings, store)
+
+    def identity(self, settings):
+        identity = super().identity(settings)
+        with _smtp(settings):
+            pass
+        return identity
+
+    def action(self, settings, native, action, body, *, verified=None):
+        # The broker re-reads the message after trusted approval. Require
+        # that exact read, including its withheld Message-ID and mailbox.
+        if (action != 'reply' or not isinstance(verified, dict) or verified.get('native_id') != native
+                or verified.get('_mailbox') != settings['username'] or not verified.get('_message_id')
+                or not re.fullmatch(_ADDRESS, verified.get('reply_to', ''))
+                or identifier(native, _NATIVE).split(':')[0] != settings['epoch']):
+            raise ProviderError(_NO_REPLY)
+        if (not isinstance(body, str) or not body.strip() or len(body) > 20000
+                or any(not ch.isprintable() and ch not in '\t\n' for ch in body.replace('\r\n', '\n'))):
+            raise ProviderError('Write a plain text reply without hidden control characters.')
+        sender, target = settings['username'], verified['reply_to']
+        title = verified['title']
+        msg = EmailMessage(policy=policy.SMTP)
+        msg['From'] = sender
+        msg['To'] = target
+        msg['Subject'] = title if title.lower().startswith('re:') else 'Re: ' + title
+        msg['Message-ID'] = make_msgid(domain=sender.split('@')[1])
+        msg['In-Reply-To'] = msg['References'] = verified['_message_id']
+        msg['Date'] = formatdate(localtime=False)
+        msg.set_content(body, cte='quoted-printable')
+        with _smtp(settings) as server:
+            server.send_message(msg, from_addr=sender, to_addrs=[target])

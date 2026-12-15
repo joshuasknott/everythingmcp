@@ -2,10 +2,10 @@
 from .core import Account
 from .databases import MongoDB, MySQL, Postgres, Redis
 from .local import LocalFiles, SQLite
-from .mail import IMAP
+from .mail import IMAP, IMAPReply
 from .research import ArXiv, Crossref, OpenAlex, Zotero
 
-_SOURCES = (IMAP(), LocalFiles(), SQLite(), Postgres(), MySQL(), MongoDB(), Redis(),
+_SOURCES = (IMAP(), IMAPReply(), LocalFiles(), SQLite(), Postgres(), MySQL(), MongoDB(), Redis(),
             ArXiv(), Crossref(), OpenAlex(), Zotero())
 ADAPTERS = {source.id: Account(source) for source in _SOURCES}
 
