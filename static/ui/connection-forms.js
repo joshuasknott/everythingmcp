@@ -14,6 +14,7 @@ const agentTypes = {
     docs: 'https://docs.devin.ai/cli/reference/commands',
     signIn: 'Use devin auth login in the dedicated profile first. Verify the account before sharing. Use a current Devin CLI for the in-process option.'},
   acp: {title: 'Other ACP agent', kind: 'acp'},
+  docker_acp: {title:'Offline ACP in Docker', kind:'docker_acp'},
   local_chat: {title: 'Local model', kind: 'local_chat'},
   openai: {title: 'OpenAI Responses', kind: 'openai'},
   anthropic: {title: 'Claude Messages', kind: 'anthropic', icon: 'claude'}
@@ -155,12 +156,12 @@ function executable(form, preset, detected) {
 
 // Discovery belongs to the open form only. Launch settings can change while
 // the agent is answering. Never apply a response to a later draft or preset.
-function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras, auth, timeout, localModel}) {
+function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras, auth, timeout, localModel, offline}) {
   const check = el('button', localModel ? 'Check models' : 'Check agent', 'btn btn-secondary btn-sm');
   check.type = 'button';
   const bar = el('div', undefined, 'row-wrap');
   bar.append(check, el('span', localModel ? 'Optional. List models without sending a prompt.'
-    : 'Optional. Find models and sign-in methods.', 'field-hint'));
+    : offline ? 'Optional. Open an offline session to check models.' : 'Optional. Find models and sign-in methods.', 'field-hint'));
   const box = el('div', undefined, 'stack agent-discovery');
   const status = el('p');
   status.setAttribute('role', 'status');
@@ -307,7 +308,8 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
 }
 
 function agentSettings(form, preset, ui, submit, detected) {
-  const viaAcp = preset.kind === 'acp';
+  const offline = preset.kind === 'docker_acp';
+  const viaAcp = preset.kind === 'acp' || offline;
   const localModel = preset.kind === 'local_chat';
   const providers = ui.state.hitch.providers || [];
   const guide = localModel ? 'Use a trusted llama.cpp-compatible server on this computer. Local servers can forward prompts to other services.'
@@ -342,6 +344,12 @@ function agentSettings(form, preset, ui, submit, detected) {
     });
     launch.append(portField, formField('Local API key', key, 'Optional. Use a key dedicated to this local server. Keep cloud provider keys out of this field.'));
     launchSettings = () => ({kind:'local_chat', port:port.valueAsNumber, api_key:key.value.trim(), timeout:timeout.valueAsNumber});
+  } else if (offline) {
+    const command = textInput({required:true, placeholder:'Absolute path to docker or docker.exe'});
+    const image = textInput({required:true, placeholder:'sha256:…', maxLength:384});
+    launch.append(formField('Docker CLI', command, 'Use a trusted Docker installation with a local Linux engine.'),
+      formField('Pinned image', image, 'Use a full image ID or repository@sha256 digest already on this computer. Hitch never pulls images.'));
+    launchSettings = () => ({kind:'docker_acp', command:command.value.trim(), image:image.value.trim(), timeout:timeout.valueAsNumber});
   } else if (viaAcp) {
     const command = executable(launch, preset, detected);
     const login = group('Sign-in options');
@@ -356,7 +364,7 @@ function agentSettings(form, preset, ui, submit, detected) {
       auth_method:auth.value.trim(), timeout:timeout.valueAsNumber});
   }
   if (launchSettings) {
-    picker = discovery(ui, launch, launchSettings, submit, {model, extras, auth, timeout, localModel});
+    picker = discovery(ui, launch, launchSettings, submit, {model, extras, auth, timeout, localModel, offline});
     form.append(launch, picker.box);
   } else {
     form.append(formField('API key', key, 'Use a dedicated key with spending limits on the provider account.'));
@@ -511,6 +519,11 @@ function review(label, config, isAgent, checking = false) {
   }
   add('Connection', label);
   add('Type', config.kind === 'acp' ? 'ACP agent' : isAgent ? agentTypes[config.kind].title : toolTypes[config.kind].title);
+  if (config.kind === 'docker_acp') {
+    add('Docker CLI', config.command);
+    add('Image', config.image);
+    add('Limits', '1 CPU, 1 GiB memory, 128 processes');
+  }
   if (local) {
     add('Executable', config.command);
     add('Arguments', JSON.stringify(config.args || []));
@@ -536,6 +549,12 @@ function review(label, config, isAgent, checking = false) {
   }
   add('Timeout', (checking ? Math.min(config.timeout, 30) : config.timeout ?? 60) + ' seconds');
   const nodes = [details];
+  if (config.kind === 'docker_acp') {
+    nodes.push(el('p', 'Use a trusted Docker engine and image. The agent runs as a non-root user with a read-only image and a temporary home. No network, host folders, credentials or shared tools.', 'alert-warning'));
+    nodes.push(el('p', checking ? 'This opens one container to check models without a prompt. Hitch removes it afterwards.'
+      : 'Saving keeps this profile private. Each task starts a new container.', 'field-hint'));
+    return nodes;
+  }
   if (localModel) {
     nodes.push(el('p', 'Check that you trust the service listening on this port. A local server can forward prompts to other services.', 'alert-warning'));
     nodes.push(el('p', checking

@@ -4,6 +4,8 @@ Connect Codex or Claude Code **as an app** to the local Hitch MCP endpoint. Then
 
 ## Set up a profile
 
+For a self-contained local image with no network, host folders, account credentials or shared tools, see [Run an offline ACP agent in Docker](docker-acp.md).
+
 1. In the local, single-owner service open **Agents → Add agent**. Use a label that identifies the login or billing project, such as **Claude · Work**. Labels are supplied by the owner. Hitch cannot verify the user behind every agent login.
 2. Choose an installed ACP agent or a model API below. Set credentials only in the local form or the agent's dedicated login environment. Keep keys out of arguments, labels, model names and conversations.
 3. For ACP, optionally choose **Check agent**. Review the command and confirm **Run check** to start a session with no prompt or shared tools. If sign-in is required, choose a supported method, supply any credentials and check again. Choose an advertised model and **Set default**, then **Also allow** for each additional model. Leave both model fields empty to use the agent’s own default. Changing the launch settings clears the suggestions and keeps your choices for review.

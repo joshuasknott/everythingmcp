@@ -3,6 +3,7 @@ import { connectionForm, localEndpoint } from './connection-forms.js';
 import { budgetButton } from './budgets.js';
 
 const types = {
+  docker_acp: 'Offline ACP in Docker',
   acp: 'ACP agent', anthropic: 'Claude Messages', openai: 'OpenAI Responses', local_chat: 'Local model',
   http: 'MCP over HTTP', stdio: 'MCP over stdio', local: 'Local command', demo: 'Simulation'
 };
@@ -79,6 +80,7 @@ function sharingState(ui, section, id) {
 }
 
 function probeMessage(role, {kind, port}) {
+  if (kind === 'docker_acp') return 'Start the configured image in a new offline container to check models. Hitch sends no prompt and removes the container afterwards.';
   if (kind === 'demo') return 'Check this example without contacting any services.';
   if (kind === 'acp') return 'This starts the local agent with its configured permissions and opens a session to check sign-in and advertised models. No prompt is sent.';
   if (kind === 'local_chat') return 'Request ' + localEndpoint(port, '/models') +
@@ -159,7 +161,7 @@ function renderAgent(ui, agent) {
     pair.append(el('dt', title, 'field-hint'), el('dd', value));
     description.append(pair);
   }
-  const defaults = agent.model || (agent.kind === 'acp' ? 'Agent default' : 'Provider default');
+  const defaults = agent.model || (['acp','docker_acp'].includes(agent.kind) ? 'Agent default' : 'Provider default');
   add('Default model', defaults);
   const limits = agent.limits;
   if (limits?.route) add('Route', limits.route + ' · ' + limits.tier);
