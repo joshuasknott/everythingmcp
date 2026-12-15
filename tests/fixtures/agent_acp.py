@@ -15,6 +15,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--name', default='Test agent')
 parser.add_argument('--model', action='append')
 parser.add_argument('--tool')
+parser.add_argument('--tool-sequence', type=json.loads, help='Ordered [name, arguments] pairs on one bridge')
 parser.add_argument('--arguments', default='{}')
 parser.add_argument('--answer', default='Checked the report.')
 parser.add_argument('--wait', type=float, default=0)
@@ -65,6 +66,19 @@ async def invoke():
         async with ClientSession(reader, writer) as client:
             await client.initialize()
             tools = (await client.list_tools()).tools
+            if args.tool_sequence:
+                outputs = []
+                for index, (name, arguments) in enumerate(args.tool_sequence):
+                    if name not in {t.name for t in tools}:
+                        raise RuntimeError('Tool is not available')
+                    call = f'step-{index}'
+                    update('tool_call', toolCallId=call, status='in_progress', title=name)
+                    result = await client.call_tool(name, arguments)
+                    if result.isError:
+                        raise RuntimeError('Tool call failed')
+                    outputs.append([name, json.loads(result.content[0].text)])
+                    update('tool_call_update', toolCallId=call, status='completed')
+                return json.dumps(outputs)
             requested = tools[0].name if args.tool == 'first' and len(tools) == 1 else args.tool
             if requested not in {t.name for t in tools}:
                 raise RuntimeError('Tool is not available')
@@ -80,15 +94,17 @@ def answer(ident, text):
     message = f'{args.name} ({model}, PID {os.getpid()}) · {args.answer}\n{text}'
     if args.tool and not servers:
         message += '\nNo tool was shared.'
-    if args.tool and servers:
-        update('tool_call', toolCallId='call', status='in_progress', title='Fixture tool')
+    if args.tool_sequence or (args.tool and servers):
+        if not args.tool_sequence:
+            update('tool_call', toolCallId='call', status='in_progress', title='Fixture tool')
         try:
             message += '\n' + asyncio.run(invoke())
         except Exception:
             send(id=ident, error={'code': -32603, 'message': 'Test tool unavailable'})
             return
         log('tool_complete')
-        update('tool_call_update', toolCallId='call', status='completed')
+        if not args.tool_sequence:
+            update('tool_call_update', toolCallId='call', status='completed')
     if not cancelled.is_set():
         update('agent_message_chunk', content={'type': 'text', 'text': message[:6]})
         update('agent_message_chunk', content={'type': 'text', 'text': message[6:]})
