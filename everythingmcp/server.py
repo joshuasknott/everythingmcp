@@ -638,15 +638,29 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                     'providers':[v for v in provider_readiness(base_origin)+[s.meta for s in store.catalog.values()] if store.enabled(v['id'])],
                 }
             elif op=='accounts': data=store.accounts()
-            elif op in ('clients','configure_client'):
+            elif op in ('clients','configure_client','check_client','login_client','agent_paths'):
                 if remote or request.headers.get('origin')!=origin:
                     return JSONResponse({'error':'Open the local dashboard to configure clients'},403)
                 if op=='clients':
                     data=await run_in_threadpool(clients.discover)
+                elif op=='agent_paths':
+                    if not runtime.enabled or store.demo:
+                        raise ValueError('Open local Hitch in live mode to find agents')
+                    runtime.installed=await run_in_threadpool(clients.installed_agents)
+                    data=runtime.installed
                 else:
                     if a.get('confirm') is not True or not isinstance(a.get('client'),str):
                         raise ValueError('Confirm the selected client first')
-                    data=await run_in_threadpool(clients.configure,a['client'],base_origin+'/mcp')
+                    client,endpoint=a['client'],base_origin+'/mcp'
+                    if op=='login_client':
+                        if not runtime.enabled or store.demo:
+                            raise ValueError('Open local Hitch in live mode to sign in')
+                        data=await run_in_threadpool(clients.login,client,endpoint,a.get('login'))
+                    else:
+                        action=clients.configure if op=='configure_client' else clients.check
+                        data=await run_in_threadpool(action,client,endpoint)
+                        if op=='check_client' and (not runtime.enabled or store.demo):
+                            data.pop('login',None)
             elif op=='diagnose':
                 _require_fields(a,'id')
                 data=await run_in_threadpool(store.diagnose,a['id'])
