@@ -1,9 +1,11 @@
 """Owner-authorized local account connectors with independently encrypted profiles."""
 from .core import Account
+from .databases import MongoDB, MySQL, Postgres, Redis
 from .local import LocalFiles, SQLite
 from .research import ArXiv, Crossref, OpenAlex, Zotero
 
-_SOURCES = (LocalFiles(), SQLite(), ArXiv(), Crossref(), OpenAlex(), Zotero())
+_SOURCES = (LocalFiles(), SQLite(), Postgres(), MySQL(), MongoDB(), Redis(),
+            ArXiv(), Crossref(), OpenAlex(), Zotero())
 ADAPTERS = {source.id: Account(source) for source in _SOURCES}
 
 
