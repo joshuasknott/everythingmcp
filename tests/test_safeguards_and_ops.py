@@ -29,7 +29,7 @@ from everythingmcp.backup import backup_installation, restore_installation, veri
 from everythingmcp.mcp_auth import fetch_cimd_document, is_cimd_client_id, validate_cimd_document
 from everythingmcp.oauth import OAuth, scopes
 from everythingmcp.server import create_app, main
-from everythingmcp.store import Denied, Store
+from everythingmcp.store import Denied, Store, SCHEMA_VERSION
 from http_fixture import LiveServer
 
 OWNER = 'test-owner-not-a-real-secret'
@@ -241,8 +241,8 @@ class SafeguardsAndOpsTests(unittest.TestCase):
         grant = store.create_grant('reader', [acct_id], ['search', 'read'])
 
         manifest = backup_installation(db_path, key_path, backup_dir)
-        self.assertEqual(manifest['schema_version'], 7)
-        self.assertEqual(verify_backup(backup_dir)['schema_version'], 7)
+        self.assertEqual(manifest['schema_version'], SCHEMA_VERSION)
+        self.assertEqual(verify_backup(backup_dir)['schema_version'], SCHEMA_VERSION)
 
         restored_db = self.root / 'restored' / 'live.sqlite'
         restored_key = self.root / 'restored' / 'live.key'
