@@ -3,6 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 import time
 from pathlib import Path
 import plistlib
+import socket
+import threading
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -41,6 +43,28 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(plistlib.loads(path.read_bytes()),
                              {**entry, 'ProgramArguments':[str(program),'--background']})
             self.assertFalse(upgrade_mac_login(path, program))
+
+    def test_quit_after_browser_resets_connection_during_socket_close(self):
+        # Model WinError 10054 at the exact shutdown boundary, without
+        # depending on the browser and OS winning a particular timing race.
+        with TemporaryDirectory() as tmp:
+            path, key = Path(tmp)/'demo.sqlite', Fernet.generate_key()
+            original = socket.socket.shutdown
+
+            def reset(sock, how):
+                if threading.current_thread() is broker.thread and sock.getsockname() == address:
+                    raise ConnectionResetError(10054, 'Simulated browser reset')
+                return original(sock, how)
+
+            with patch.object(socket.socket, 'shutdown', reset):
+                with LocalServer(path, key, port=0, demo=True) as broker:
+                    address = broker.sock.getsockname()
+                    response = httpx.get(broker.url+'/healthz', headers={'Connection':'close'},
+                                         trust_env=False, timeout=4)
+                    self.assertEqual(response.status_code, 200)
+                self.assertFalse(broker.thread.is_alive())
+            with LocalServer(path, key, port=address[1], demo=True) as restarted:
+                self.assertTrue(restarted.thread.is_alive())
 
     def test_quit_releases_idle_management_watch_and_lease(self):
         with TemporaryDirectory() as tmp:

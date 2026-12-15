@@ -394,6 +394,15 @@ def _status_page(title,badge_text,heading,message,actions,*,ok=False,status=200,
     return HTMLResponse(html,status_code=status,headers=headers)
 
 class HitchServer(uvicorn.Server):
+    def __init__(self, config):
+        # A reset during Windows Proactor socket shutdown can skip the
+        # transport detach, leaving wait_closed() and the database lease
+        # stuck forever. Only the local HTTP listener needs a selector.
+        # Worker threads still get their normal subprocess-capable loops.
+        if sys.platform == 'win32' and config.loop in ('auto', 'asyncio'):
+            config.loop = 'asyncio:SelectorEventLoop'
+        super().__init__(config)
+
     async def shutdown(self, sockets=None):
         # Uvicorn drains HTTP requests *before* ASGI lifespan shutdown. Release
         # watches and task polls now so Quit never waits out an open browser tab.

@@ -4,6 +4,10 @@
 
 [Start here](desktop/START-HERE.md) · [Download builds](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) · [Verification record](TEST-RESULTS.md) · [Original checkpoint](https://github.com/joshuasknott/everythingmcp/tree/pre-hitch)
 
+## Windows fix in 2.1.1
+
+A browser closing a connection during shutdown could delay Quit and keep the database locked. The Windows HTTP listener now uses a selector. A regression test checks that the same profile and port can reopen after a reset. Agent and tool subprocesses retain their own event loops.
+
 ## New in 2.1
 
 - Connect an installed Codex client, review the account scope and check detected ACP adapters. Reuse GitHub CLI for read-only access to one repository. Renew a read-only Gmail login under **Accounts → Reconnect**.
@@ -49,4 +53,4 @@ Packages are unsigned development artifacts. A checksum verifies integrity again
 
 ## Notices
 
-The [MIT licence](LICENSE) covers original software and documentation. The desktop build collects available package and runtime notices in `THIRD-PARTY-NOTICES.txt`. Use `python scripts/license_inventory.py desktop/dist/notices-2.1.0` in a fresh desktop build environment to collect installed Python metadata, licence files and hashes. Review the actual frozen payload and native runtimes separately. Check [website assets](marketing/assets/NOTICES.txt), [interface assets](static/ui/assets/NOTICES.txt), [Inter](marketing/assets/inter-license.txt) and third-party marks before redistribution. The [earlier film and soundtrack](video/README.md) remain separate from the Hitch software and the new captioned walkthrough.
+The [MIT licence](LICENSE) covers original software and documentation. The desktop build collects available package and runtime notices in `THIRD-PARTY-NOTICES.txt`. Use `python scripts/license_inventory.py desktop/dist/notices-2.1.1` in a fresh desktop build environment to collect installed Python metadata, licence files and hashes. Review the actual frozen payload and native runtimes separately. Check [website assets](marketing/assets/NOTICES.txt), [interface assets](static/ui/assets/NOTICES.txt), [Inter](marketing/assets/inter-license.txt) and third-party marks before redistribution. The [earlier film and soundtrack](video/README.md) remain separate from the Hitch software and the new captioned walkthrough.
