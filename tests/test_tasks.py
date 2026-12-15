@@ -98,6 +98,26 @@ class Tasks(unittest.TestCase):
         self.assertIn('Draft reply',outcome['result']['text'])
         self.assertEqual(outcome['from_tasks'],[run['id']])
 
+    def test_wait_through_owner_decision(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import time
+        work = self.rpc('start_agent', prompt='Test', review=True)
+        with ThreadPoolExecutor(1) as pool:
+            reading = pool.submit(self.rpc, 'task_status', id=work['id'], through_review=True, wait_seconds=5)
+            time.sleep(.3)
+            self.assertFalse(reading.done())
+            self.manage('task_decision', id=work['id'], decision='approve')
+            done = reading.result()
+            self.assertEqual(done['state'], 'completed')
+            self.assertTrue(done['result']['text'])
+            self.rpc('task_status', id=work['id'], through_review=True, client=self.small, denied=True)
+            pending = self.rpc('start_agent', prompt='Next', review=True)
+            reading = pool.submit(self.rpc, 'task_status', id=pending['id'], through_review=True, wait_seconds=5)
+            time.sleep(.25)
+            self.manage('task_decision', id=pending['id'], decision='reject')
+            self.assertEqual(reading.result()['state'], 'rejected')
+        self.assertEqual(len(self.rpc('list_tasks')), 2)
+
     def test_nested_tool_approval_and_cancellation(self):
         self.access['tools'][self.tool]='ask'
         self.manage('set_access',id=self.client['id'],access=self.access,confirm=True)

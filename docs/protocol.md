@@ -23,7 +23,7 @@ Call `tools/list` for the authorized tool surface. Recheck after sharing changes
 | `preview_share` | Pass `sources` with 1–12 exact account and native ID pairs. An optional `excerpt` must occur verbatim in the body, up to 4,000 characters. The default is the first 600. Show the returned record before any delegation. |
 | `start_agent` | Pass `prompt`, optionally `agent_id`, `model`, `share_id`, `tools` or `from_tasks`. A missing profile requires a saved default. Ask the user when no choice exists. A tool is available only for that turn and only if shared with both the app and that profile. |
 | `invoke_tool` | Pass `tool_id` and a JSON `arguments` object matching the discovered schema. A direct call starts its own session. An agent retains a session per MCP source for the duration of its task. |
-| `task_status` | Pass `id` and optional `wait_seconds` from 0–20. Show the profile, model, recent progress and child tool calls. Return the actual `result` in the conversation. Query child IDs for their full results. |
+| `task_status` | Pass `id` and optional `wait_seconds` from 0–20. Show the profile, model, recent progress and child tool calls. Return the actual `result` in the conversation. After showing the approval URL, set `through_review: true` and `wait_seconds: 20` to receive a decision and result on the same call. Repeat with the same ID on timeout. A new tool approval returns immediately. |
 | `list_tasks` | Recover up to the latest 50 task summaries for this grant after reconnecting. |
 | `cancel_task` | Pass `id` to stop a task and its pending tool calls. Another top-level task can continue independently. |
 | `retry_task` | Pass an interrupted or failed top-level `id`, `confirm: true` and preferably a new `request_id`. Inspect external state first. A fresh owner approval is required. |
@@ -32,6 +32,8 @@ Call `tools/list` for the authorized tool surface. Recheck after sharing changes
 | `cancel_action` | Withdraw this grant’s pending `proposal_id` before dispatch. |
 
 ### A review and a handoff
+
+For opt-in task selection, costs and monthly dispatch caps see [Usage and limits](budgets.md). A reviewed handoff uses only the selected prior findings. Hosts that end their turn after showing an approval link must query the original ID when the user returns.
 
 These are illustrative tool arguments. Substitute the IDs returned by discovery. In this example the first agent may use the shared browser. The next profile receives only the selected completed finding.
 

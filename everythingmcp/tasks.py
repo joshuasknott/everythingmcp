@@ -172,7 +172,8 @@ class Runtime:
                 else:
                     result.update(arguments=data['arguments'])
             else:
-                result['next'] = 'Ask the owner to review this request in Hitch. Poll task_status with this id.'
+                result['next'] = ('Show approval_url and wait in this conversation using task_status with this id, '
+                                  'through_review=true and wait_seconds=20. Never resubmit the request.')
         if row['output']:
             value = open_data(self.store, 'output:'+row['id'], row['output'])
             if row['state'] == 'failed':
@@ -204,22 +205,30 @@ class Runtime:
             return [summary(r) for r in db.execute("""SELECT * FROM hitch_tasks WHERE grant_id=?
                     AND expires>unixepoch() ORDER BY rowid DESC LIMIT 50""", (grant['id'],))]
 
-    def status(self, grant, task_id, wait=0):
+    def status(self, grant, task_id, wait=0, *, through_review=False):
         deadline = time.monotonic()+wait
+        # Wait only through reviews the host already knows about. A new child
+        # review must interrupt this call so the owner sees the next request.
+        reviews = None
         while True:
             with self.store.db() as db:
                 requests.permitted(db, grant)
                 row = find_task(db, task_id, grant['id'])
                 children = [summary(r) for r in db.execute("""SELECT * FROM hitch_tasks
                     WHERE parent=? AND grant_id=? ORDER BY rowid""", (task_id, grant['id']))]
-                if self.closed.is_set() or row['state'] not in ('running', 'queued') or time.monotonic() >= deadline or any(
-                        c['state']=='awaiting_approval' for c in children):
+                pending = {c['id'] for c in children if c['state']=='awaiting_approval'}
+                if row['state']=='awaiting_approval':
+                    pending.add(task_id)
+                if reviews is None:
+                    reviews = pending if through_review else set()
+                if (self.closed.is_set() or row['state'] not in BUSY or time.monotonic() >= deadline
+                        or pending - reviews):
                     result = self._details(row)
                     if children:
                         result['tool_calls'] = children
                         if any(c['state']=='awaiting_approval' for c in children):
                             result.update(approval_url=self.origin+'/#activity',
-                                          next='A delegated tool requires owner approval. Review it in Hitch.')
+                                          next='Show approval_url for the tool. Wait on the parent id with through_review=true and wait_seconds=20.')
                     return result
             time.sleep(.12)
 
