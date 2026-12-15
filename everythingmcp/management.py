@@ -9,8 +9,15 @@ OPERATIONS = {
     *tool_login.OPERATIONS,
     'add_agent', 'probe_agent', 'remove_agent', 'add_source', 'probe_source', 'remove_source',
     'set_access', 'demo_setup', 'task_decision', 'discover_agent',
-    'agent_budget', 'set_agent_budget',
+    'agent_budget', 'set_agent_budget', 'connect_source_account',
 }
+
+
+def local_accounts(store):
+    if not store.local_extensions:
+        return []
+    from . import sources
+    return [v for v in sources.catalogue() if not v['supports_write'] or store.live_writes]
 
 
 def snapshot(runtime):
@@ -96,6 +103,9 @@ def manage(runtime, operation, data, admin):
     if store.demo:
         raise ValueError('External connections are disabled in demo mode')
     _credentials(data, admin)
+    if operation == 'connect_source_account':
+        from . import sources
+        return sources.connect(store, data, admin)
     if operation in tool_login.OPERATIONS:
         return tool_login.manager(runtime).manage(operation, data)
     if operation == 'discover_agent':

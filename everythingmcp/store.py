@@ -15,6 +15,7 @@ class Store:
         self.revision=uid()
         self.catalog={} if demo else dict(catalog or {})
         self.team_policy=team_policy
+        self.local_extensions=team_policy is None and not demo
         if team_policy is not None and (live_writes or demo):
             raise ValueError('Team workspaces are read-only')
         self.refresh_locks=[threading.Lock() for _ in range(64)]
@@ -54,6 +55,8 @@ class Store:
                     except ValueError:
                         c.execute('UPDATE grants SET revoked=1 WHERE id=?',(g['id'],))
     def enabled(self,provider):
+        if provider not in ADAPTERS and provider not in self.catalog and not self.local_extensions:
+            return False
         return self.team_policy is None or provider in self.team_policy['providers']
     def policy(self,c,accounts,permissions,restrictions,duration,access=None):
         policy=validate_policy(c,accounts,permissions,restrictions,duration,access)
@@ -119,6 +122,9 @@ class Store:
         if not self.enabled(provider): raise ProviderError('Connector disabled by team policy')
         if provider in ADAPTERS: return ADAPTERS[provider]
         if provider in self.catalog: return self.catalog[provider]
+        if self.local_extensions:
+            from . import sources
+            if provider in sources.ADAPTERS: return sources.ADAPTERS[provider]
         raise ProviderError('Connector unavailable. Check the installed catalog.')
     def connect(self,provider,label,token,write=False,oauth=None,caps=None):
         if self.demo: raise Denied('Live account connections are disabled in demo mode')
@@ -314,7 +320,7 @@ class Store:
                     new['google_sub']=subject
                     if d.get('gmail_reconnected'): new['gmail_reconnected']=True
                 else:
-                    identity=ADAPTERS[a['provider']].identity(new['access_token'])
+                    identity=self.adapter(a['provider']).identity(new['access_token'])
                 if identity!=a['identity']: raise ProviderError('Refreshed account identity mismatch')
                 with self.db() as c: c.execute('UPDATE accounts SET secret=? WHERE id=?',(self.crypto.encrypt(json.dumps(new).encode()),a['id']))
                 d=new
@@ -465,7 +471,7 @@ class Store:
         outcome=None
         try:
             if a['mode']=='live':
-                token=self._credential(a); current=ADAPTERS[a['provider']].read(token,p['native_id'])
+                token=self._credential(a); current=self.adapter(a['provider']).read(token,p['native_id'])
                 try:
                     if current['native_id']!=p['native_id'] or not allowed_item(g,a,current):
                         raise ProviderError('Target outside policy')
@@ -483,8 +489,8 @@ class Store:
                 if outcome is None:
                     self._account(g,p['account_id'],p['action'])
                     if p['expires']<=time.time(): raise Denied('Proposal expired')
-                    kwargs={'verified':current} if a['provider']=='gmail' else {}
-                    ADAPTERS[a['provider']].action(token,p['native_id'],p['action'],p['body'],**kwargs)
+                    kwargs={'verified':current} if a['provider'] in ('gmail','imap_smtp') else {}
+                    self.adapter(a['provider']).action(token,p['native_id'],p['action'],p['body'],**kwargs)
                     outcome='sent'
             else:
                 outcome='simulated'

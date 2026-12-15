@@ -73,6 +73,7 @@ class Runtime:
         self.store, self.origin = store, origin
         url = urlsplit(origin)
         self.enabled = store.team_policy is None and url.scheme == 'http' and url.hostname == '127.0.0.1'
+        store.local_extensions = self.enabled and not store.demo
         self.port = url.port
         self.lock = threading.RLock()
         self.tickets = {}

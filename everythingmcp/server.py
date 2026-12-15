@@ -631,7 +631,8 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                 data={'revision':store.revision}
             elif op=='snapshot':
                 data={'status':{'demo':store.demo,'live_writes':store.live_writes,'limits':LIMITS,
-                                'catalog':{k:s.meta['name'] for k,s in store.catalog.items()},
+                                'catalog':{**{k:s.meta['name'] for k,s in store.catalog.items()},
+                                           **{p['id']:p['name'] for p in management.local_accounts(store)}},
                                 'team':store.team_policy},
                       'revision':store.revision,
                       'hitch':management.snapshot(runtime),
@@ -646,7 +647,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                     'origin':base_origin,
                     'mcp_endpoint':f'{base_origin}/mcp',
                     'google_mcp_mode':(os.environ.get('EMCP_GOOGLE_MCP_MODE') or '').strip() or 'default',
-                    'providers':[v for v in provider_readiness(base_origin)+[s.meta for s in store.catalog.values()] if store.enabled(v['id'])],
+                    'providers':[v for v in provider_readiness(base_origin)+[s.meta for s in store.catalog.values()]+management.local_accounts(store) if store.enabled(v['id'])],
                 }
             elif op=='accounts': data=store.accounts()
             elif op in ('clients','configure_client','check_client','login_client','agent_paths'):

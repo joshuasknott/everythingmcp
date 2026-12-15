@@ -1,3 +1,4 @@
+import { sourceAccountForm } from './source-accounts.js';
 import { renderTasks } from './activity.js';
 import { sharingEditor, sharingSummary, hasAccess, confirmAccess, editAccess, draftSummary } from './sharing.js';
 import { overview } from './overview.js';
@@ -1003,6 +1004,10 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
 
       const p = providersList.find(x => x.id === state.selectedReadinessProvider) || providersList[0];
       if (!p) return;
+      if (p.source_account) {
+        detailMount.append(sourceAccountForm(p, {ownerCall, askConfirm, refreshOwnerData, closeConnectDialog, showNotice}));
+        return;
+      }
       const meta = providerMeta(p.id);
 
       const statusBanner = el('div', undefined, p.configured ? 'alert-success' : 'alert-warning');
@@ -1221,8 +1226,8 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       btn.type = 'button';
       btn.dataset.provider = p.id;
       const top = el('span', undefined, 'readiness-option-top');
-      top.append(makeIcon(meta.icon), el('span', meta.name));
-      const badge = el('span', p.manual_only ? 'Provider token' : p.configured ? 'OAuth Ready' : 'Env Setup Needed', 'pill ' + (p.manual_only ? 'pill-navy' : p.configured ? 'pill-ok' : 'pill-warn'));
+      top.append(makeIcon(meta.icon), el('span', p.name || meta.name));
+      const badge = el('span', p.auth_label || (p.manual_only ? 'Provider token' : p.configured ? 'OAuth Ready' : 'Env Setup Needed'), 'pill ' + (p.manual_only ? 'pill-navy' : p.configured ? 'pill-ok' : 'pill-warn'));
       if (p.id === 'github' && readiness.github_cli) {
         badge.textContent = 'CLI detected';
         badge.className = 'pill pill-ok';
@@ -1251,6 +1256,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       'Custom MCP': providersList.filter(p => p.upstream).map(p => p.id),
       'Connected': state.accounts.map(a => a.provider)
     };
+    for (const p of providersList) {
+      if (p.category) (categories[p.category] ??= []).push(p.id);
+    }
     for (const [title, ids] of Object.entries(categories)) {
       if (providersList.some(p => ids.includes(p.id))) category.add(new Option(title, title));
     }
