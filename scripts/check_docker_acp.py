@@ -12,6 +12,21 @@ def main(digest):
     if not __debug__ or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
         raise SystemExit('Use the Offline ACP workflow on an isolated GitHub runner.')
     docker = shutil.which('docker')
+    # This engine contains only the disposable fixture. Keep diagnostics
+    # here so broker errors never include raw CLI output or host details.
+    run = subprocess.run
+
+    def diagnose(args, **kwargs):
+        if args[0] == docker:
+            kwargs['stderr'] = subprocess.PIPE
+        result = run(args, **kwargs)
+        if args[0] == docker and result.returncode:
+            print(args, result.stderr.decode())
+        elif args[0] == docker and 'inspect' in args:
+            print(result.stdout.decode())
+        return result
+
+    subprocess.run = diagnose
     profile = dict(kind='docker_acp',command=docker,image=digest,timeout=20)
     os.environ['HITCH_TEST_SECRET'] = 'do-not-forward'
     os.environ['DOCKER_HOST'] = 'tcp://example.invalid:1'

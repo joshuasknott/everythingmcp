@@ -23,7 +23,9 @@ jobs:
           mkdir "$root"
           CGO_ENABLED=0 GO111MODULE=off go build -trimpath -o "$root/acp" ./tests/fixtures/offline.go
           printf 'FROM scratch\nCOPY acp /acp\nENTRYPOINT ["/acp"]\n' > "$root/Dockerfile"
-          docker build --network=none --pull=false --iidfile "$RUNNER_TEMP/image-id" "$root"
+          docker build --network=none --pull=false -t hitch-offline-test "$root"
+          docker image inspect --format '{{.Id}}' hitch-offline-test > "$RUNNER_TEMP/image-id"
+          cat "$RUNNER_TEMP/image-id"
       - name: Install Hitch and verify isolation, result delivery and cancellation
         run: |
           set -euo pipefail
