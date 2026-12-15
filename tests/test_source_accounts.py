@@ -152,6 +152,40 @@ class LocalAccountBrowser(unittest.TestCase):
     def setUpClass(cls):
         test_browser.Browser.setUpClass.__func__(cls)
 
+    def test_all_scopes_available_and_password_fields_stay_private(self):
+        expect = test_browser.expect
+        store, server = test_browser.Browser._start_server(self, demo=False, live_writes=True, seed=False)
+        page = test_browser.Browser._new_page(self, width=320, height=720)
+        page.goto(server.base)
+        test_browser.Browser._unlock_owner(self, page)
+        page.locator('#connect-account').click()
+        panel = page.locator('#connect-dialog')
+        form = panel.locator('.source-account-form')
+        for provider in sources.catalogue():
+            panel.locator('.readiness-option[data-provider="'+provider['id']+'"]').click()
+            expect(form.locator('h3')).to_have_text(provider['name'])
+            self.assertLessEqual(panel.evaluate('d => d.scrollWidth - d.clientWidth'),0)
+            self.assertLessEqual(form.evaluate('d => d.scrollWidth - d.clientWidth'),0,provider['name'])
+            secret_count = sum(f['type']=='password' for f in provider['fields'])
+            self.assertEqual(form.locator('input[type=password]').count(),secret_count)
+        panel.get_by_label('Find a connector').fill('IMAP with SMTP')
+        form.get_by_label('Account label').fill('Work')
+        form.get_by_label('IMAP host').fill('mail.example.org')
+        form.get_by_label('SMTP host').fill('smtp.example.org')
+        form.get_by_label('Email address').fill('work@example.org')
+        form.get_by_label('IMAP app password').fill('private-credential-1')
+        form.get_by_label('SMTP app password').fill('private-credential-2')
+        form.get_by_role('button',name='Review account').click()
+        review = page.locator('#confirm-dialog')
+        expect(review).to_contain_text('smtp.example.org')
+        expect(review).not_to_contain_text('private-credential')
+        expect(review).to_contain_text('your approval')
+        self.assertLessEqual(review.evaluate('d => d.scrollWidth - d.clientWidth'),0)
+        review.get_by_role('button',name='Cancel').click()
+        self.assertFalse(store.accounts())
+        test_browser.Browser._assert_no_mobile_overflow(self,page)
+        test_browser.Browser._assert_no_browser_storage(self,page)
+
     def test_local_scope_review_error_and_recovery(self):
         expect = test_browser.expect
         store, server = test_browser.Browser._start_server(self, demo=False, seed=False)

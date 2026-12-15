@@ -1,5 +1,6 @@
 """Real IMAP and SMTP wire protocols against disposable loopback TLS servers."""
 from datetime import datetime, timedelta, timezone
+import asyncio
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -12,6 +13,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
+import httpx
 
 from cryptography import x509
 from cryptography.fernet import Fernet
@@ -21,6 +23,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from everythingmcp import sources
 from everythingmcp.sources import mail
 from everythingmcp.store import Store, Denied, ProviderError
+from checkout_lab import sdk
+from http_fixture import LiveServer
 
 HOST = '127.0.0.1'
 
@@ -278,3 +282,42 @@ class MailAccounts(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.connect('imap_smtp', smtp_host=HOST, smtp_password='test-smtp-password')
         self.assertFalse(self.inbox.commands)
+
+    def test_original_mcp_client_gets_the_smtp_receipt(self):
+        account, _ = self.writable()
+        folder = Path(self.store.path).parent / 'Help'
+        folder.mkdir()
+        (folder/'notes.md').write_text('Checkout investigation')
+        second = sources.connect(self.store, dict(provider='local_files', label='Help',
+            settings={'path':str(folder)}, confirm=True), 'owner-secret')['id']
+        first = self.store.create_grant('Main app', [account, second], ['search','read','reply'])
+        smaller = self.store.create_grant('Second app', [second], ['search','read'])
+        server = LiveServer(self.store, 'owner-secret')
+        self.addCleanup(server.close)
+
+        async def run():
+            async with sdk(server.base,first['token']) as app, sdk(server.base,smaller['token']) as limited:
+                items = (await app('search',query='Checkout'))['items']
+                self.assertEqual({i['provider'] for i in items}, {'imap_smtp','local_files'})
+                native = next(i['native_id'] for i in items if i['account_id']==account)
+                self.assertEqual([a['id'] for a in await limited('accounts')],[second])
+                await limited('read', account_id=account, native_id=native, denied=True)
+                self.assertNotIn('propose_action', await limited('tools/list'))
+                draft = await app('propose_action', account_id=account, native_id=native,
+                                  action='reply', body='We are checking the report.')
+                proposal = draft['proposal_id']
+                held = await app('action_status',proposal_id=proposal)
+                self.assertEqual(held['state'],'pending')
+                self.assertFalse(self.outbox.messages)
+                async with httpx.AsyncClient(base_url=server.base,trust_env=False,
+                        headers={'Origin':server.base,'Authorization':'Bearer owner-secret'}) as owner:
+                    review = (await owner.post('/api/owner/pending',json={})).raise_for_status().json()
+                    self.assertEqual(review[0]['body'],'We are checking the report.')
+                    response = await owner.post('/api/owner/approve',json={'id':proposal})
+                    self.assertEqual(response.raise_for_status().json()['status'],'sent')
+                receipt = await app('action_status',proposal_id=proposal)
+                self.assertEqual(receipt['state'],'sent')
+                self.assertEqual(receipt['account_id'],account)
+                self.assertEqual(len(self.outbox.messages),1)
+
+        asyncio.run(run())
