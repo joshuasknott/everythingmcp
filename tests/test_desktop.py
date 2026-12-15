@@ -20,6 +20,7 @@ class DesktopTests(unittest.TestCase):
             path, key = Path(tmp)/'demo.sqlite', Fernet.generate_key()
             with ThreadPoolExecutor(max_workers=2) as workers:
                 with LocalServer(path,key,port=0,demo=True) as broker:
+                    port=broker.sock.getsockname()[1]
                     grant=broker.store.create_grant('Reader',['demo-work-gmail'],['read'])
                     def watch(route,token):
                         return httpx.post(broker.url+route, headers={'Authorization':'Bearer '+token},
@@ -36,7 +37,7 @@ class DesktopTests(unittest.TestCase):
                 self.assertFalse(broker.thread.is_alive())
                 for watch in watches:
                     self.assertEqual(watch.result().status_code,200)
-            with LocalServer(path,key,port=0,demo=True) as restarted:
+            with LocalServer(path,key,port=port,demo=True) as restarted:
                 self.assertEqual(restarted.store.auth(grant['token'])['id'],grant['id'])
 
     def test_seven_daily_backups_recovery_and_rotation(self):

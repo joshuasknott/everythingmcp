@@ -76,6 +76,7 @@ class Runtime:
         self.port = url.port
         self.lock = threading.RLock()
         self.tickets = {}
+        self.turns = {}
         self.active = {}
         self.closed = threading.Event()
         self.guard = None
@@ -346,7 +347,11 @@ class Runtime:
                 if self.store.demo:
                     result = samples.tool(data['arguments'])
                 else:
-                    result = tool_sources.invoke(config, tools[target], data['arguments'], emit=emit, cancel=cancel)
+                    with self.lock:
+                        turn = self.turns.get(row['parent'])
+                    if row['parent'] and not turn:
+                        raise Denied('Agent turn ended')
+                    result = tool_sources.invoke(config, tools[target], data['arguments'], emit=emit, cancel=cancel, turn=turn)
             elif self.store.demo:
                 result = self._demo(grant, task_id, data, config, cancel)
             else:
@@ -411,13 +416,17 @@ class Runtime:
         server = dict(name='hitch', command=cmd, args=args,
                       env=[dict(name='HITCH_BRIDGE_PORT', value=str(self.port)),
                            dict(name='HITCH_BRIDGE_TICKET', value=ticket)])
+        turn = tool_sources.Turn(cancel)
         with self.lock:
             self.tickets[ticket] = (grant, parent, exposed, cancel)
+            self.turns[parent] = turn
         try:
             yield [server]
         finally:
             with self.lock:
                 self.tickets.pop(ticket, None)
+                self.turns.pop(parent, None)
+            turn.close()
 
     def bridge(self, ticket, body):
         with self.lock:

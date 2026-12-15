@@ -135,7 +135,13 @@ class LocalServer:
         try:
             if sys.platform=='win32':
                 self.sock.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+            else:
+                # Permit a restart on the same loopback port while previous
+                # TCP connections finish TIME_WAIT. Reserve the listener now
+                # so a second live instance cannot bind before vault setup.
+                self.sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
             self.sock.bind(('127.0.0.1',port))
+            self.sock.listen(128)
         except OSError:
             self.sock.close()
             raise RuntimeError('The dashboard port is busy. Quit the other broker and reopen Hitch.') from None

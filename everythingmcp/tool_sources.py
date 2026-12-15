@@ -4,14 +4,16 @@ Only the owner can install a source. Callers choose IDs and JSON data, never
 a command, working directory, endpoint, environment or authentication header.
 """
 import asyncio
+from concurrent.futures import Future
 from contextlib import asynccontextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
+from queue import Empty, SimpleQueue
 import re
 from tempfile import TemporaryDirectory
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 import time
 from urllib.parse import urlsplit
 
@@ -172,29 +174,138 @@ async def _describe(client):
 async def _session(config, tool, arguments, emit, cancel):
     async with _transport(config) as (reader, writer), ClientSession(reader, writer) as client:
         await client.initialize()
-        tools = await _describe(client)
         if tool is None:
-            return list(tools.values())
-        if tools.get(tool['name'], {}).get('signature') != tool['signature']:
-            raise ToolError('The tool definition changed. Ask the owner to review and reconnect the source.')
+            return list((await _describe(client)).values())
+        return await _perform(client,tool,arguments,emit,cancel.is_set)
+
+
+async def _perform(client, tool, arguments, emit, cancelled):
+    tools = await _describe(client)
+    if tools.get(tool['name'], {}).get('signature') != tool['signature']:
+        raise ToolError('The tool definition changed. Ask the owner to review and reconnect the source.')
+    # Progress is recorded only for an active, still-authorized task. Recheck
+    # after discovery, which may have taken the entire lifetime of a grant.
+    emit('progress','Tool definition verified')
+    if cancelled():
+        raise ToolError('Cancelled before tool dispatch')
+
+    async def progress(current, total, message):
+        emit('progress', f'{current:g}' + (f' of {total:g}' if total is not None else ''))
+
+    result = await client.call_tool(tool['name'], arguments, progress_callback=progress)
+    if result.isError:
+        raise ToolError('The MCP tool returned an error. Check its inputs, credentials and service health.')
+    text = '\n'.join(block.text for block in result.content if block.type == 'text')
+    data = dict(text=text)
+    if result.structuredContent is not None:
+        data['data'] = result.structuredContent
+    other = [block.model_dump(mode='json', by_alias=True, exclude_none=True)
+             for block in result.content if block.type != 'text']
+    if other:
+        data['attachments'] = other
+    return data
+
+
+class _TurnSession:
+    """One MCP transport per agent task and source. No implicit reconnect."""
+    def __init__(self,config,parent_cancel):
+        self.stop, self.ended = Event(), Event()
+        self.parent_cancel = parent_cancel
+        self.queue = SimpleQueue()
+        self.thread = Thread(target=self._run,args=(config,),daemon=True,name='Hitch tool session')
+        self.thread.start()
+
+    def _run(self,config):
+        try:
+            asyncio.run(self._watch(config))
+        except (Exception,asyncio.CancelledError):
+            # Transport errors may contain private headers or subprocess output.
+            pass
+        finally:
+            self.ended.set()
+
+    async def _watch(self,config):
+        task=asyncio.create_task(self._serve(config))
+        while not (task.done() or self.stop.is_set() or self.parent_cancel.is_set()):
+            await asyncio.wait([task],timeout=.05)
+        self.stop.set()
+        if not task.done():
+            # Give an idle server a chance to shut down cleanly before
+            # cancelling blocked discovery, network I/O or an in-flight call.
+            await asyncio.wait([task],timeout=.25)
+            if not task.done():
+                task.cancel()
+        await task
+
+    async def _serve(self,config):
+        # Enter and exit the SDK's cancel scopes on this same asyncio task.
+        # Serializing the calls also preserves ordering for stateful browsers.
+        async with _transport(config) as (reader,writer), ClientSession(reader,writer) as client:
+            await client.initialize()
+            while not self.is_set():
+                try:
+                    tool,arguments,emit,cancel,reply=self.queue.get_nowait()
+                except Empty:
+                    await asyncio.sleep(.04)
+                    continue
+                if cancel.is_set():
+                    continue
+                try:
+                    result=await _perform(client,tool,arguments,emit,lambda: self.is_set() or cancel.is_set())
+                except ToolError as exc:
+                    reply.set_exception(exc)
+                else:
+                    reply.set_result(result)
+
+    def is_set(self):
+        return self.stop.is_set() or self.parent_cancel.is_set() or self.ended.is_set()
+
+    def call(self,config,tool,arguments,emit,cancel):
+        if self.is_set():
+            raise ToolError('The agent’s tool session closed. No call was retried.')
+        reply=Future()
+        deadline=time.monotonic()+config['timeout']
+        self.queue.put((tool,arguments,emit,cancel,reply))
+        while not reply.done():
+            if cancel.is_set() or time.monotonic()>=deadline:
+                self.stop.set()
+                raise ToolError('MCP call cancelled or timed out. Check the tool before retrying.')
+            if self.is_set() and not reply.done():
+                raise ToolError('The agent’s tool session closed. No call was retried.')
+            self.ended.wait(.05)
         if cancel.is_set():
-            raise ToolError('Cancelled before tool dispatch')
+            self.stop.set()
+            raise ToolError('MCP call cancelled')
+        return reply.result()
 
-        async def progress(current, total, message):
-            emit('progress', f'{current:g}' + (f' of {total:g}' if total is not None else ''))
 
-        result = await client.call_tool(tool['name'], arguments, progress_callback=progress)
-        if result.isError:
-            raise ToolError('The MCP tool returned an error. Check its inputs, credentials and service health.')
-        text = '\n'.join(block.text for block in result.content if block.type == 'text')
-        data = dict(text=text)
-        if result.structuredContent is not None:
-            data['data'] = result.structuredContent
-        other = [block.model_dump(mode='json', by_alias=True, exclude_none=True)
-                 for block in result.content if block.type != 'text']
-        if other:
-            data['attachments'] = other
-        return data
+class Turn:
+    """Lazily connect only after approval and tear down every source on exit."""
+    def __init__(self,parent_cancel):
+        self.cancel=parent_cancel
+        self.lock=Lock()
+        self.sessions={}
+        self.closed=False
+
+    def call(self,config,tool,arguments,emit,cancel):
+        with self.lock:
+            if self.closed or self.cancel.is_set() or cancel.is_set():
+                raise ToolError('Agent task stopped')
+            source=tool['source_id']
+            if source not in self.sessions:
+                self.sessions[source]=_TurnSession(config,self.cancel)
+            session=self.sessions[source]
+        return session.call(config,tool,arguments,emit,cancel)
+
+    def close(self):
+        with self.lock:
+            self.closed=True
+            sessions=list(self.sessions.values())
+            for session in sessions:
+                session.stop.set()
+        deadline=time.monotonic()+4
+        for session in sessions:
+            session.thread.join(max(0,deadline-time.monotonic()))
 
 
 async def _bounded(config, tool, arguments, emit, cancel):
@@ -240,12 +351,14 @@ def discover(config):
     return _check_secrets(config, dict(kind=config['kind'], tools=tools))
 
 
-def invoke(config, tool, arguments, *, emit, cancel):
+def invoke(config, tool, arguments, *, emit, cancel, turn=None):
     validate_arguments(tool, arguments)
     if cancel.is_set():
         raise ToolError('Tool cancelled before dispatch')
     if config['kind'] == 'local':
         result = _local(config, arguments, cancel)
+    elif turn is not None:
+        result = turn.call(config,tool,arguments,emit,cancel)
     else:
         result = _mcp(config, tool, arguments, emit, cancel)
     return _check_secrets(config, result)
