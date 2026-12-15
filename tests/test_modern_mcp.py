@@ -1,4 +1,5 @@
 """Modern public MCP binding with synthetic HTTP exchanges."""
+import asyncio
 import base64
 import json
 from pathlib import Path
@@ -214,6 +215,60 @@ class ModernMCP(unittest.TestCase):
         self.tools[0]['description'] = 'Different tool'
         with self.assertRaisesRegex(sources.ToolError, 'changed'):
             self.invoke(tool)
+
+    def test_oauth_retries_only_metadata_with_a_rotated_credential(self):
+        self.config.update(import_resources=True, import_prompts=True)
+        tool, _, resource, prompt = sources.discover(self.config)['tools']
+        renewed = 'synthetic-rotated-token'
+
+        def credential(store, source, *old):
+            return renewed if old else KEY
+
+        def expired(request):
+            if request.headers['Mcp-Method'] == method and request.headers['authorization'] == 'Bearer ' + KEY:
+                self.requests.append(request)
+                return httpx.Response(401)
+            return self.reply(request)
+
+        self.transport.side_effect = lambda url:httpx.MockTransport(expired)
+        with patch.object(tool_oauth, '_credential', side_effect=credential):
+            for method, selected in [('server/discover', tool), ('tools/list', tool),
+                                     ('resources/list', resource), ('prompts/list', prompt),
+                                     ('tools/call', tool), ('resources/read', resource), ('prompts/get', prompt)]:
+                with self.subTest(method):
+                    self.requests.clear()
+                    self.config['auth'] = tool_oauth.SourceAuth(None, 'test', URL)
+                    work = method in ('tools/call', 'resources/read', 'prompts/get')
+                    if work:
+                        with self.assertRaisesRegex(sources.ToolError, 'No call was replayed'):
+                            self.invoke(selected)
+                    else:
+                        self.assertTrue(self.invoke(selected))
+                    sent = [r for r in self.requests if r.headers['Mcp-Method'] == method]
+                    self.assertEqual(len(sent), 1 if work else 2)
+                    if not work:
+                        self.assertEqual(sent[-1].headers['Authorization'], 'Bearer ' + renewed)
+                        self.assertEqual(sent[0].content, sent[1].content)
+
+    def test_cancellation_closes_the_pending_request_without_replay(self):
+        cancel = threading.Event()
+        tool = sources.discover(self.config)['tools'][0]
+        stopped = threading.Event()
+        calls = []
+        async def wait(request):
+            if request.headers['Mcp-Method'] != 'tools/call':
+                return self.reply(request)
+            calls.append(request)
+            cancel.set()
+            try:
+                await asyncio.sleep(10)
+            finally:
+                stopped.set()
+        self.transport.side_effect = lambda url:httpx.MockTransport(wait)
+        with self.assertRaisesRegex(sources.ToolError, 'cancelled'):
+            sources.invoke(self.config, tool, {}, emit=lambda *_:None, cancel=cancel)
+        self.assertTrue(stopped.is_set())
+        self.assertEqual(len(calls), 1)
 
     def test_no_redirect_retry_input_or_leaked_data(self):
         for change in [dict(modern=1), dict(url='http://127.0.0.1:4321'), dict(url='https://private.home/mcp'),
