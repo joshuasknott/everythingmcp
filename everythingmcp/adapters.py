@@ -15,6 +15,16 @@ def _google_endpoint(base):
 
 class Gmail:
     endpoint='https://gmailmcp.googleapis.com/mcp/v1'
+    def _transport(self):
+        value=os.environ.get('HITCH_GMAIL_TRANSPORT','').strip().lower() or 'auto'
+        if value not in ('auto','mcp','rest'):
+            raise ProviderError('Choose auto, mcp or rest for HITCH_GMAIL_TRANSPORT')
+        return value
+    def _fallback(self,transport,error):
+        # Only Workspace MCP HTTP 403 supports a same-account REST read.
+        # Do not reinterpret login failures, tool errors, quota or timeouts.
+        return (transport=='auto' and self.endpoint=='https://gmailmcp.googleapis.com/mcp/v1'
+                and str(error)=='Consent or provider access denied')
     def identity(self,t):
         from .google_mcp import google_identity
         return google_identity(t)
@@ -45,6 +55,16 @@ class Gmail:
                     url=x.get('webLink') or x.get('webViewLink') or '',
                     _containers=x.get('labelIds'), _snippet=x.get('snippet'))
     def read(self,t,i):
+        from . import gmail_rest
+        mode=self._transport()
+        if mode=='rest':
+            return gmail_rest.read(t,i,self._convert_message)
+        try:
+            return self._mcp_read(t,i)
+        except ProviderError as error:
+            if not self._fallback(mode,error): raise
+            return gmail_rest.read(t,i,self._convert_message)
+    def _mcp_read(self,t,i):
         from .google_mcp import call_google_mcp
         res=call_google_mcp(_google_endpoint(self.endpoint),t,'get_message',{'id':str(i),'messageFormat':'PLAIN_TEXT'})
         msg=res.get('message') if isinstance(res.get('message'),dict) else res
@@ -52,7 +72,13 @@ class Gmail:
             raise ProviderError('Unexpected Gmail MCP message response')
         return self._convert_message(msg)
     def search(self,t,q,cursor):
+        from . import gmail_rest
         from .google_mcp import call_google_mcp
+        mode=self._transport()
+        if isinstance(cursor,dict) and 'gmail_rest' in cursor and mode=='mcp':
+            raise ProviderError('Gmail search transport changed. Restart the search.')
+        if mode=='rest' or (isinstance(cursor,dict) and 'gmail_rest' in cursor):
+            return gmail_rest.search(t,q,cursor,self._convert_message)
         args={'maxResults':10,'q':q or 'in:inbox','view':'THREAD_VIEW_MINIMAL'}
         if cursor: args['pageToken']=cursor
         ordered=[]
@@ -70,7 +96,11 @@ class Gmail:
                 elif 'id' in th:
                     ordered.append('thread')
                     yield 'get_thread', {'id':str(th['id'])}
-        res,extras=call_google_mcp(_google_endpoint(self.endpoint),t,'search_threads',args,followups=missing)
+        try:
+            res,extras=call_google_mcp(_google_endpoint(self.endpoint),t,'search_threads',args,followups=missing)
+        except ProviderError as error:
+            if not self._fallback(mode,error): raise
+            return gmail_rest.search(t,q,cursor,self._convert_message)
         fetched=iter(extras)
         items=[]
         for entry in ordered:
@@ -83,10 +113,12 @@ class Gmail:
                 if not msgs: continue
                 entry=msgs[-1]
             items.append(self._convert_message(entry))
-        return items,res.get('nextPageToken')
+        page=res.get('nextPageToken')
+        if page is not None and not isinstance(page,str): raise ProviderError('Unexpected Gmail MCP page token')
+        return items,page
     def action(self,t,i,action,body,*,verified=None):
         from .google_mcp import call_google_mcp
-        x=verified if verified is not None else self.read(t,i)
+        x=verified if verified is not None else self._mcp_read(t,i)
         if not x.get('reply_to'): raise ProviderError('Reply destination cannot be verified')
         addrs=[addr for _,addr in getaddresses([x['reply_to']]) if addr] or [_clean_header(x['reply_to'])]
         args={

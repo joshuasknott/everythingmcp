@@ -10,7 +10,7 @@ These are implemented capabilities. See [test results](TEST-RESULTS.md) for the 
 
 | Source | Account connection | Read scope and limitations |
 | --- | --- | --- |
-| Gmail | Google OAuth | Threads and individual messages. Restrict by exact label ID. |
+| Gmail | Google OAuth | Threads and individual messages over [Workspace MCP or Gmail REST](#gmail-read-transport). Restrict by exact label ID. |
 | Google Drive | Google OAuth | Files with provider-supported text. Folder IDs cover direct children. |
 | Google Calendar | Google OAuth | Events from the connected calendar. |
 | Outlook | Microsoft OAuth | Mail and optional exact folder IDs. |
@@ -32,6 +32,14 @@ These are implemented capabilities. See [test results](TEST-RESULTS.md) for the 
 Account replies and comments require a write-enabled session, provider access, the right grant and a fresh owner decision on the exact draft. Review the proposed sender and destination. Manual tokens never refresh automatically. Hitch verifies identity but cannot reduce the permissions intrinsic to a token.
 
 **Search-only clients** receive titles, sender, source, date, kind and item IDs. Snippets require read capability. Search operators and item counts can still reveal whether something matches. Filters act on returned records, so an empty page may have a next cursor. A missing container ID excludes that result from a restricted grant.
+
+## Gmail read transport
+
+By default Hitch tries Google Workspace MCP. When that endpoint returns HTTP 403 on a new Gmail search or message read, Hitch tries the Gmail API with the same account and existing `gmail.readonly` consent. The Gmail API must be enabled for the Google project. This path uses only GET requests. If both services deny access, check project settings, consent and any administrator restrictions. A sign-in failure, timeout, quota error or rejected MCP tool request does not trigger a switch.
+
+Before starting the broker, you can set `HITCH_GMAIL_TRANSPORT` to `rest` for direct Gmail API reads, `mcp` for Workspace MCP only, or `auto` for the default. Restart a search after switching transports. Page tokens stay bound to the original service, account, grant and query. This setting does not change Drive, Calendar, sign-in or sending. The only Gmail send path remains the independently authorized Workspace MCP action. Hitch never retries a send over REST.
+
+The REST reader [lists up to ten matching threads](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/list), checks [the latest message in each](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/get) and applies label restrictions to that message. Search-only grants receive no snippet or source link. A [message read](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get) prefers plain text, extracts text from HTML when needed and falls back to the provider snippet if no inline body is available. Hitch skips attachments and does not load remote images. Ambiguous reply addresses block proposals.
 
 ## Map another MCP server as an account
 
