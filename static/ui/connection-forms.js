@@ -431,6 +431,10 @@ function toolSettings(form, kind, initial = {}) {
   let command;
   form.append(el('p', toolTypes[kind].guide, 'field-hint'));
   if (kind === 'http') {
+    if (initial.publicOnly) {
+      url.pattern = 'https://.+';
+      form.append(el('p', 'Registry connections require a public HTTPS server. Confirm the domain before entering credentials.', 'alert-info'));
+    }
     access.add(new Option('No sign-in or bearer token', 'direct'));
     access.add(new Option('Sign in with OAuth', 'oauth'));
     const manual = formField('Bearer token', token, 'Optional. Use a dedicated token for this server.');
@@ -473,7 +477,7 @@ function toolSettings(form, kind, initial = {}) {
       const auth = access.value === 'oauth'
         ? {oauth:{client_id:client.value.trim(), secret:secret.value.trim(), scopes:scopes.value.trim()}}
         : {token:token.value.trim()};
-      return {...settings, url:url.value.trim(), ...auth};
+      return {...settings, url:url.value.trim(), ...auth, ...(initial.publicOnly ? {public_only:true} : {})};
     }
     if (kind === 'stdio') return {...settings, ...command()};
     return {...settings, ...command(), name:name.value.trim(), description:description.value.trim(), input_schema:parse(schema.value,'the input schema')};
@@ -594,6 +598,7 @@ function review(label, config, isAgent, checking = false, provider) {
   if (config.kind === 'http') nodes.push(el('p', config.oauth
     ? 'Hitch will check this server and its advertised sign-in provider. You can review the permissions before signing in.'
     : 'Hitch will contact this server now and send the supplied token, if any. Verify the address before connecting.', 'alert-warning'));
+  if (config.public_only) nodes.push(el('p', 'Registry listings are supplied by publishers. Only connect if you trust this public HTTPS destination.', 'field-hint'));
   nodes.push(el('p', 'You choose which apps can use this connection in App access.', 'field-hint'));
   return nodes;
 }
@@ -608,6 +613,8 @@ function initialFields(values) {
   }
   if (Array.isArray(values?.args) && values.args.every(line)) fields.args = values.args;
   if (Number.isInteger(values?.timeout)) fields.timeout = values.timeout;
+  if (values?.publicOnly === true) fields.publicOnly = true;
+  if (values?.fromDirectory === true) fields.fromDirectory = true;
   return fields;
 }
 
@@ -641,6 +648,7 @@ export function connectionForm(ui, role, preset = '', prefill = {}) {
   if (Object.hasOwn(types, preset)) picker.value = preset;
   const label = textInput({required:true, placeholder:agent ? 'e.g. Work reviewer' : 'e.g. Test browser', maxLength:80});
   let initial = picker.value === preset ? initialFields(prefill) : {};
+  if (initial.publicOnly || initial.fromDirectory) picker.disabled = true;
   label.value = initial.label || '';
   const nameField = formField('Connection name', label, 'Choose a name that identifies this account or profile in your app.');
   const fields = el('div', undefined, 'stack');
