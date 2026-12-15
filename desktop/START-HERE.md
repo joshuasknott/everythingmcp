@@ -21,6 +21,6 @@ Open [local settings](http://127.0.0.1:8765/) and unlock. On desktop choose **Co
 
 Expect three reports matching issue #418. Use **Review approvals** in the tray or open **Activity** if needed. Ask the original app to check the task or draft ID. These accounts, agents, browser results and deliveries are simulated. Your chosen app can still contact its own provider.
 
-[Watch the walkthrough](https://github.com/joshuasknott/everythingmcp/blob/main/marketing/assets/demo.mp4) · [Sign in to real services](https://github.com/joshuasknott/everythingmcp#live-provider-setup) · [Check what was verified](https://github.com/joshuasknott/everythingmcp/blob/main/TEST-RESULTS.md)
+[Watch the captioned walkthrough](https://withhitch.vercel.app/docs/#checkout) · [Sign in to real services](https://github.com/joshuasknott/everythingmcp#live-provider-setup) · [Check what was verified](https://github.com/joshuasknott/everythingmcp/blob/main/TEST-RESULTS.md)
 
 For real connections, quit demo mode and start Hitch normally. Account writes are disabled by default. Agent programs and tools run with their own permissions and may incur costs. Review each executable, account, model and tool before sharing it.

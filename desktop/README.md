@@ -54,15 +54,17 @@ Get-FileHash $installer.FullName -Algorithm SHA256
 
 The check uses Windows Installer administrative extraction, compares the payload with the frozen files, starts the packaged service, tests an agent calling a tool through the shipped bridge, interrupts a run and checks recovery. The optional native check creates and removes a uniquely named test credential, verifies a temporary shortcut and exercises a hidden tray loop. It leaves the real login folder and installed app alone.
 
+The [Windows upgrade check](../scripts/check_windows_upgrade.py) is restricted to a fresh GitHub-hosted Windows runner in the manually triggered workflow on the original main branch. It installs an MSI built from the checkpoint, tests the existing client with two synthetic identities, installs Hitch and then uninstalls it. The old grant, vault key and encrypted identity are checked across the migration. There is no need to run the installer on your own desktop to repeat that test.
+
 On a Mac, run the following from this directory.
 
 ```sh
 python setup.py bdist_dmg
-build/Hitch.app/Contents/MacOS/Hitch --self-test
-python ../scripts/check_package.py build/Hitch.app/Contents/MacOS/HitchCLI
-hdiutil verify build/*.dmg
+python ../scripts/verify_dmg.py build/*.dmg --native
 shasum -a 256 build/*.dmg
 ```
+
+The [disk image check](../scripts/verify_dmg.py) mounts the image read-only, copies Hitch to a temporary directory and detaches the image. It then checks the application bundle, runs the self-test and exercises the CLI and agent bridge. The optional native check uses a temporary Keychain item, a test login file and a hidden menu bar item. Omit `--native` for a basic check.
 
 The [desktop workflow](../.github/workflows/desktop.yml) builds and tests both variants, plus the Python wheel built from the source distribution. Manually dispatched runs retain development artifacts for 30 days. Each download includes a [first-run guide](START-HERE.md), the source revision and SHA-256 checksums. These runs do not create a public release.
 
