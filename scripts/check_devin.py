@@ -27,7 +27,7 @@ def main():
     if any(path.exists() for path in profiles):
         parser.error('Use a clean test runner without an existing Devin profile')
     with TemporaryDirectory(prefix='hitch-devin-') as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
         work, home, agent_home = (root/name for name in ('project','client','agent'))
         for path in work, home, agent_home:
             path.mkdir()
@@ -36,10 +36,20 @@ def main():
                         NO_PROXY='localhost,127.0.0.1', DO_NOT_TRACK='1', GIT_ALLOW_PROTOCOL='file')
         env = local_env(home, settings)
 
-        def cli(*args):
-            return subprocess.run([str(binary),*args], cwd=work, env=env, capture_output=True,
-                                  check=True, timeout=30, text=True, encoding='utf-8',
-                                  creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)).stdout
+        def cli(*args, stdin='', required=True):
+            result = subprocess.run([str(binary),*args], cwd=work, env=env, capture_output=True,
+                                    input=stdin, timeout=30, text=True, encoding='utf-8', errors='replace',
+                                    creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            if result.returncode:
+                print(args[0], 'exit', result.returncode, flush=True)
+                if os.getenv('GITHUB_ACTIONS') == 'true':
+                    # Only the fresh, credential-free test runner can report startup errors.
+                    for line in result.stderr.splitlines()[:5]:
+                        if not any(mark in line.lower() for mark in ('http', 'token', 'key=', 'bearer')):
+                            print('CLI diagnostic', line[:180], flush=True)
+                if required:
+                    result.check_returncode()
+            return result.stdout
 
         print(cli('--version').strip(), flush=True)
         profile = dict(kind='acp', command=str(binary), args=['acp','--process-model','in-process'],
@@ -47,6 +57,11 @@ def main():
         checked = agents.probe_profile(profile)
         print('ACP check:', checked['message'], 'Methods:', checked['auth_methods'],
               'Models advertised:', len(checked['models']), flush=True)
+        if not checked['ok'] and 'Sign in' not in checked['message']:
+            init = dict(jsonrpc='2.0', id=1, method='initialize',
+                        params=dict(protocolVersion=1,clientCapabilities={}))
+            output = cli(*profile['args'], stdin=json.dumps(init)+'\n', required=False)
+            print('ACP startup response lines:',len(output.splitlines()),flush=True)
         with LocalServer(root/'data.sqlite', key=Fernet.generate_key(), demo=True, port=0) as broker:
             endpoint = broker.url + '/mcp'
             with patch.dict(os.environ, env, clear=True):

@@ -179,6 +179,48 @@ class Browser(unittest.TestCase):
         overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         self.assertLessEqual(overflow, 0, f"Horizontal overflow {overflow}px on {page.url}")
 
+    def test_devin_setup_preserves_conflicts_and_can_retry(self):
+        from everythingmcp import clients
+        _, server = self._start_server()
+        page = self.browser.new_page(viewport={'width':390,'height':844}, has_touch=True)
+        self.addCleanup(page.close)
+        errors, responses = [], []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.on('response', lambda response: responses.append(response.status)
+                if response.url.endswith('/api/owner/configure_client') else None)
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            path = clients._path('devin',home)
+            path.parent.mkdir(parents=True)
+            conflict = '{"mcpServers":{"hitch":{"url":"http://127.0.0.1:1/mcp","disabled":true}}}'
+            path.write_text(conflict)
+            original = clients._path
+            with mock.patch.object(clients, '_path', side_effect=lambda app,_: original(app,home)):
+                page.goto(server.base)
+                self._unlock_owner(page)
+                page.locator('#open-connect-ai').tap()
+                modal=page.locator('#connect-ai-dialog')
+                modal.get_by_role('button',name='Devin CLI',exact=True).tap()
+                add=modal.get_by_role('button',name='Configure Devin CLI')
+                add.tap()
+                self._confirm_dialog(page,'Cancel')
+                self.assertEqual(responses,[])
+                add.tap()
+                self._confirm_dialog(page,'Add endpoint')
+                expect(modal).to_contain_text('Review the client settings')
+                self.assertEqual(path.read_text(),conflict)
+                self._assert_no_mobile_overflow(page)
+                page.set_viewport_size({'width':1320,'height':850})
+                path.write_text('{"mcpServers":{"external":{"disabled":true}}}')
+                add.click()
+                self._confirm_dialog(page,'Add endpoint')
+                expect(modal).to_contain_text('Devin CLI configured.')
+                self.assertEqual(responses,[400,200])
+                self.assertEqual(json.loads(path.read_text())['mcpServers'],
+                                 {'external':{'disabled':True}, 'hitch':{'url':server.base+'/mcp'}})
+                self.assertEqual(errors,[])
+                self._assert_no_browser_storage(page)
+
     def test_accounts_modals_and_live_readiness(self):
         _, demo_srv = self._start_server(demo=True, seed=True)
         _, live_srv = self._start_server(demo=False, live_writes=False, seed=False)
