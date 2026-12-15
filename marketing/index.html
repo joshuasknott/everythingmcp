@@ -57,7 +57,14 @@
     </div>
     <section id="walkthrough" class="example" aria-label="Interactive checkout investigation" aria-describedby="demo-notice">
       <header>
-        <h2 id="scene-title" tabindex="-1"><img src="/assets/codex.svg" width="24" height="24" alt=""><span>Codex</span></h2>
+        <div class="demo-host">
+          <h2 id="scene-title" tabindex="-1"><img src="/assets/codex.svg" width="24" height="24" alt=""><span>Codex</span></h2>
+          <select id="story-app" aria-label="Choose the app for this demo" title="Choose the app for this demo" hidden>
+            <option value="codex">Codex</option>
+            <option value="claude">Claude Code</option>
+            <option value="cursor">Cursor</option>
+          </select>
+        </div>
         <span id="demo-notice">Demo with sample data</span>
         <button type="button" class="reset" aria-label="Restart demo" title="Restart demo" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v6h6M3.5 11a8.5 8.5 0 1 1 1.1 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>

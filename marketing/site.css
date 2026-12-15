@@ -114,8 +114,22 @@ footer { background: white; border-top: 1px solid var(--line); }
   display: flex; flex-direction: column;
 }
 .example > header { display: flex; align-items: center; gap: .75rem; padding: .85rem var(--pad); border-bottom: 1px solid #e4e8f1; }
-.example h2 { display: flex; gap: .48em; align-items: center; font-size: 1.2rem; letter-spacing: -.04em; margin-right: auto; }
+.demo-host { margin-right: auto; position: relative; border-radius: .6rem; }
+.example h2 { display: flex; gap: .48em; align-items: center; font-size: 1.2rem; letter-spacing: -.04em; min-height: 2.5rem; }
 .example h2 img { width: 1.26em; height: 1.26em; }
+.demo-host select {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0;
+  font-size: 1rem;
+}
+.demo-host:has(select:not([hidden])) {
+  margin-left: -.5rem; padding-inline: .5rem .8rem; background: var(--paper);
+}
+.demo-host:has(select:not([hidden])):hover { background: #e5ebff; }
+.demo-host:has(select:focus-visible) { outline: .18rem solid var(--blue); outline-offset: .22rem; }
+.demo-host:has(select:not([hidden])) h2::after {
+  content: ""; width: .34em; height: .34em; flex: none; transform: rotate(45deg);
+  border: solid var(--ink); border-width: 0 2px 2px 0; margin: 0 .13em .15em .15em;
+}
 #demo-notice, .scene-note { font-size: .84rem; color: var(--muted); line-height: 1.4; }
 .reset { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin-right: -.6rem; border-radius: 50%; }
 .reset svg { width: 1.2rem; color: var(--muted); }
@@ -379,15 +393,19 @@ code, kbd { font: .92em/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
   #draft-list > div { grid-template-columns: 1.25rem 1fr; gap: .15rem .6rem; }
   #draft-list :is(button, span) { grid-column: 2; justify-self: start; }
 }
+@container (max-width: 24rem) {
+  .example > header { flex-wrap: wrap; gap: .25rem .35rem; }
+  #demo-notice { order: 2; flex-basis: 100%; }
+}
 @container (max-width: 19rem) {
-  .example > header { flex-wrap: wrap; gap: 0 .35rem; }
-  #demo-notice { order: 2; flex-basis: 100%; padding-bottom: .4rem; }
   .harness-picker { display: block; }
   .picker { margin-top: .5rem; }
   .permissions > div { padding: .9rem; }
 }
 @container (max-width: 13rem) {
   .example > header, .scene { --pad: .6rem; }
+  .demo-host h2 { font-size: .96rem; gap: .35em; }
+  .demo-host:has(select:not([hidden])) { margin-left: 0; padding-inline: .3em; }
   .permissions fieldset label { gap: .4rem; }
   .permissions fieldset img { display: none; }
   .picker img { display: none; }

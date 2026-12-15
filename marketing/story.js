@@ -3,6 +3,7 @@ const demo = document.querySelector("#walkthrough");
 const find = selector => demo.querySelector(selector);
 const scenes = [...demo.querySelectorAll(".scene")];
 const title = find("#scene-title");
+const app = find("#story-app");
 const reset = find(".reset");
 const review = find("#review");
 const delegate = find("#delegate");
@@ -58,10 +59,30 @@ let activeDraft;
 let extraFinding;
 const decisions = new Map();
 
-function show(id, message) {
+function reviewer() {
+  return app.value === "claude" ? "Codex" : "Claude";
+}
+
+function setHost(id) {
   const owner = id === "approve";
-  title.querySelector("img").src = owner ? "/assets/brand.svg" : "/assets/codex.svg";
-  title.querySelector("span").textContent = owner ? "Hitch" : "Codex";
+  const peerIcon = "/assets/" + reviewer().toLowerCase() + ".svg";
+  title.querySelector("img").src = "/assets/" + (owner ? "brand" : app.value) + ".svg";
+  title.querySelector("span").textContent = owner ? "Hitch" : app.selectedOptions[0].text;
+  find(".finding img").src = document.querySelector(".adapter .agent").src = peerIcon;
+  find(".finding strong").textContent = reviewer();
+  // The app is chosen before any handoff. A real client's grant never follows
+  // another app into the middle of a request.
+  app.hidden = id !== "search";
+}
+
+app.addEventListener("change", () => {
+  setHost("search");
+  announcements.textContent = app.selectedOptions[0].text + " will ask " + reviewer() + " to review.";
+});
+setHost("search");
+
+function show(id, message) {
+  setHost(id);
   for (const scene of scenes) scene.hidden = scene.id !== id;
   title.focus({preventScroll: true});
   const {top, bottom} = demo.getBoundingClientRect();
@@ -91,11 +112,11 @@ function updateJobs() {
   const complete = jobs.filter(job => job.dataset.status === "complete").length;
   progress.hidden = !active;
   compare.hidden = !complete;
-  compare.textContent = complete === 2 ? "Ask Claude to compare" : "Ask Claude to review";
+  compare.textContent = "Ask " + reviewer() + (complete === 2 ? " to compare" : " to review");
   if (active) {
     jobStatus.textContent = active === 2 ? "Two agents running." : "One agent running.";
   } else if (complete) {
-    jobStatus.textContent = complete === 2 ? "Share both findings with Claude." : "Only the finished result goes to Claude.";
+    jobStatus.textContent = (complete === 2 ? "Share both findings with " : "Only the finished result goes to ") + reviewer() + ".";
   } else {
     jobStatus.textContent = "Both stopped. Restart an agent to continue.";
   }
@@ -207,7 +228,7 @@ compare.addEventListener("click", () => {
       : "The saved-card test failed. We still need to check the code.";
   extraFinding = browser ? "We’ve reproduced the saved-card issue. A new card worked in our test." : "We’re investigating an issue with saved cards.";
   listDrafts();
-  show("draft", "Claude reviewed the findings. " + draftStatus.textContent);
+  show("draft", reviewer() + " reviewed the findings. " + draftStatus.textContent);
 });
 for (const back of demo.querySelectorAll("[data-back]")) {
   back.addEventListener("click", () => show(back.dataset.back, "Returned to " + (back.dataset.back === "draft" ? "drafts." : "reports.")));

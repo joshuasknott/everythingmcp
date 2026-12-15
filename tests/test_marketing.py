@@ -294,6 +294,29 @@ class MarketingBrowser(unittest.TestCase):
         expect(page.locator("#search")).to_be_visible()
         expect(page.locator("#walkthrough [open]")).to_have_count(0)
 
+    def test_demo_uses_selected_host_and_restores_it_after_approval(self):
+        page = self.page
+        page.goto(self.url)
+        for width, host, label, reviewer in ((1366,'claude','Claude Code','Codex'), (375,'cursor','Cursor','Claude')):
+            page.set_viewport_size({'width':width,'height':850})
+            picker = page.get_by_label('Choose the app for this demo')
+            picker.select_option(host)
+            expect(page.locator('#scene-title')).to_have_text(label)
+            expect(page.locator('.adapter .agent')).to_have_attribute('src','/assets/'+reviewer.lower()+'.svg')
+            page.locator('#review').click()
+            expect(picker).to_be_hidden()
+            page.locator('#delegate').click()
+            page.locator('#progress').click()
+            page.get_by_role('button',name='Ask '+reviewer+' to compare').click()
+            expect(page.locator('.finding strong')).to_have_text(reviewer)
+            page.locator('#draft-list button').first.click()
+            expect(page.locator('#scene-title')).to_have_text('Hitch')
+            page.locator('#accept').click()
+            expect(page.locator('#scene-title')).to_have_text(label)
+            page.locator('#walkthrough .reset').click()
+            expect(picker).to_have_value(host)
+            expect(picker).to_be_visible()
+
     def test_mobile_demo_stop_restart_and_limited_sharing(self):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 730})
