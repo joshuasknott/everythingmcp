@@ -712,6 +712,61 @@ class Browser(unittest.TestCase):
         expect(page.locator('#source-list')).not_to_contain_text('Validation')
         self._assert_no_browser_storage(page)
 
+    def test_usage_limits_route_review_and_recovery(self):
+        from everythingmcp import agents, registry
+        offline = mock.patch('everythingmcp.tasks.agents.run_agent', side_effect=AssertionError('Unexpected call'))
+        provider = offline.start()
+        self.addCleanup(offline.stop)
+        store, srv = self._start_server(demo=False, seed=False)
+        profile = agents.validate_profile(dict(kind='openai',api_key='isolated-test-only',model='fixture'))
+        target = registry.install(store, 'agent', 'Editor', profile, agents.public_profile(profile))
+        grant = store.create_grant('Reader', [], [], access=dict(agents={target:'allow'}))
+        page = self._new_page()
+        page.goto(srv.base + '/#agents')
+        self._unlock_owner(page)
+        button = page.get_by_role('button', name='Usage and limits')
+        dialog = page.locator('#setup-dialog')
+        button.click()
+        dialog.get_by_label('Monthly task limit').fill('15')
+        dialog.get_by_text('Estimates and monthly budgets').click()
+        dialog.get_by_label('Input rate').fill('1')
+        dialog.get_by_role('button', name='Review changes').click()
+        expect(dialog.get_by_role('alert')).to_contain_text('both positive rates')
+        dialog.get_by_label('Output rate').fill('3')
+        dialog.get_by_label('Profile budget in USD').fill('0.25')
+        dialog.get_by_label('All OpenAI profiles in USD').fill('6')
+        dialog.get_by_label('Route by task').select_option('review')
+        dialog.get_by_label('Priority').select_option('backup')
+        dialog.get_by_role('button', name='Review changes').click()
+        expect(page.locator('#confirm-dialog')).to_contain_text('changes the shared budget')
+        self._confirm_dialog(page,'Save settings')
+        expect(dialog).not_to_have_attribute('open','')
+        expect(page.locator('#agent-list')).to_contain_text('review · backup')
+        self._assert_no_mobile_overflow(page)
+        button.click()
+        expect(dialog.get_by_label('Monthly task limit')).to_have_value('15')
+        expect(dialog.get_by_label('Profile budget in USD')).to_have_value('0.25')
+        expect(dialog.get_by_label('Priority')).to_have_value('backup')
+        for layout in (dialog, page.locator('#setup-body')):
+            self.assertTrue(layout.evaluate('d=>d.scrollWidth<=d.clientWidth'))
+        page.keyboard.press('Escape')
+
+        headers = {'Authorization':'Bearer '+grant['token']}
+        with httpx.Client(base_url=srv.base, headers=headers, trust_env=False) as client:
+            result = client.post('/mcp',json=dict(jsonrpc='2.0',id=1,method='tools/call',
+                params=dict(name='start_agent',arguments=dict(prompt='Review this',route='review')))).json()['result']
+            self.assertFalse(result['isError'])
+            task = json.loads(result['content'][0]['text'])
+            self.assertEqual(task['state'],'awaiting_approval')
+        page.goto(srv.base + '/#activity')
+        expect(page.locator('#pending-list')).to_contain_text('review · backup')
+        expect(page.locator('#pending-list')).to_contain_text('$0.006283')
+        page.locator('#pending-list').get_by_role('button',name='Reject').click()
+        self._confirm_dialog(page,'Confirm reject')
+        expect(page.locator('#task-list')).to_contain_text('Rejected')
+        provider.assert_not_called()
+        self._assert_no_browser_storage(page)
+
     def test_demo_agent_tools_default_and_per_app_edits(self):
         store, srv = self._start_server()
         original = store.create_grant('Original app', ['demo-work-gmail'], ['search'])

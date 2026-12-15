@@ -20,6 +20,8 @@ function requestMeta(task, tasks) {
   if (task.kind === 'agent') {
     add('Provider', task.provider);
     add('Model', task.model || 'Agent default');
+    if (task.routing) add('Route', task.routing.route + ' · ' + task.routing.tier);
+    if (task.estimate_usd) add('Initial estimate', '$' + task.estimate_usd + ' with the full output allowance');
     add('Tools', task.tools?.length ? task.tools.join(', ') : 'None from Hitch');
   } else if (parent?.model) add('Model', parent.model);
   add('Previous tasks', task.from_tasks?.join(', '));

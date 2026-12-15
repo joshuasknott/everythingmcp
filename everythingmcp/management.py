@@ -17,6 +17,10 @@ def snapshot(runtime):
         return dict(enabled=False, configurable=False, agents=[], tools=[], tasks=[])
     with runtime.store.db() as db:
         profiles, tools = registry.catalog(db)
+        for row in db.execute('SELECT id,policy FROM hitch_limits'):
+            policy = json.loads(row['policy'])
+            if row['id'] in profiles:
+                profiles[row['id']]['limits'] = {k:policy[k] for k in ('route','tier','monthly_tasks')}
         # Only the owner needs the local endpoint for a probe confirmation.
         # This must not become part of the shared model catalogue.
         for identity, agent in profiles.items():

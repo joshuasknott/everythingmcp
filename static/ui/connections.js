@@ -1,5 +1,6 @@
 import { byId, el, glyph, makeIcon, setBusy, asObject } from './dom.js';
 import { connectionForm, localEndpoint } from './connection-forms.js';
+import { budgetButton } from './budgets.js';
 
 const types = {
   acp: 'ACP agent', anthropic: 'Claude Messages', openai: 'OpenAI Responses', local_chat: 'Local model',
@@ -141,7 +142,9 @@ function actionsFor(ui, connection, role) {
       showNotice('Removed ' + label + '.', 'success');
     } finally { done(); }
   }, 'btn btn-ghost btn-sm disconnect');
-  actions.append(probe, remove);
+  actions.append(probe);
+  if (role === 'agent') actions.append(budgetButton(ui, connection));
+  actions.append(remove);
   return actions;
 }
 
@@ -158,6 +161,9 @@ function renderAgent(ui, agent) {
   }
   const defaults = agent.model || (agent.kind === 'acp' ? 'Agent default' : 'Provider default');
   add('Default model', defaults);
+  const limits = agent.limits;
+  if (limits?.route) add('Route', limits.route + ' · ' + limits.tier);
+  if (limits?.monthly_tasks != null) add('Monthly tasks', limits.monthly_tasks || 'Paused');
   if (agent.kind === 'local_chat') add('Server', localEndpoint(agent.port) || 'Address unavailable');
   if (agent.timeout) add('Timeout', agent.timeout + ' seconds');
   if (agent.max_output_tokens) add('Output limit', agent.max_output_tokens + ' tokens per request');
