@@ -1,13 +1,17 @@
-import { el, makeIcon, formField, setBusy, glyph } from './dom.js';
+import { el, makeIcon, formField, setBusy, glyph, sourceLink } from './dom.js';
 
 const agentTypes = {
   codex: {title: 'Codex', kind: 'acp', program: 'codex-acp', icon: 'codex',
-    signIn: 'For API access, add CODEX_API_KEY under Working folder and environment and use the method api-key.'},
+    docs: 'https://github.com/agentclientprotocol/codex-acp',
+    signIn: 'Under Working folder and environment, set CODEX_HOME to a separate folder signed in with codex login. For API access, add CODEX_API_KEY and use the method api-key.'},
   claude: {title: 'Claude Code', kind: 'acp', program: 'claude-agent-acp', icon: 'claude',
-    signIn: 'For API access, add ANTHROPIC_API_KEY under Working folder and environment.'},
+    docs: 'https://github.com/agentclientprotocol/claude-agent-acp',
+    signIn: 'Under Working folder and environment, set CLAUDE_CONFIG_DIR to a dedicated signed-in profile. For API access, add ANTHROPIC_API_KEY.'},
   antigravity: {title: 'Antigravity', kind: 'acp', program: 'agy', arg: 'acp\n--process-per-session\n--disable-telemetry', icon: 'antigravity',
+    docs: 'https://antigravity.google/docs/install/',
     signIn: 'For Gemini API access, set "modelProvider": "gemini" in .gemini/antigravity-cli/settings.json under your profile home. Add GEMINI_API_KEY to the environment and use gemini-api-key.'},
   devin: {title: 'Devin', kind: 'acp', program: 'devin', arg: 'acp\n--process-model\nin-process', icon: 'devin',
+    docs: 'https://docs.devin.ai/cli/reference/commands',
     signIn: 'Use devin auth login in the dedicated profile first. Verify the account before sharing. Use a current Devin CLI for the in-process option.'},
   acp: {title: 'Other ACP agent', kind: 'acp'},
   local_chat: {title: 'Local model', kind: 'local_chat'},
@@ -97,6 +101,7 @@ function detectedPath(detected, command, args) {
   let prior;
   const reset = () => {
     prior = null;
+    path.hidden = false;
     apply.textContent = 'Use detected path';
   };
   apply.addEventListener('click', () => {
@@ -107,6 +112,7 @@ function detectedPath(detected, command, args) {
       prior = [command.value, args.value];
       command.value = detected.command;
       args.value = detected.args.join('\n');
+      path.hidden = true;
       apply.textContent = 'Undo detected path';
     }
     area.dispatchEvent(new Event('input', {bubbles:true}));
@@ -125,7 +131,7 @@ function executable(form, preset, detected) {
   const env = variables();
   const process = group('Working folder and environment');
   const guide = preset?.program
-    ? 'Point to your installed ' + preset.program + ' executable. For a script, choose its interpreter and put the script path first in Arguments.'
+    ? 'For a script, choose its interpreter and put the script path first in Arguments.'
     : 'Use an absolute path. On Windows select an .exe or .com file. For a script, use its interpreter and put the script path first in Arguments.';
   if (detected?.command) form.append(detectedPath(detected, command, args));
   form.append(
@@ -309,6 +315,14 @@ function agentSettings(form, preset, ui, submit, detected) {
   const intro = el('div', undefined, 'connection-intro');
   intro.append(preset.icon ? makeIcon('/ui/assets/' + preset.icon + '.svg') : glyph(localModel ? 'laptop' : 'agents'),
     el('p', guide || (viaAcp ? 'Use an installed ACP agent.' : 'Use an API key for this profile.'), 'field-hint'));
+  if (preset.docs) {
+    const link = sourceLink(preset.docs);
+    link.textContent = 'Setup guide ↗';
+    const description = detected ? 'Check the launch path and sign-in method before sharing. '
+      : 'Hitch could not find ' + preset.program + '. ' + (['codex','claude'].includes(preset.icon)
+        ? 'Asking this agent for help requires its separate ACP adapter. ' : 'Install the CLI or enter its path. ');
+    intro.lastChild.replaceChildren(description, link);
+  }
   form.append(intro);
   let launchSettings, picker;
   const home = textInput({placeholder: 'Absolute path or leave blank'});
@@ -331,6 +345,7 @@ function agentSettings(form, preset, ui, submit, detected) {
   } else if (viaAcp) {
     const command = executable(launch, preset, detected);
     const login = group('Sign-in options');
+    login.box.classList.add('agent-login');
     if (preset.signIn) login.fields.append(el('p', preset.signIn, 'field-hint'));
     login.fields.append(
       formField('Profile home', home, 'Use a dedicated folder already signed in to this agent. Leave blank for a temporary home.'),
@@ -546,6 +561,73 @@ export function connectionForm(ui, role) {
     else read = plugin ? pluginSettings(fields) : toolSettings(fields, picker.value);
   }
   picker.addEventListener('change', render);
+  if (agent) {
+    const options = el('section', undefined, 'agent-options');
+    const header = el('div', undefined, 'row-between');
+    const scan = el('button', 'Check again', 'inline-action');
+    scan.type = 'button';
+    scan.setAttribute('aria-label', 'Find installed agents again');
+    header.append(el('strong', 'On this computer'), scan);
+    const choices = el('div', undefined, 'row-wrap');
+    const hint = el('p', '', 'field-hint');
+    hint.setAttribute('role', 'status');
+    options.append(header, choices, hint);
+    form.prepend(options);
+    let suggested = false;
+    label.addEventListener('input', () => { suggested = false; });
+    // Choosing a shortcut replaces only the untouched launch form. A scan
+    // that finishes after the user starts typing must never reset their work.
+    fields.addEventListener('input', () => { options.hidden = true; });
+    fields.addEventListener('click', event => {
+      if (event.target.closest('button')) options.hidden = true;
+    });
+    picker.addEventListener('change', () => {
+      if (suggested) label.value = '';
+      suggested = false;
+      options.hidden = false;
+    });
+    function draw() {
+      choices.replaceChildren();
+      for (const [key, type] of Object.entries(types)) {
+        if (!type.program || !state.hitch.installed?.[key]) continue;
+        const use = el('button', undefined, 'btn btn-secondary btn-sm');
+        use.type = 'button';
+        use.setAttribute('aria-label', 'Prefill ' + type.title);
+        use.append(makeIcon('/ui/assets/' + type.icon + '.svg'), el('span', type.title));
+        use.addEventListener('click', () => {
+          if (submit.disabled || options.hidden) return;
+          picker.value = key;
+          render();
+          if (!label.value.trim()) {
+            label.value = type.title;
+            suggested = true;
+          }
+          fields.querySelector('.detected-path button')?.click();
+          const login = fields.querySelector('.agent-login');
+          login.open = true;
+          login.parentElement.prepend(login);
+          label.focus();
+        });
+        choices.append(use);
+      }
+      hint.textContent = choices.childElementCount
+        ? 'Select an agent to fill in the launch settings. You’ll review them before anything runs.'
+        : 'No supported ACP adapters found. Use a custom path below or choose an API provider.';
+    }
+    scan.addEventListener('click', async () => {
+      const done = setBusy(scan, true, 'Looking…');
+      try {
+        const installed = await ownerCall('agent_paths');
+        if (!form.isConnected) return;
+        state.hitch.installed = installed;
+        draw();
+        if (!options.hidden && !submit.disabled) render();
+      } catch {
+        hint.textContent = 'Could not check for agents. Try again or enter the launch settings below.';
+      } finally { done(); }
+    });
+    draw();
+  }
   form.addEventListener('invalid', event => {
     const parent = event.target.closest('details');
     if (parent) parent.open = true;

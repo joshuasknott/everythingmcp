@@ -1,6 +1,7 @@
 import { renderTasks } from './activity.js';
 import { sharingEditor, sharingSummary, hasAccess, confirmAccess, editAccess, draftSummary } from './sharing.js';
 import { overview } from './overview.js';
+import { clientHint, clientSetup } from './client-setup.js';
 import { setupDialog, renderConnections, previewCatalogue } from './connections.js';
 import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourceLink } from './dom.js';
 
@@ -516,7 +517,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       }
     }
     const changed = key => JSON.stringify(snapshot[key]) !== JSON.stringify(state[key]);
-    const catalogueChanged = ['agents', 'tools', 'enabled', 'configurable'].some(key =>
+    const catalogueChanged = ['agents', 'tools', 'tool_signins', 'enabled', 'configurable'].some(key =>
       JSON.stringify(snapshot.hitch?.[key]) !== JSON.stringify(state.hitch?.[key]));
     const accessChanged = catalogueChanged || ['accounts', 'grants', 'profiles', 'status'].some(changed);
     const tasksChanged = JSON.stringify(snapshot.hitch?.tasks) !== JSON.stringify(state.hitch?.tasks);
@@ -1227,7 +1228,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
         name: 'Codex CLI',
         icon: '/ui/assets/codex.svg',
         code: 'codex mcp add hitch --url ' + endpointUrl + '\ncodex mcp login hitch --oauth-client-registration dcr',
-        note: 'Adds Hitch over Streamable HTTP and triggers the local browser OAuth consent flow.'
+        note: 'For manual setup, run these commands in a terminal. Skip the first if Hitch is already configured.'
       },
       cursor: {
         name: 'Cursor',
@@ -1266,20 +1267,17 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
     body.replaceChildren();
 
     const snippets = getAiSnippets();
-    const epBox = el('div', undefined, 'snippet-box');
-    const epHead = el('div', undefined, 'snippet-head');
-    epHead.append(el('span', 'MCP endpoint', 'snippet-title'));
-    const epPre = el('pre');
+    const epBox = el('div', undefined, 'row-between client-endpoint');
+    const epPre = el('code');
     epPre.textContent = endpointUrl;
     const epCopyBtn = el('button', undefined, 'btn btn-secondary btn-sm');
     epCopyBtn.type = 'button';
     const epCap = el('span', 'Copy endpoint');
     epCopyBtn.append(makeIcon('/ui/assets/copy.svg'), epCap);
     epCopyBtn.addEventListener('click', () => copyText(endpointUrl, epCap, epPre));
-    epHead.append(epCopyBtn);
-    epBox.append(epHead, epPre);
+    epBox.append(epPre, epCopyBtn);
     body.append(
-      el('p', 'Add Hitch once in your app. Choose the accounts, agents and tools it can use when the permission screen opens.', 'muted'),
+      el('p', 'Add Hitch once. Choose what the app can use when you sign in.', 'muted'),
       epBox
     );
 
@@ -1291,35 +1289,31 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       for (const btn of picker.querySelectorAll('button')) {
         btn.setAttribute('aria-pressed', btn.dataset.client === state.activeAiTab ? 'true' : 'false');
         btn.className = 'btn btn-sm ' + (btn.dataset.client === state.activeAiTab ? 'btn-primary' : 'btn-secondary');
+        const app = clients.find(c => c.id === btn.dataset.client);
+        if (app) {
+          const hint = clientHint(app);
+          btn.querySelector('small').textContent = hint;
+          btn.setAttribute('aria-description', hint);
+        }
       }
       snippetSlot.replaceChildren();
       const s = {...(snippets[state.activeAiTab] || snippets.claude)};
       const client = clients.find(c => c.id === state.activeAiTab);
-      const receipt = client?.receipt;
-      if (receipt) {
-        const server = ['hitch', 'everythingmcp'].includes(receipt.server) ? receipt.server : '';
-        const status = el('p', client.name + ' ' + receipt.result + '.',
-          receipt.disabled ? 'alert-warning' : 'alert-success');
-        status.setAttribute('role', 'status');
-        snippetSlot.append(status);
-        s.code = '';
-        if (receipt.disabled) {
-          s.note = 'This server is disabled. Hitch left the setting unchanged. Review it in your app before signing in.';
-        } else if (!server) {
-          s.note = 'This endpoint already has a custom name. Choose that server in the app’s MCP settings. Its name and permissions are unchanged.';
-        } else if (client.id === 'codex' || client.id === 'devin') {
-          s.code = client.id + ' mcp login ' + server + (client.id === 'codex' ? ' --oauth-client-registration dcr' : '');
-          s.note = 'Use this command if sign-in is required. Review the app and permissions in the browser, then refresh the MCP connection.';
-        } else if (client.id === 'claude') {
-          s.note = 'Open /mcp in Claude Code and select ' + server + '. Sign in if requested.';
-        } else {
-          s.note = 'Open ' + client.name + ' and select ' + server + ' in MCP settings. Sign in if requested.';
-        }
+      if (client?.detected) {
+        snippetSlot.append(clientSetup(client, s, {
+          endpoint:endpointUrl, ownerCall, askConfirm,
+          close:() => connectAiDialog.close(),
+          redraw(focus = false) {
+            if (!connectAiDialog.open || !snippetSlot.isConnected || client.id !== state.activeAiTab) return;
+            drawClient();
+            if (focus) snippetSlot.querySelector('[role=status]')?.focus();
+          }
+        }));
       }
       const box = el('div', undefined, 'snippet-box');
       const head = el('div', undefined, 'snippet-head');
       const title = el('span', undefined, 'snippet-title');
-      title.append(makeIcon(s.icon), el('span', s.name));
+      title.append(makeIcon(s.icon), el('span', client?.detected && !client.receipt ? 'Manual setup' : s.name));
       const copyBtn = el('button', undefined, 'btn btn-secondary btn-sm');
       copyBtn.type = 'button';
       const cap = el('span', 'Copy');
@@ -1335,45 +1329,17 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       }
       box.append(el('p', s.note, 'field-hint'));
       snippetSlot.append(box);
-      if (receipt) {
-        const done = el('button', 'Done', 'btn btn-primary');
-        done.type = 'button';
-        done.addEventListener('click', () => connectAiDialog.close());
-        snippetSlot.append(done);
-      } else if (client?.detected) {
-        const status = el('p', 'Detected locally. Adds only the Hitch URL to ' + client.file + '.', 'field-hint');
-        status.setAttribute('role', 'status');
-        const configure = el('button', 'Configure ' + client.name, 'btn btn-primary');
-        configure.type = 'button';
-        configure.addEventListener('click', async () => {
-          const confirmed = await askConfirm({
-            title: 'Configure ' + client.name + '?',
-            bodyNodes: [el('p', 'Add ' + endpointUrl + ' to your user settings in ' + client.file + '. Existing server entries stay in place. Choose accounts, agents and tools during sign-in.')],
-            confirmText: 'Add endpoint'
-          });
-          if (!confirmed) return;
-          const reset = setBusy(configure, true, 'Adding…');
-          try {
-            client.receipt = await ownerCall('configure_client', {client: client.id, confirm: true});
-            if (connectAiDialog.open && snippetSlot.isConnected && client.id === state.activeAiTab) {
-              drawClient();
-              snippetSlot.lastElementChild.focus();
-            }
-          } catch (error) {
-            status.className = 'alert-error';
-            status.textContent = error.message;
-            configure.scrollIntoView({block:'nearest'});
-          } finally { reset(); }
-        });
-        snippetSlot.append(status, configure);
-      }
     }
 
     for (const [key, s] of Object.entries(snippets)) {
       const btn = el('button', undefined, 'btn btn-sm btn-secondary');
       btn.type = 'button';
       btn.dataset.client = key;
-      btn.append(makeIcon(s.icon), el('span', s.name));
+      const label = el('span', s.name);
+      const hint = el('small', key === 'generic' ? 'Other apps' : '');
+      hint.setAttribute('aria-hidden', 'true');
+      label.append(hint);
+      btn.append(makeIcon(s.icon), label);
       btn.addEventListener('click', () => {
         state.activeAiTab = key;
         drawClient();
