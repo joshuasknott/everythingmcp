@@ -212,6 +212,12 @@ footer { background: white; border-top: 1px solid var(--line); }
 
 /* Filter the same connection names and scope notes used in the local utility. */
 #finder { margin-top: 1.8rem; }
+#finder-recovery:not([hidden]) {
+  display: flex; align-items: center; gap: .25rem 1rem; flex-wrap: wrap;
+  border-block: 1px solid var(--line); padding-block: .8rem; margin-top: 1.5rem;
+}
+#finder-recovery p { color: var(--muted); }
+#finder-recovery button { min-height: 2.75rem; }
 #finder svg {
   stroke: currentColor; stroke-width: 1.8; stroke-linecap: round;
   stroke-linejoin: round; fill: none; color: var(--muted);

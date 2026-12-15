@@ -18,6 +18,7 @@ TESTS=[
     'test_events_browser.EventInboxBrowser.test_review_flag_refresh_key_revocation_and_removal',
     'test_marketing.MarketingBrowser.test_mobile_directory_switch_and_guide_navigation',
     'test_marketing.MarketingBrowser.test_directory_network_failure_leaves_account_and_agent_guide_links',
+    'test_marketing.MarketingBrowser.test_directory_retry_restores_search_on_mobile',
     'test_marketing.MarketingBrowser.test_reflow',
     'test_marketing.MarketingBrowser.test_checkout_demo_review_and_return_to_original_client',
     'test_marketing.MarketingBrowser.test_mobile_demo_stop_restart_and_limited_sharing',

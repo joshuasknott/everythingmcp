@@ -14,6 +14,12 @@ except ImportError:
     sync_playwright = None
 
 
+class StaticServer(ThreadingHTTPServer):
+    # A cold homepage opens multiple simultaneous script, icon, media and
+    # directory requests. Reserve space for their connection burst on Windows.
+    request_queue_size = 64
+
+
 class StaticFiles(SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
@@ -36,7 +42,7 @@ class MarketingBrowser(unittest.TestCase):
             raise
         cleanup.callback(cls.browser.close)
         directory = Path(__file__).resolve().parents[1] / "marketing"
-        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticFiles, directory=str(directory)))
+        server = StaticServer(("127.0.0.1", 0), partial(StaticFiles, directory=str(directory)))
         cleanup.callback(server.server_close)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -201,11 +207,58 @@ class MarketingBrowser(unittest.TestCase):
         page = self.page
         page.route('**/connections.json',lambda route: route.abort())
         page.goto(self.url + '/#connections')
+        expect(page.locator('#retry-finder')).to_be_visible()
         expect(page.locator('#finder')).to_be_hidden()
         section = page.locator('.uses')
         expect(section).to_be_visible()
+        if folder := os.getenv('HITCH_BUILDER_QA'):
+            page.screenshot(path=str(Path(folder)/'finder-failure-desktop.png'),animations='disabled')
         section.get_by_text('Explore account connections').click()
         expect(page).to_have_url(self.url+'/docs/#connect')
+
+    def test_directory_recovers_one_dropped_transfer(self):
+        page = self.page
+        page.route('**/connections.json',lambda route: route.abort(), times=1)
+        page.goto(self.url + '/#connections')
+        query = page.locator('#find')
+        expect(query).to_be_visible()
+        expect(page.locator('#finder-recovery')).to_be_hidden()
+        query.fill('supabase')
+        expect(page.locator('#find-count')).to_have_text('2 setup options')
+        if folder := os.getenv('HITCH_BUILDER_QA'):
+            page.screenshot(path=str(Path(folder)/'finder-restored-desktop.png'),animations='disabled')
+
+    def test_directory_retry_restores_search_on_mobile(self):
+        page = self.page
+        page.set_viewport_size({'width':375,'height':812})
+        requests = []
+        def interrupted(route):
+            requests.append(route.request.url)
+            if len(requests) < 3:
+                route.abort()
+            else:
+                route.continue_()
+        page.route('**/connections.json', interrupted)
+        page.goto(self.url + '/#connections')
+        retry = page.get_by_role('button',name='Retry search')
+        expect(retry).to_be_visible()
+        expect(page.locator('.uses')).to_be_visible()
+        self.assertEqual(requests,[self.url+'/connections.json'] * 2)
+        self.assertLessEqual(page.evaluate('document.body.scrollWidth - innerWidth'),1)
+        if folder := os.getenv('HITCH_BUILDER_QA'):
+            retry.scroll_into_view_if_needed()
+            page.screenshot(path=str(Path(folder)/'finder-failure-375.png'),animations='disabled')
+        retry.click()
+        query = page.locator('#find')
+        expect(query).to_be_focused()
+        expect(page.locator('#finder-recovery')).to_be_hidden()
+        expect(page.locator('.uses')).to_be_hidden()
+        query.fill('playwright')
+        expect(page.locator('#find-results button')).to_have_count(1)
+        expect(page.locator('#find-count')).to_have_text('1 setup option')
+        self.assertEqual(len(requests),3)
+        if folder := os.getenv('HITCH_BUILDER_QA'):
+            page.screenshot(path=str(Path(folder)/'finder-restored-375.png'),animations='disabled')
 
     def test_reflow(self):
         for route in ("/", "/docs/"):

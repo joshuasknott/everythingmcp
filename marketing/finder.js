@@ -117,7 +117,8 @@ function show(item) {
 
 function render() {
   const shown = matches.slice(offset, offset + size);
-  count.textContent = matches.length ? (offset + 1) + '–' + (offset + shown.length) + ' of ' + matches.length +
+  const range = matches.length > size ? (offset + 1) + '–' + (offset + shown.length) + ' of ' : '';
+  count.textContent = matches.length ? range + matches.length +
     (matches.length === 1 ? ' setup option' : ' setup options') : 'No matching connections';
   previous.disabled = offset === 0;
   next.disabled = offset + size >= matches.length;
@@ -180,14 +181,35 @@ function move(step) {
   results.scrollIntoView({block:'nearest'});
 }
 
+const recovery = byId('finder-recovery');
+const retry = byId('retry-finder');
+
+async function loadDirectory() {
+  // Only retry a dropped public file transfer. No query or account data is sent.
+  for (let attempt = 0; attempt < 2; ++attempt) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8500);
+    try {
+      const response = await fetch('/connections.json', {
+        credentials:'omit', signal:controller.signal, cache:attempt ? 'reload' : 'default'
+      });
+      if (!response.ok) throw new Error('Directory unavailable');
+      const entries = await response.json();
+      if (!Array.isArray(entries) || !entries.length) throw new Error('Empty directory');
+      return entries;
+    } catch (error) {
+      if (attempt || !['AbortError','TypeError'].includes(error.name)) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 async function start() {
-  const response = await fetch('/connections.json', {credentials:'omit'});
-  if (!response.ok) return;
-  all = (await response.json()).map(item => {
+  all = (await loadDirectory()).map(item => {
     const search = normal([item.name,item.mode,item.keywords,item.group].join(' '));
     return {...item, search, flat:search.replaceAll(' ','')};
   });
-  if (!all.length) return;
   filter();
   root.hidden = false;
   document.querySelector('.uses').hidden = true;
@@ -203,7 +225,22 @@ async function start() {
   narrow.addEventListener('change',() => show(current || (narrow.matches ? null : matches[offset])));
 }
 
-start().catch(() => {
-  root.hidden = true;
-  document.querySelector('.uses').hidden = false;
-});
+async function openDirectory(requested) {
+  retry.disabled = true;
+  if (requested) retry.textContent = 'Loading…';
+  try {
+    await start();
+    recovery.hidden = true;
+    if (requested) input.focus();
+  } catch {
+    root.hidden = true;
+    document.querySelector('.uses').hidden = false;
+    recovery.hidden = false;
+  } finally {
+    retry.textContent = 'Retry search';
+    retry.disabled = false;
+  }
+}
+
+retry.addEventListener('click', () => openDirectory(true));
+openDirectory(false);
