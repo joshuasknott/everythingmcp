@@ -1,0 +1,25 @@
+.source-account-form,
+.source-account-form .field,
+.source-account-form input,
+.source-account-form select {
+  min-width: 0;
+  max-width: 100%;
+}
+.source-account-form h3,
+.source-account-form p {
+  margin: 0;
+}
+.source-account-form .field-hint,
+.source-account-review dt,
+.source-account-review dd {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .proposal-meta.source-account-review {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .2rem;
+  }
+  .proposal-meta.source-account-review dd {
+    margin: 0 0 .5rem;
+  }
+}

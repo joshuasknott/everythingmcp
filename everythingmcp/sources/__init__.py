@@ -1,0 +1,30 @@
+"""Owner-authorized local account connectors with independently encrypted profiles."""
+from .core import Account
+from .local import LocalFiles, SQLite
+
+_SOURCES = (LocalFiles(), SQLite())
+ADAPTERS = {source.id: Account(source) for source in _SOURCES}
+
+
+def catalogue():
+    return [source.definition() for source in _SOURCES]
+
+
+def connect(store, request, admin):
+    if (not store.local_extensions or store.demo or store.team_policy is not None or not isinstance(request, dict)
+            or set(request) != {'provider', 'label', 'settings', 'confirm'} or request['confirm'] is not True):
+        raise ValueError('Review and confirm the account on this local live installation.')
+    provider, label = request['provider'], request['label']
+    if not isinstance(provider, str) or provider not in ADAPTERS or not store.enabled(provider):
+        raise ValueError('Choose a supported local connector.')
+    if not isinstance(label, str) or not label.isprintable() or not 1 <= len(label.strip()) <= 100:
+        raise ValueError('Choose a short, recognizable account label.')
+    adapter = ADAPTERS[provider]
+    caps = ['search', 'read']
+    if adapter.source.supports_write:
+        if not store.live_writes:
+            raise ValueError('This installation only allows read access.')
+        caps.append('reply')
+    identity, credential = adapter.authorize(request['settings'], admin, store)
+    account = store._save_account(provider, label, identity, caps, {'access_token': credential})
+    return {'id': account}
