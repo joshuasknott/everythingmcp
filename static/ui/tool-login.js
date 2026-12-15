@@ -17,23 +17,24 @@ export async function signInTool(ui, form, submit, payload) {
       confidential:Boolean(secret), confirm:true});
     intent = {id:meta.id, confirm:true};
     if (!form.isConnected) return;
-    const details = el('dl', undefined, 'proposal-meta');
+    const details = el('dl', undefined, 'proposal-meta consent-meta');
     const data = {
       'Connection':payload.label, 'MCP server':config.url, 'Resource':meta.resource === config.url ? '' : meta.resource,
-      'Issuer':meta.issuer,
-      'Sign-in':meta.authorize, 'Token endpoint':meta.token_url, 'Registration':meta.registration,
+      'Issuer':meta.issuer, 'Token endpoint':meta.token_url,
+      'Scopes':meta.scope || 'Provider defaults',
+      'Sign-in':meta.authorize, 'Registration':meta.registration,
       'Client ID':meta.client_id, 'Credential':secret ? 'Registered client secret' : '',
-      'Callback':meta.redirect, 'Scopes':meta.scope || 'Provider defaults'
+      'Callback':meta.redirect
     };
     for (const [label, value] of Object.entries(data)) {
       if (value) details.append(el('dt',label),el('dd',value));
     }
     const approve = await askConfirm({title:'Review tool sign-in', bodyNodes:[
+      el('p',(secret ? 'Hitch will send your client secret to the token endpoint below. ' : '') +
+        'Account write limits don’t apply to tools. Check the provider and scopes.', 'alert-warning'),
       details,
-      el('p',(secret ? 'Hitch will send your client secret to the token endpoint shown above. ' : '') +
-        'Check the provider and permissions. Tool access can include writes even when account writes are disabled.', 'alert-warning'),
       el('p',(meta.registration ? 'Hitch will register a desktop client. ' : '') +
-        'After sign-in Hitch reads the tool list, keeps this connection private and encrypts tokens locally. It renews access when the provider allows it.', 'field-hint')
+        'Hitch encrypts tokens locally. New tools are private until you share them.', 'field-hint')
     ],confirmText:'Continue'});
     if (!approve || !form.isConnected) return;
     const {url} = await ownerCall('start_tool_login',{...intent, secret});
