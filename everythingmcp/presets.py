@@ -65,7 +65,7 @@ HTTP = [
             'https://developers.make.com/mcp-server/connect-using-oauth',
             'Select the organization and allowed scenarios. Executing scenarios may trigger downstream actions or use credits.'),
     _remote('Pipedream', 'Automation', 'https://mcp.pipedream.net/v2',
-            'https://mcp.pipedream.com/app/remote',
+            'https://mcp.pipedream.com/configuration',
             'Check OAuth discovery first. If the issuer is unavailable, retry from Tools later. Use a dedicated project and review billable actions.',
             warning='Sign-in availability unverified'),
     _remote('Zapier', 'Automation', 'https://mcp.zapier.com/api/v1/connect',

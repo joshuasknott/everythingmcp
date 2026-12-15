@@ -100,6 +100,8 @@ def _metadata(urls, resource):
         status, result = _request(url, resource)
         if status == 200:
             return result
+        if status in (408,429) or 500 <= status < 600:
+            raise ToolError(f'The provider could not serve its sign-in details (HTTP {status}). Try again later. No credentials were sent.')
         if status not in (404,405):
             break
     raise ToolError('No supported sign-in metadata. Check the MCP URL or use a dedicated bearer token.')

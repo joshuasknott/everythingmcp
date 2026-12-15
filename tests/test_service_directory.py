@@ -75,6 +75,19 @@ class ServiceDirectory(unittest.TestCase):
         with self.assertRaises(ToolError):
             api_tools._build(dict(config,base='https://other.example'),target,{'chat_id':'@example'})
 
+    def test_transient_metadata_error_stops_discovery_before_sign_in(self):
+        url = 'https://mcp.example.org/v2'
+        resource = {'resource':url, 'authorization_servers':['https://issuer.example.org']}
+        for status in (408,429,500,503):
+            replies = [(401,''), (404,{}), (200,resource), (status,{'error':'private detail'})]
+            with self.subTest(status=status), patch.object(tool_oauth,'_request',side_effect=replies) as request:
+                with self.assertRaisesRegex(ToolError, f'HTTP {status}') as failure:
+                    tool_oauth.discover(url,DEFAULT_REDIRECT)
+                self.assertNotIn('private detail',str(failure.exception))
+                self.assertNotIn('bearer token',str(failure.exception))
+                self.assertEqual(request.call_count,4)
+                self.assertTrue(all(not args.kwargs.get('form') for args in request.call_args_list))
+
     def test_zoom_resource_challenge_is_exact_and_fails_closed(self):
         issuer='https://zoom.us'
         resource={'resource':ZOOM_MCP,'authorization_servers':[issuer]}
