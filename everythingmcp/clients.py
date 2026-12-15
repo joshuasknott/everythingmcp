@@ -209,7 +209,7 @@ def read_settings(client, home):
     """Read a regular local file, never linked directories or special devices."""
     path = _path(client, home)
     if (not path.is_absolute() or '..' in path.parts or str(path).startswith(('\\\\', '//')) or
-            any(p.is_symlink() or p.is_junction() for p in (path, *path.parents))):
+            any(p.is_symlink() or p.is_junction() for p in (*reversed(path.parents), path))):
         raise ValueError('Use manual setup for a linked configuration')
     if client == 'opencode' and path.with_suffix('.json').exists() and path.with_suffix('.jsonc').exists():
         raise ValueError('Two OpenCode settings files found. Choose one using manual setup.')

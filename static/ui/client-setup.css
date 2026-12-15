@@ -1,0 +1,58 @@
+/* Keep the chosen app's instructions visible while browsing a long list. */
+#connect-ai-body .app-picker {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  max-block-size: clamp(10.8rem, 33dvh, 18.6rem);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scroll-padding-block-start: 3.4rem;
+  padding: .16rem .32rem .2rem .16rem;
+}
+#connect-ai-body .app-picker [hidden] { display: none; }
+#connect-ai-body .app-picker .client-filter {
+  grid-column: 1 / -1;
+  position: sticky;
+  inset-block-start: .12rem;
+  z-index: 1;
+  background: var(--surface);
+  box-shadow: 0 -.4rem 0 .25rem var(--surface);
+}
+#connect-ai-body .app-picker > p { grid-column: 1 / -1; }
+#connect-ai-body .app-picker .btn { line-height: 1.25; overflow-wrap: anywhere; }
+#connect-ai-body .app-picker img, #connect-ai-body .app-picker .glyph { flex-shrink: 0; }
+#connect-ai-body .app-picker .glyph { width: 1.1rem; height: 1.1rem; }
+#connect-ai-body:has(.app-picker[data-local=true] :is([data-client=chatgpt], [data-client=claude_web])[aria-pressed=true]) .client-endpoint {
+  display: none;
+}
+#connect-ai-body .app-picker small:empty { display: none; }
+#connect-ai-body .snippet-box { overflow-wrap: anywhere; }
+#connect-ai-body .snippet-box pre { max-block-size: 13rem; overflow: auto; }
+@media (max-width: 690px) {
+  #connect-ai-body .app-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #connect-ai-body .app-picker .btn { gap: .35rem; }
+}
+@media (max-width: 370px) {
+  #connect-ai-body .app-picker img, #connect-ai-body .app-picker .glyph { display: none; }
+}
+
+.client-import, .import-results, .import-review { min-width: 0; overflow-wrap: anywhere; }
+.client-import .import-list { display: flex; flex-direction: column; }
+.client-import .import-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .75rem;
+  border-bottom: 1px solid var(--line);
+  padding: .8rem .1rem;
+}
+.client-import .import-row[hidden] { display: none; }
+.client-import .import-row .glyph { color: var(--muted); }
+.client-import .import-row strong, .import-review strong { font-size: .91rem; }
+.client-import .import-row p { margin-top: .23rem; }
+.client-import .accordion-details textarea { font-family: ui-monospace, monospace; font-size: .82rem; }
+.client-import .field input[type=file] { max-width: 100%; min-width: 0; }
+.import-review { padding: .75rem; background: var(--subtle); border-radius: .68rem; }
+@media (max-width: 450px) {
+  .client-import .import-row { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+  .client-import .import-row .glyph { display: none; }
+}
