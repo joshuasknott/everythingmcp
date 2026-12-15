@@ -21,7 +21,9 @@ On macOS, use `/Applications/Hitch.app/Contents/MacOS/Hitch --demo`. Follow [One
 
 ## Existing installations
 
-Keep a private backup of the original database and key, then quit EverythingMCP before installing. Hitch retains the MSI upgrade identity, Windows installation folder, macOS bundle ID, credential names and data locations. The old Windows executable name remains as a login shortcut target. Keep the existing client URL. Old account grants gain no delegate or tool permissions. Check startup and your connections after an upgrade. Disable **Start at login** before uninstalling.
+Keep a private backup of the original database and key, then quit EverythingMCP before installing. Hitch retains the MSI upgrade identity, Windows installation folder, macOS bundle ID, credential names and data locations. Keep the existing client URL. Old account grants gain no delegate or tool permissions.
+
+The old Windows executable name remains as a login shortcut target. On macOS, place Hitch in the same Applications folder as the previous app. On first normal launch, Hitch updates the exact startup file created by the previous version if you had already enabled it. Custom, managed and relocated entries may need manual review. Check startup and your connections after the upgrade. Disable **Start at login** before uninstalling.
 
 | Platform | Data directory | Store |
 | --- | --- | --- |

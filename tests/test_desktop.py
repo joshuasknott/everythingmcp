@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from concurrent.futures import ThreadPoolExecutor
 import time
 from pathlib import Path
+import plistlib
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -10,11 +11,37 @@ from cryptography.fernet import Fernet, InvalidToken
 import httpx
 
 from everythingmcp.backup import automatic_backup, restore_snapshot
-from everythingmcp.desktop import LocalServer
+from everythingmcp.desktop import LocalServer, upgrade_mac_login
 from everythingmcp.store import Store, Denied
 
 
 class DesktopTests(unittest.TestCase):
+    def test_only_existing_unmodified_mac_startup_moves_to_sibling_app(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root/'app.everythingmcp.desktop.plist'
+            program = root/'Applications/Hitch.app/Contents/MacOS/Hitch'
+            old = root/'Applications/EverythingMCP.app/Contents/MacOS/EverythingMCP'
+            entry = {'Label':'app.everythingmcp.desktop',
+                     'ProgramArguments':[str(old),'--background'],'RunAtLoad':True}
+            self.assertFalse(upgrade_mac_login(path, program))
+            self.assertFalse(path.exists())
+            for data in [b'invalid', plistlib.dumps({**entry, 'RunAtLoad':False}),
+                         plistlib.dumps({**entry, 'KeepAlive':True})]:
+                path.write_bytes(data)
+                self.assertFalse(upgrade_mac_login(path, program))
+                self.assertEqual(path.read_bytes(), data)
+            path.write_bytes(plistlib.dumps(entry))
+            self.assertFalse(upgrade_mac_login(path, root/'Hitch'))
+            self.assertFalse(upgrade_mac_login(path, root/'Other/Hitch.app/Contents/MacOS/Hitch'))
+            with patch.object(Path,'is_symlink',return_value=True):
+                self.assertFalse(upgrade_mac_login(path, program))
+            self.assertEqual(plistlib.loads(path.read_bytes()),entry)
+            self.assertTrue(upgrade_mac_login(path, program))
+            self.assertEqual(plistlib.loads(path.read_bytes()),
+                             {**entry, 'ProgramArguments':[str(program),'--background']})
+            self.assertFalse(upgrade_mac_login(path, program))
+
     def test_quit_releases_idle_management_watch_and_lease(self):
         with TemporaryDirectory() as tmp:
             path, key = Path(tmp)/'demo.sqlite', Fernet.generate_key()

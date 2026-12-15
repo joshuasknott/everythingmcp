@@ -38,6 +38,35 @@ def startup_file():
     return Path.home()/'Library/LaunchAgents/app.everythingmcp.desktop.plist'
 
 
+def _mac_login_entry(executable):
+    return plistlib.dumps({'Label':'app.everythingmcp.desktop',
+        'ProgramArguments':[str(executable),'--background'],'RunAtLoad':True})
+
+
+def upgrade_mac_login(path, executable):
+    """Only rewrite the exact opt-in item made by the old sibling bundle."""
+    if executable.parts[-4:] != ('Hitch.app', 'Contents', 'MacOS', 'Hitch'):
+        return False
+    old = executable.parents[3]/'EverythingMCP.app/Contents/MacOS/EverythingMCP'
+    previous = _mac_login_entry(old)
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size != len(previous):
+            return False
+        if path.read_bytes() != previous:
+            return False
+        with tempfile.TemporaryDirectory(dir=path.parent) as temporary:
+            staged = Path(temporary)/path.name
+            staged.write_bytes(_mac_login_entry(executable))
+            staged.chmod(0o600)
+            if path.is_symlink() or path.read_bytes() != previous:
+                return False
+            staged.replace(path)
+        return True
+    except OSError:
+        # A missing, managed or read-only login item must not block startup.
+        return False
+
+
 def set_startup(enabled, *, destination=None):
     if not getattr(sys, 'frozen', False):
         raise RuntimeError('Start at login requires the installed app.')
@@ -58,8 +87,7 @@ def set_startup(enabled, *, destination=None):
         finally:
             pythoncom.CoUninitialize()
     else:
-        path.write_bytes(plistlib.dumps({'Label':'app.everythingmcp.desktop',
-            'ProgramArguments':[sys.executable,'--background'],'RunAtLoad':True}))
+        path.write_bytes(_mac_login_entry(sys.executable))
 
 
 def credential_store():
@@ -418,6 +446,8 @@ def main():
         catalog=root/'connectors.json'
         with LocalServer(db,catalog=load_catalog(catalog if catalog.is_file() else None),
                          live_writes=sys.argv[1:]==['--enable-live-writes']) as broker:
+            if sys.platform == 'darwin' and getattr(sys,'frozen',False):
+                upgrade_mac_login(startup_file(), Path(sys.executable))
             run_tray(broker,root,db,broker.key)
     except Exception as exc:
         from tkinter import messagebox
