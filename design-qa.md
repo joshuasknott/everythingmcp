@@ -19,12 +19,19 @@ The [closed-window acceptance test](scripts/check_hitch.py) closes the setup bro
 
 ## Website and guide
 
-The [nine website tests](tests/test_marketing.py) run against an HTTP server serving the actual marketing directory. Coverage includes 320, 375, 390, 705, 961 and 1366 pixel layouts and enlarged text up to 200% at selected widths.
+The [ten website tests](tests/test_marketing.py) run against an HTTP server serving the actual marketing directory. Coverage includes 320, 375, 390, 705, 961 and 1366 pixel layouts and enlarged text up to 200% at selected widths.
 
 - Switch the demo’s host app. Inspect the search results, review excerpts, stop a task, restart and compare the narrower second grant.
 - Complete a simulated approval and return to the original app. Confirm that sample data and setup remain readable without scripting.
 - Follow the standalone guide, copy a command and exercise the manual fallback after clipboard access fails. Check the recording, captions and text alternative.
 - Inspect the packaged setup, Devin, local model and compatibility sections on desktop and phone layouts. Check long model names, app labels, status text and links for horizontal overflow.
+- Recover from a missing page at both 320 and 1400 pixels. Follow the links back to the correct homepage and guide. Check the new canonical and sharing URLs.
+
+### Production verification
+
+[Hitch](https://withhitch.vercel.app/) and its [guide](https://withhitch.vercel.app/docs/) were checked from a fresh browser context. The original EverythingMCP address returned permanent redirects for the homepage, guide, query string, missing page and icon. The checkout deep link retained its section. The eight-cue caption track loaded and the video played on desktop and phone layouts. All 61 deployed public files matched the Git source.
+
+To repeat the live checks, run `python scripts/check_site.py --compare` from the deployed checkout. The [script](scripts/check_site.py) runs the ten website tests plus a legacy deep-link and recovery check. It uses GET and HEAD requests with no sign-in. Omit `--compare` if you are testing local changes that have not yet been deployed.
 
 ## Repeat on a clean checkout
 
