@@ -167,11 +167,38 @@ class Tasks(unittest.TestCase):
             headers={'Authorization':'Bearer '+self.small['token']}).status_code,401)
         self.assertTrue(self.rpc('search',query='checkout')['items'])
 
+    def test_defaults_apply_to_new_requests_only(self):
+        from everythingmcp import requests
+        original = self.store.auth(self.client['token'])
+        args = dict(prompt='Original task', request_id='same-request')
+        task = self.rpc('start_agent', **args)
+        completed = self.rpc('task_status', id=task['id'], wait_seconds=3)
+        self.assertEqual(completed['state'], 'completed')
+        preview = self.rpc('preview_share', sources=[dict(account_id='checkout-gmail',native_id='report-7')])
+        self.manage('set_access', id=self.client['id'], confirm=True,
+                    access={**self.access, 'default_model':''})
+        self.assertEqual(self.rpc('discover')['default_model'], '')
+        self.assertEqual(self.rpc('start_agent', **args)['id'], task['id'])
+        self.manage('set_access', id=self.client['id'], confirm=True,
+                    access={**self.access, 'default_agent':self.second})
+        with self.store.db() as db:
+            pending = requests.prepare(self.store, db, original, 'agent', {'prompt':'Already in flight'})
+        self.assertEqual(pending[0], self.agent)
+        self.assertEqual(self.rpc('discover')['default_agent'], self.second)
+        self.assertEqual(self.rpc('start_agent', **args)['target'], self.agent)
+        new = self.rpc('start_agent', prompt='Compare', share_id=preview['share_id'], from_tasks=[task['id']])
+        self.assertEqual((new['target'],new['state']), (self.second,'awaiting_approval'))
+        self.manage('set_access', id=self.client['id'], access=self.access, confirm=True)
+        self.assertEqual(self.rpc('task_status', id=new['id'])['target'], self.second)
+        self.manage('task_decision',id=new['id'],decision='approve')
+        done = self.rpc('task_status', id=new['id'], wait_seconds=3)
+        self.assertEqual((done['target'],done['state']), (self.second,'completed'))
+
     def test_changed_sharing_cannot_replay_a_previous_request(self):
         args=dict(prompt='Retired',request_id='do-not-send-again')
         task=self.rpc('start_agent',**args)
         self.assertEqual(self.rpc('task_status',id=task['id'],wait_seconds=2)['state'],'completed')
-        self.manage('set_access',id=self.client['id'],access={**self.access,'default_model':''},confirm=True)
+        self.manage('set_access',id=self.client['id'],access={**self.access,'tools':{self.tool:'ask'}},confirm=True)
         self.assertEqual(self.rpc('list_tasks'),[])
         self.assertIn('retired',self.rpc('start_agent',denied=True,**args))
         self.assertNotIn(b'do-not-send-again',self.path.read_bytes())

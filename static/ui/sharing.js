@@ -235,7 +235,7 @@ export function confirmAccess(ui, name, access, {editing = false, policy} = {}) 
     nodes.push(el('p', intro + 'Requests can send data, incur charges or make changes. Any model allowed on the shared profiles can be selected.', 'alert-warning'));
   }
   if (editing) {
-    nodes.push(el('p', 'Changing these permissions clears previous tasks and previews for this grant. Already dispatched work may finish. Account access stays the same.', 'field-hint'));
+    nodes.push(el('p', 'New defaults apply to future requests. Changing permissions clears this app’s tasks and previews. Work already sent may finish. Account access stays the same.', 'field-hint'));
   } else {
     nodes.push(el('p', policy.duration ? 'Access expires in ' + policy.duration / 3600 + ' hours.' : 'Access lasts until revoked.', 'field-hint'));
   }

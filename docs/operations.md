@@ -18,7 +18,7 @@ A phone cannot reach a PC by entering that PC’s loopback address on the phone.
 ## Keep an existing installation
 
 1. Locate the original database and key. For the CLI, the defaults remain `everythingmcp.sqlite` and `broker.key` in the working directory. `EVERYTHINGMCP_KEY_FILE` remains supported. A new working directory creates an independent installation.
-2. Back up with the original version first. Stop other copies before upgrading. Install Hitch and reuse the same paths or desktop profile. Opening the database migrates it to schema 6. Never open that migrated file in an old broker.
+2. Back up with the original version first. Stop other copies before upgrading. Install Hitch and reuse the same paths or desktop profile. Opening the database migrates it to schema 7. Never open that migrated file in an old broker.
 3. Review **Overview**. Existing account permissions, limits, grant expiry, OAuth client data and saved profiles are retained. A pre-Hitch client has no agent, tool, receipt or withdrawal access added by migration. To use new proposal receipts with an older grant, explicitly issue a new grant and retire the old one.
 4. Keep existing `everythingmcp` client entries when they point to the same URL. Adding the endpoint again will leave those entries and their local restrictions alone. A conflicting entry needs manual review. The optional [pre-Hitch source checkpoint](https://github.com/joshuasknott/everythingmcp/tree/pre-hitch) contains no private database or credentials.
 
@@ -40,7 +40,7 @@ A CLI backup taken without `--backup-key` places the decryption key beside the d
 
 - Settings keep tokens in page memory and lock on inactivity after 15 minutes. Locking leaves existing app grants active. Access tokens and refresh tokens are independently checked. Password managers, clipboard history, other apps and the OS may retain information outside Hitch.
 - **Disconnect** removes that account’s credentials and drafts locally. Empty grants are revoked. Remaining account permissions are preserved. Removing an agent or source removes it from grants and saved profiles. Disconnecting in Hitch does not sign you out at the provider.
-- Changing delegation settings clears that grant’s cached tasks and previews. Record any needed results first. **Revoke** stops a single app. **Overview → Revoke all access** ends all app grants and pending consents. A remote action already dispatched can still complete.
+- A new default agent or model applies to future requests. Changing sharing permissions clears the grant’s cached tasks and previews. Record any needed results first. **Revoke** stops a single app. **Overview → Revoke all access** ends all app grants and pending consents. A remote action already dispatched can still complete.
 - **Activity → Purge expired data** or `hitch --db live.sqlite --key live.key --purge-expired` clears expired records. Some metadata and audit entries remain. The database contains account identities, app names, task labels, timings, source IDs and policy rules. Use protected storage and keep database files, keys, manifests with secrets, and backups out of Git.
 - On restart, interrupted runs are never repeated automatically. A fresh attempt requires a new owner decision. If a delivery is marked `uncertain_or_failed`, inspect the provider directly before considering another draft.
 

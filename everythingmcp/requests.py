@@ -16,11 +16,20 @@ def current(db, grant_id):
     return decode_grant(row)
 
 
+def _authority(grant):
+    # Keep in sync with the defaults excluded by hitch_access_changed.
+    access = {key: value for key, value in grant['access'].items()
+              if key not in ('default_agent', 'default_model')}
+    return {**grant, 'access': access}
+
+
 def permitted(db, grant):
     latest = current(db, grant['id'])
-    if latest != grant:
+    if latest != grant and _authority(latest) != _authority(grant):
         raise Denied('Access changed. Discover available connections again.')
-    return latest['access']
+    # A default changed between authentication and dispatch must never
+    # silently redirect this request to a different profile or model.
+    return grant['access']
 
 
 def discover(store, grant):

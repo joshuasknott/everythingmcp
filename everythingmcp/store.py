@@ -7,7 +7,7 @@ from .access import validate_policy, new_grant, decode_grant, allowed_item, sear
 class Denied(Exception): pass
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def uid(): return secrets.token_urlsafe(18)
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 class Store:
     def __init__(self,path,key,demo=False,live_writes=False,*,catalog=None,team_policy=None):
@@ -40,6 +40,8 @@ class Store:
                 c.create_function('hitch_verifier',0,lambda: self.crypto.encrypt(drafts.KEY_CHECK))
                 c.create_function('hitch_draft',8,lambda *values: drafts.encrypt(self.crypto,*values))
                 c.executescript((pathlib.Path(__file__).parent/'migrations'/'006_drafts.sql').read_text(encoding='utf-8'))
+            if version<7:
+                c.executescript((pathlib.Path(__file__).parent/'migrations'/'007_defaults.sql').read_text(encoding='utf-8'))
             if team_policy is not None:
                 c.execute('BEGIN IMMEDIATE')
                 for row in c.execute("SELECT * FROM active_grants").fetchall():

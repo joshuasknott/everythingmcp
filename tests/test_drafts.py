@@ -49,7 +49,7 @@ class Reviews(unittest.TestCase):
             self.assertEqual(server.store.accounts(client)[0]['allowed_operations'],['read'])
         self.assertNotIn(b'Private old text', self.path.read_bytes())
         self.assertNotIn(b'Private destination', self.path.read_bytes())
-        self.assertEqual(_verify_db_and_key(self.path,self.key),6)
+        self.assertEqual(_verify_db_and_key(self.path,self.key),7)
         backup,=(self.path.parent/'backups').glob('*.emcp-backup')
         copy=self.path.with_name('recovery.sqlite')
         restore_snapshot(backup,self.key,copy)
