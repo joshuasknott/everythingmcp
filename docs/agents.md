@@ -50,6 +50,8 @@ The opt-in [inference check](../scripts/check_local_model.py) starts its own tem
 
 ## Direct model APIs
 
+Use [Usage and limits](budgets.md) to set monthly task caps, enter token rates, share an estimated budget across API profiles, review usage and opt into task routing.
+
 | Profile | Selection and request |
 | --- | --- |
 | OpenAI Responses | Choose an exact [text model](https://developers.openai.com/api/docs/models). Hitch [checks access](https://developers.openai.com/api/reference/resources/models/methods/retrieve) and sends one [Responses request](https://developers.openai.com/api/reference/resources/responses/methods/create/) with `store=false` and an output token limit. [API billing](https://developers.openai.com/api/docs/quickstart) is separate from a ChatGPT subscription. |
