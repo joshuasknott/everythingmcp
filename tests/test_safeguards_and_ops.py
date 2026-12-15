@@ -50,7 +50,7 @@ class SafeguardsAndOpsTests(unittest.TestCase):
 
     def test_cli_describes_enabled_features_without_printing_secrets(self):
         for index, (flags, enabled, excluded) in enumerate([
-            (['--demo'], 'Demo data', 'OAuth connectors configured'),
+            (['--demo'], 'Demo data', 'OAuth connectors'),
             ([], 'Read-only accounts', 'replies and comments enabled'),
             (['--enable-live-writes'], 'with owner review', 'Read-only accounts'),
             (['--public-origin','https://hitch.example.test'], 'disables local agents', 'may make changes'),
@@ -67,6 +67,28 @@ class SafeguardsAndOpsTests(unittest.TestCase):
                 self.assertNotIn(excluded,banner)
                 self.assertNotIn(OWNER,banner)
                 self.assertNotIn('fake-secret',banner)
+
+    def test_cli_counts_named_client_settings_locally_without_printing_private_labels(self):
+        from everythingmcp import oauth_apps
+        db, key = self.root/'local.db', self.root/'local.key'
+        key.write_bytes(Fernet.generate_key())
+        oauth_apps.manage(Store(db,key.read_bytes()), 'oauth_app_add',
+                          dict(confirm=True, label='Private work account', family='GOOGLE',
+                               client_id='synthetic-id', client_secret='synthetic-secret'))
+        for extra, expected, service in [
+            ([], '11/22', 'Google Docs'),
+            (['--public-origin','https://hitch.example.test'], '0/7', 'client env vars'),
+        ]:
+            with self.subTest(extra=extra), patch.object(sys,'argv',['hitch','--db',str(db),'--key',str(key),*extra]), \
+                    patch.dict(os.environ, {'HITCH_OWNER_TOKEN':OWNER}, clear=True), \
+                    patch('everythingmcp.server.HitchServer') as server, redirect_stdout(io.StringIO()) as output:
+                server.return_value.started=True
+                main()
+                banner=output.getvalue()
+                self.assertIn(expected + ' OAuth connectors with client settings',banner)
+                self.assertIn(service,banner)
+                self.assertNotIn('Private work account',banner)
+                self.assertNotIn('synthetic-',banner)
 
     def test_demo_mode_isolates_storage_and_blocks_live_connections(self):
         store = Store(str(self.root / 'demo.sqlite'), Fernet.generate_key(), demo=True)

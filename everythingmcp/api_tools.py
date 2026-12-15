@@ -1,6 +1,7 @@
 """Declarative REST endpoints, webhooks and reviewed OpenAPI operations."""
 import asyncio
 import base64
+from contextlib import aclosing
 import json
 import re
 from urllib.parse import quote, quote_plus, urlsplit
@@ -120,12 +121,16 @@ def _build(config,tool,args):
 
 async def _send(method,url,params,headers,body,*,limit,timeout):
     remote = url.startswith('https://')
-    # A new client isolates credentials and all Set-Cookie state between invocations.
-    async with httpx.AsyncClient(trust_env=False,follow_redirects=False,timeout=timeout,
-                                 transport=PublicTransport(url) if remote else None) as client:
-        async with client.stream(method,url,params=params,headers={
-                'Accept':'application/json, text/plain, application/yaml, text/yaml',
-                'Accept-Encoding':'identity', **headers},json=body) as response:
+    # Webhook paths, query keys and bot addresses can contain credentials.
+    # The high-level client logs complete URLs at INFO. One fresh transport
+    # avoids that logger, cookies and redirects. Never reuse a connection.
+    request=httpx.Request(method,url,params=params,headers={
+            'Accept':'application/json, text/plain, application/yaml, text/yaml',
+            'Accept-Encoding':'identity','User-Agent':'Hitch', **headers},json=body,
+            extensions={'timeout':httpx.Timeout(timeout,connect=min(timeout,8)).as_dict()})
+    transport=PublicTransport(url) if remote else httpx.AsyncHTTPTransport(trust_env=False,retries=0)
+    async with transport:
+        async with aclosing(await transport.handle_async_request(request)) as response:
             if not 200<=response.status_code<300:
                 if 300<=response.status_code<400:
                     raise ToolError('API redirected the request. Review the final URL separately.')
@@ -149,6 +154,8 @@ async def _bounded(request,cancel,timeout,limit):
                     raise ToolError('API request cancelled. Check the target before retrying.')
                 await asyncio.wait([work],timeout=.08)
             return work.result()
+    except ToolError:
+        raise
     except (httpx.HTTPError, ValueError, OSError, AgentError, TimeoutError):
         raise ToolError('API unavailable or response unreadable. No automatic retry. Check the service before retrying.') from None
     finally:

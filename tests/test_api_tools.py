@@ -199,8 +199,18 @@ class ApiBroker(unittest.TestCase):
         self.assertEqual(len(self.api.calls),2)
         self.assertFalse(any('do-not-follow' in call[1] for call in self.api.calls))
 
+    def test_no_httpx_info_log_for_private_paths_or_query_credentials(self):
+        import asyncio
+        endpoint=self.base+'/private-webhook-address'
+        with self.assertNoLogs('httpx', level='INFO'):
+            for target,params in ((endpoint,{}),(self.base,{'auth':self.token})):
+                status,_=asyncio.run(api_tools._send('GET',target,params,{},None,limit=8192,timeout=5))
+                self.assertEqual(status,200)
+        self.assertIn('private-webhook-address',self.api.calls[0][1])
+        self.assertIn(self.token,self.api.calls[1][1])
+
     def test_unsafe_and_recursive_documents_are_not_fetched(self):
-        with patch('httpx.AsyncClient') as client:
+        with patch('everythingmcp.api_tools._send') as client:
             for text in ('openapi: 3.1.0\npaths: {}',SPEC.replace('openapi: 3.1.0','swagger: 2.0'),
                          SPEC.replace('/issues/{id}','/../{id}').replace('/not-installed','//host')):
                 with self.assertRaises(ValueError):

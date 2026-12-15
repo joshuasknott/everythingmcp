@@ -1003,12 +1003,6 @@ def main():
         if args.demo else
         ('Account replies and comments enabled with owner review' if args.enable_live_writes else 'Read-only accounts')
     )
-    providers=[p for p in provider_readiness(origin) if not p.get('manual_only')]
-    configured_names=[item['name'] for item in providers if item['configured']]
-    readiness_summary=(
-        f'{len(configured_names)}/{len(providers)} OAuth connectors configured'
-        + (f" ({', '.join(configured_names)})" if configured_names else ' (set EMCP_* client env vars for live OAuth)')
-    )
     lines=[
         f'Hitch {INFO["version"]} | {mode_desc}',
         f'  Settings    {origin}/',
@@ -1018,7 +1012,13 @@ def main():
         f'  Key file    {key_path}',
     ]
     if not args.demo:
-        lines.append(f'  Providers   {readiness_summary}')
+        local=store.local_extensions and not args.public_origin
+        families={row['family'] for row in oauth_apps.listing(store)} if local else set()
+        providers=[p for p in provider_readiness(origin,extended=local) if not p.get('manual_only')]
+        configured_names=[p['name'] for p in providers if p['configured'] or p['prefix'] in families]
+        hint='add sign-in settings in Hitch or set EMCP_* client env vars' if local else 'set EMCP_* client env vars'
+        lines.append(f'  Providers   {len(configured_names)}/{len(providers)} OAuth connectors with client settings'
+                     + (f" ({', '.join(configured_names)})" if configured_names else f' ({hint})'))
         lines.append('  Hosted mode disables local agents and tools.' if args.public_origin else
                      '  Shared agents and tools have separate permissions and may make changes or incur costs.')
     lines.append('Close settings to keep working. Leave this terminal open. Press Ctrl+C to quit Hitch.')
