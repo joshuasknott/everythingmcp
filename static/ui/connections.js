@@ -2,6 +2,7 @@ import { byId, el, glyph, makeIcon, setBusy, asObject } from './dom.js';
 import { connectionForm, localEndpoint } from './connection-forms.js';
 import { openMapping } from './mappings.js';
 import { budgetButton } from './budgets.js';
+import { toolHint, toolTitle } from './sharing.js';
 
 const types = {
   docker_acp: 'Offline ACP in Docker',
@@ -194,10 +195,16 @@ function renderAgent(ui, agent) {
 function renderSource(ui, source) {
   const card = el('article', undefined, 'connection');
   const head = el('div', undefined, 'connection-head');
-  const count = source.tools.length;
-  const caption = (types[source.kind] || source.kind) + ' · ' + count + (count === 1 ? ' tool' : ' tools');
+  const counts = ['tool', 'resource', 'prompt'].map(type => {
+    const count = source.tools.filter(t => (t.entry_type || 'tool') === type).length;
+    return count ? count + ' ' + type + (count === 1 ? '' : 's') : '';
+  }).filter(Boolean);
+  const caption = (types[source.kind] || source.kind) + ' · ' + counts.join(', ');
   head.append(titleBlock(source.label, caption, glyph(source.kind === 'local' ? 'laptop' : 'server')), actionsFor(ui, source, 'source'));
   card.append(head);
+  if (source.tools.some(tool => tool.entry_type)) {
+    card.append(el('p', 'Review server content before using it. Share resources and prompts individually in App access.', 'field-hint'));
+  }
   if (ui.state.hitch?.configurable && ['http','stdio','openapi'].includes(source.kind) && source.tools.some(t => t.read_only)) {
     const mapping = el('div',undefined,'row-wrap');
     mapping.append(ui.actionButton('Map to account', () => openMapping(ui,source)),
@@ -219,10 +226,15 @@ function renderSource(ui, source) {
     const row = el('div', undefined, 'tool-entry');
     row.dataset.toolId = tool.id;
     const info = el('div', undefined, 'row-between');
-    info.append(el('h3', tool.name), sharingState(ui, 'tools', tool.id));
+    info.append(el('h3', toolTitle(tool)), sharingState(ui, 'tools', tool.id));
     const schema = el('details', undefined, 'tool-schema');
-    schema.append(el('summary', 'Input schema'), el('pre', JSON.stringify(tool.input_schema, null, 2)));
-    row.append(info, el('p', tool.description || 'This tool has no description.', 'field-hint'), schema);
+    schema.append(el('summary', 'Input schema'));
+    if (tool.entry_type) schema.append(el('code', tool.name));
+    schema.append(el('pre', JSON.stringify(tool.input_schema, null, 2)));
+    row.append(info);
+    const hint = toolHint(tool);
+    if (hint || !tool.entry_type) row.append(el('p', hint || 'This tool has no description.', 'field-hint'));
+    row.append(schema);
     card.append(row);
   }
   return card;

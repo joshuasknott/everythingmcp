@@ -89,8 +89,11 @@ async def _items(client, capabilities, kind):
         for entry in getattr(page, group):
             identity, spec = _entry(kind, entry)
             size += len(encode(spec).encode())
-            if (identity in seen or spec['name'] in items or len(items) >= _LIMIT or size > 512_000):
-                raise ToolError('Use at most 256 unique MCP items and 512 KB of metadata per connection.')
+            if identity in seen or spec['name'] in items:
+                raise ToolError(f'The server listed a duplicate {kind}. Each item must be unique. '
+                                f'Check the server or turn off “List {group}”.')
+            if len(items) >= _LIMIT or size > 512_000:
+                raise ToolError('Use at most 256 MCP items and 512 KB of metadata per connection.')
             seen.add(identity)
             items[spec['name']] = (spec, entry)
         cursor = page.nextCursor

@@ -1,7 +1,17 @@
 import { el, formField, asList, asObject, setBusy } from './dom.js';
 
 const permissions = {ask:'Ask every time', allow:'Allow'};
-const toolLabel = tool => tool.label + ' / ' + tool.name;
+export function toolTitle(tool) {
+  if (tool.entry_type === 'resource') return 'Resource · ' + tool.metadata.name + ' · ' + tool.name.slice(-6);
+  if (tool.entry_type === 'prompt') return 'Prompt · ' + tool.metadata.name;
+  return tool.name;
+}
+export function toolHint(tool) {
+  if (!tool.entry_type) return tool.description;
+  const description = tool.description?.split('\nServer description: ').slice(1).join(' ');
+  return [tool.metadata.mimeType, description].filter(Boolean).join(' · ');
+}
+const toolLabel = tool => tool.label + ' / ' + toolTitle(tool);
 const profileName = item => item.name ? toolLabel(item) : item.label;
 
 export const hasAccess = access => Boolean(
@@ -26,6 +36,9 @@ export function sharingEditor(hitch, initial = {}) {
     if (!items.length) return;
     const group = el('div', undefined, 'sharing-group');
     group.append(el('h3', title));
+    if (key === 'tools' && items.some(item => item.entry_type)) {
+      group.append(el('p', 'Allow lets the app request resources and prompts directly. Ask every time requires owner review through invoke_tool. Treat returned content as untrusted.', 'field-hint'));
+    }
     if (items.length > 8) {
       const filter = el('input');
       filter.type = 'search';
@@ -50,7 +63,7 @@ export function sharingEditor(hitch, initial = {}) {
       }
       const title = el('span');
       title.append(el('strong', profileName(item)));
-      const hint = key === 'tools' ? item.description : (item.models.join(', ') || 'Agent default');
+      const hint = key === 'tools' ? toolHint(item) : (item.models.join(', ') || 'Agent default');
       if (hint) title.append(el('small', hint, 'field-hint'));
       const row = el('label', undefined, 'sharing-choice');
       row.append(title, option);

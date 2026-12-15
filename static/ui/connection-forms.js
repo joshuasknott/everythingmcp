@@ -58,13 +58,14 @@ function group(title) {
   return {box, fields};
 }
 
-function variables() {
+function variables(keys = []) {
   const rows = el('div', undefined, 'stack env-rows');
   const add = el('button', 'Add variable', 'btn btn-secondary btn-sm');
   add.type = 'button';
-  add.addEventListener('click', () => {
+  function append(key) {
     const row = el('div', undefined, 'env-row');
     const variable = textInput({placeholder: 'NAME', required: true, maxLength: 128});
+    variable.value = key;
     const value = textInput({type: 'password', placeholder: 'Value', maxLength: 16384});
     variable.setAttribute('aria-label', 'Variable name');
     value.setAttribute('aria-label', 'Variable value');
@@ -78,10 +79,15 @@ function variables() {
     });
     row.append(variable, value, remove);
     rows.insertBefore(row, add);
+    return variable;
+  }
+  add.addEventListener('click', () => {
+    const variable = append('');
     rows.dispatchEvent(new Event('input', {bubbles:true}));
     variable.focus();
   });
   rows.append(add);
+  for (const key of keys) append(key);
   function read() {
     const entries = [...rows.querySelectorAll('.env-row')].map(row => {
       const [key, value] = row.querySelectorAll('input');
@@ -131,8 +137,9 @@ function executable(form, preset, detected, initial = {}) {
   command.value = initial.command || '';
   args.value = initial.args?.join('\n') ?? preset?.arg ?? '';
   const cwd = textInput({placeholder: 'Absolute path or leave blank'});
-  const env = variables();
+  const env = variables(initial.envKeys);
   const process = group('Working folder and environment');
+  if (initial.envKeys?.length) process.box.open = true;
   const guide = preset?.program
     ? 'For a script, choose its interpreter and put the script path first in Arguments.'
     : 'Use an absolute path. On Windows select an .exe or .com file. For a script, use its interpreter and put the script path first in Arguments.';
@@ -417,6 +424,7 @@ function parse(text, description) {
 }
 
 function toolSettings(form, kind, initial = {}) {
+  const extra = new Map();
   const url = textInput({type:'url', required:true, placeholder:'https://example.org/mcp'});
   url.value = initial.url || '';
   const access = el('select');
@@ -455,8 +463,14 @@ function toolSettings(form, kind, initial = {}) {
     });
     form.append(formField('Server URL', url, 'HTTPS or local loopback HTTP. Leave credentials, query strings and fragments out of the URL.'),
       formField('Server access', access), manual, options.box);
+    if (initial.oauth) {
+      access.value = 'oauth';
+      access.dispatchEvent(new Event('change'));
+      scopes.value = initial.scopes || '';
+      options.box.open = Boolean(initial.registeredClient || initial.scopes);
+    }
   } else {
-    command = executable(form, null, null, initial);
+    command = executable(form, null, null, kind === 'stdio' ? initial : {...initial, envKeys:[]});
     if (kind === 'local') {
       schema.value = JSON.stringify({type:'object', properties:{}, additionalProperties:false}, null, 2);
       schema.required = true;
@@ -467,9 +481,25 @@ function toolSettings(form, kind, initial = {}) {
       );
     }
   }
+  if (kind === 'http' || kind === 'stdio') {
+    const more = group('Resources and prompts');
+    more.fields.append(el('p', 'Optionally list these alongside tools. Hitch saves names and descriptions. Each item starts private.', 'field-hint'));
+    for (const [flag, title] of [['import_resources', 'List resources'], ['import_prompts', 'List prompts']]) {
+      const input = el('input');
+      input.type = 'checkbox';
+      input.autocomplete = 'off';
+      extra.set(flag, input);
+      const row = el('label', undefined, 'share-link');
+      row.append(input, el('span', title));
+      more.fields.append(row);
+    }
+    more.fields.append(el('p', 'Allow enables direct requests in compatible apps. Ask requires review through invoke_tool. Check prompts before using them.', 'field-hint'));
+    form.append(more.box);
+  }
   form.append(formField('Timeout in seconds', timeout));
   return () => {
     const settings = {kind, timeout: timeout.valueAsNumber};
+    for (const [flag, input] of extra) if (input.checked) settings[flag] = true;
     if (kind === 'http') {
       if (access.value === 'oauth' && secret.value.trim() && !client.value.trim()) {
         throw new Error('Enter the registered client ID for this secret.');
@@ -520,6 +550,9 @@ function pluginSettings(form) {
         !config || !['http','stdio','local'].includes(config.kind)) {
       throw new Error('The manifest must contain a label and a config with kind “http”, “stdio” or “local”.');
     }
+    if ('import_resources' in config || 'import_prompts' in config) {
+      throw new Error('Choose MCP over HTTP or stdio to opt in to resources and prompts yourself.');
+    }
     return {label, config};
   };
 }
@@ -562,6 +595,9 @@ function review(label, config, isAgent, checking = false, provider) {
     add('Default model', config.model || 'Agent default');
     add('Models allowed', config.models.map(id => /[",]/.test(id) ? JSON.stringify(id) : id).join(', '));
     add('Output token cap', config.max_output_tokens);
+  }
+  if (config.import_resources || config.import_prompts) {
+    add('List on connect', ['Tools', config.import_resources && 'resources', config.import_prompts && 'prompts'].filter(Boolean).join(', '));
   }
   add('Timeout', (checking ? Math.min(config.timeout, 30) : config.timeout ?? 60) + ' seconds');
   const nodes = [details];
@@ -614,6 +650,13 @@ function initialFields(values) {
   if (Array.isArray(values?.args) && values.args.every(line)) fields.args = values.args;
   if (Number.isInteger(values?.timeout)) fields.timeout = values.timeout;
   if (values?.publicOnly === true) fields.publicOnly = true;
+  if (values?.oauth === true) fields.oauth = true;
+  if (values?.registeredClient === true) fields.registeredClient = true;
+  if (line(values?.scopes) && values.scopes.length <= 2048) fields.scopes = values.scopes;
+  if (Array.isArray(values?.envKeys) && values.envKeys.length <= 64 &&
+      values.envKeys.every(name => line(name) && /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name))) {
+    fields.envKeys = Array.from(new Set(values.envKeys));
+  }
   if (values?.fromDirectory === true) fields.fromDirectory = true;
   return fields;
 }
@@ -767,8 +810,9 @@ export function connectionForm(ui, role, preset = '', prefill = {}) {
       const count = result.count ?? result.tools?.length ?? 0;
       if (form.isConnected) closeSetup();
       await refreshOwnerData();
+      const unit = payload.config?.import_resources || payload.config?.import_prompts ? 'item' : 'tool';
       showNotice(agent ? 'Added ' + payload.label + '. Check the connection, then choose an app in App access.'
-        : 'Connected ' + payload.label + ' with ' + count + (count === 1 ? ' tool.' : ' tools.') +
+        : 'Connected ' + payload.label + ' with ' + count + ' ' + unit + (count === 1 ? '.' : 's.') +
           ' Choose what to share in App access.', 'success');
     } catch (err) {
       if (!form.isConnected) return;
