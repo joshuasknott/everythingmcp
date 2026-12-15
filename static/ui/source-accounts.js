@@ -15,12 +15,19 @@ function entry(field) {
   return input;
 }
 
-export function sourceAccountForm(provider, ui) {
+export function sourceAccountForm(provider, ui, initial = {}) {
   const { ownerCall, askConfirm, refreshOwnerData, closeConnectDialog, showNotice } = ui;
   const form = el('form', undefined, 'stack source-account-form');
   form.autocomplete = 'off';
   const label = entry({type:'text', required:true, limit:100, placeholder:'Work or University'});
   const fields = provider.fields.map(field => [field, entry(field)]);
+  if (typeof initial?.label === 'string') label.value = initial.label.slice(0, 100);
+  for (const [field, input] of fields) {
+    if (field.type === 'password') continue;
+    const value = initial?.settings?.[field.key];
+    if (typeof value === 'string' && value.length <= field.limit &&
+        (!field.options?.length || field.options.includes(value))) input.value = value;
+  }
   form.append(el('h3', provider.name), el('p', provider.guide, 'field-hint'),
     formField('Account label', label, 'Choose a name you’ll recognize in your apps.'));
   for (const [field, input] of fields) form.append(formField(field.label, input, field.hint));
