@@ -31,10 +31,16 @@ def main():
         work, home, agent_home = (root/name for name in ('project','client','agent'))
         for path in work, home, agent_home:
             path.mkdir()
+        if os.name == 'nt':
+            for profile_dir in home, agent_home:
+                for child in ('AppData/Roaming','AppData/Local'):
+                    (profile_dir/child).mkdir(parents=True)
         # No cloud model calls or provider sign-in. No personal environment.
         settings = dict(HTTP_PROXY='http://127.0.0.1:9', HTTPS_PROXY='http://127.0.0.1:9',
                         NO_PROXY='localhost,127.0.0.1', DO_NOT_TRACK='1', GIT_ALLOW_PROTOCOL='file')
         env = local_env(home, settings)
+        if os.name == 'nt':
+            env.update(APPDATA=str(home/'AppData/Roaming'),LOCALAPPDATA=str(home/'AppData/Local'))
 
         def cli(*args, stdin='', required=True):
             result = subprocess.run([str(binary),*args], cwd=work, env=env, capture_output=True,
