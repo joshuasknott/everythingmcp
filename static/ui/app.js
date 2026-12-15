@@ -1,9 +1,10 @@
+import { openExtension } from './extensions.js';
 import { chooseApplication } from './oauth-apps.js';
 import { sourceAccountForm } from './source-accounts.js';
 import { renderTasks } from './activity.js';
 import { sharingEditor, sharingSummary, hasAccess, confirmAccess, editAccess, draftSummary } from './sharing.js';
 import { overview } from './overview.js';
-import { clientHint, clientSetup } from './client-setup.js';
+import { clientHint, clientSetup, clientPicker, clientSnippets, openClientImport } from './client-setup.js';
 import { setupDialog, renderConnections, previewCatalogue } from './connections.js';
 import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourceLink } from './dom.js';
 
@@ -848,7 +849,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
     box.hidden = false;
   }
 
-  async function openConnectAccountDialog() {
+  async function openConnectAccountDialog(initial = {}) {
     setConnectDialogError('');
     const body = byId('connect-dialog-body');
     body.replaceChildren();
@@ -975,7 +976,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       const readiness = await ownerCall('readiness', {});
       if (!connectDialog.open || !loading.isConnected) return;
       state.readiness = readiness;
-      renderLiveConnectDialog(readiness);
+      renderLiveConnectDialog(readiness, initial);
     } catch (err) {
       if (!connectDialog.open || !loading.isConnected) return;
       body.replaceChildren();
@@ -983,12 +984,18 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
     }
   }
 
-  function renderLiveConnectDialog(readiness) {
+  function renderLiveConnectDialog(readiness, initial) {
     const body = byId('connect-dialog-body');
     body.replaceChildren();
     setConnectDialogError('');
 
     const providersList = readiness.providers || [];
+    const preset = providersList.find(p => p.id === initial.provider);
+    if (initial.provider && !preset) {
+      setConnectDialogError('This connector is unavailable in the current installation.');
+      return;
+    }
+    if (preset) state.selectedReadinessProvider = preset.id;
     if (!providersList.some(p => p.id === state.selectedReadinessProvider)) {
       state.selectedReadinessProvider = providersList[0]?.id || 'gmail';
     }
@@ -1006,7 +1013,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       const p = providersList.find(x => x.id === state.selectedReadinessProvider) || providersList[0];
       if (!p) return;
       if (p.source_account) {
-        detailMount.append(sourceAccountForm(p, {ownerCall, askConfirm, refreshOwnerData, closeConnectDialog, showNotice}));
+        detailMount.append(sourceAccountForm(p, {ownerCall, askConfirm, refreshOwnerData, closeConnectDialog, showNotice}, p === preset ? initial : {}));
         return;
       }
       const meta = providerMeta(p.id);
@@ -1297,6 +1304,20 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
     body.append(el('p', 'Choose a connector and review its permissions. Share the account with each app separately.', 'field-hint'),
       category, filter, pickerGrid, detailMount);
     drawSelected();
+    if (preset) {
+      filter.value = preset.name;
+      filterProviders();
+      const label = detailMount.querySelector('[aria-label="Account label"]') || detailMount.querySelector('form label.field > input[type="text"][maxlength="100"]');
+      if (label && initial.label) label.value = String(initial.label).slice(0, 100);
+      const app = readiness.oauth_apps?.find(a => a.family === preset.prefix && a.label === initial.applicationLabel);
+      const choice = detailMount.querySelector('.oauth-apps select');
+      if (choice && app) {
+        choice.value = app.id;
+        choice.dispatchEvent(new Event('change'));
+      } else if (initial.applicationLabel && !app) {
+        setConnectDialogError('The saved sign-in application is unavailable. Choose or add the matching application before continuing.');
+      }
+    }
   }
 
   byId('connect-account').addEventListener('click', openConnectAccountDialog);
@@ -1341,6 +1362,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
         code: 'devin mcp add -s user hitch ' + endpointUrl + '\ndevin mcp login hitch',
         note: 'Use a current Devin CLI. The first command adds Hitch for your user. Skip it if already configured. Review the browser consent before sharing.'
       },
+      ...clientSnippets(endpointUrl),
       generic: {
         name: 'Generic OAuth / HTTP',
         icon: '/ui/assets/brand.svg',
@@ -1440,7 +1462,14 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       picker.append(btn);
     }
 
+    clientPicker(picker);
     body.append(picker, snippetSlot);
+    if (state.hitch?.configurable && !isPreview) {
+      body.append(actionButton('Import from another app', () => {
+        connectAiDialog.close();
+        openClientImport(ui);
+      }));
+    }
     drawClient();
     connectAiDialog.showModal();
     if (state.ownerToken && location.hostname === '127.0.0.1') {
@@ -2733,7 +2762,8 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
 
   const ui = {
     state, isPreview, actionButton, ownerCall, refreshOwnerData, askConfirm, showNotice,
-    revealEntry, setTab, ...setupDialog()
+    revealEntry, setTab, openAccount:openConnectAccountDialog, openClientImport:() => openClientImport(ui),
+    openLibrary:(initial) => openExtension(ui, initial), ...setupDialog()
   };
 
   function renderAll() {

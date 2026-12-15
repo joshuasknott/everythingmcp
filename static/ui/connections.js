@@ -5,7 +5,8 @@ import { budgetButton } from './budgets.js';
 const types = {
   docker_acp: 'Offline ACP in Docker',
   acp: 'ACP agent', anthropic: 'Claude Messages', openai: 'OpenAI Responses', local_chat: 'Local model',
-  http: 'MCP over HTTP', stdio: 'MCP over stdio', local: 'Local command', demo: 'Simulation'
+  http: 'MCP over HTTP', stdio: 'MCP over stdio', local: 'Local command', demo: 'Simulation',
+  skill: 'Agent Skill', bundle: 'MCP desktop extension'
 };
 const demoProfiles = [
   {id:'preview-code', label:'Code review', kind:'acp', model:'', models:[], supports_tools:true},
@@ -273,6 +274,7 @@ export function renderConnections(ui) {
         showSetup(agents ? 'Add agent or provider' : 'Add tool or plugin', connectionForm(ui, role));
       }, 'btn btn-primary');
       button.prepend(glyph('add'));
+      if (!agents) actions.append(actionButton('Add from file', () => ui.openLibrary()));
       actions.append(button);
     } else if (hitch?.enabled && state.status?.demo) {
       if (profiles.length < 3 || !tools.length) actions.append(demoSetup(ui));

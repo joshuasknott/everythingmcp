@@ -2,11 +2,11 @@
 import hmac
 import json
 
-from . import agents, clients, oauth_apps, registry, samples, tool_login, tool_oauth, tool_sources
+from . import agents, clients, extensions, oauth_apps, registry, samples, tool_login, tool_oauth, tool_sources
 
 
 OPERATIONS = {
-    *tool_login.OPERATIONS, *oauth_apps.OPERATIONS,
+    *tool_login.OPERATIONS, *oauth_apps.OPERATIONS, *extensions.OPERATIONS,
     'add_agent', 'probe_agent', 'remove_agent', 'add_source', 'probe_source', 'remove_source',
     'set_access', 'demo_setup', 'task_decision', 'discover_agent',
     'agent_budget', 'set_agent_budget', 'connect_source_account', 'client_transfer',
@@ -105,11 +105,15 @@ def manage(runtime, operation, data, admin):
         matches = {t['signature'] for t in result['tools']} == {t['signature'] for t in public['tools']}
         if not matches:
             return dict(ok=False, message='The tool list has changed. Review it and reconnect this source.')
+        if config['kind'] == 'skill':
+            return dict(ok=True, message='Saved instructions are readable. No scripts executed.')
         return dict(ok=True, message='Local command found. No call made.' if config['kind'] == 'local'
                     else 'MCP connection ready. Installed definitions match.')
     if store.demo:
         raise ValueError('External connections are disabled in demo mode')
     _credentials(data, admin)
+    if operation in extensions.OPERATIONS:
+        return extensions.manage(runtime, operation, data, admin)
     if operation == 'client_transfer':
         from . import client_transfer
         return client_transfer.manage(runtime, data, admin)

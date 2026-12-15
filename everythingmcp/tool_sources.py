@@ -67,7 +67,12 @@ def validate_config(config):
         raise ValueError('Choose a timeout between 1 and 600 seconds')
     permitted = {'kind', 'timeout'}
     if kind == 'http':
-        permitted.update(['url', 'token'])
+        permitted.update(['url', 'token', 'public_only'])
+        if 'public_only' in config:
+            from .agents.endpoints import public_url
+            if config['public_only'] is not True:
+                raise ValueError('Choose a public directory endpoint.')
+            public_url(config.get('url'))
         url = config.get('url')
         if not isinstance(url, str) or not re.fullmatch(r'[!-~]{1,2048}', url) or '\\' in url:
             raise ValueError('Invalid server address')
@@ -147,13 +152,21 @@ async def _transport(config):
         async def reviewed_endpoint(response):
             if response.has_redirect_location:
                 raise ToolError('Tool endpoint redirected. Review the final URL and sign in there.')
-        hooks = {'response':[reviewed_endpoint]} if config.get('oauth') else {}
+        hooks = {'response':[reviewed_endpoint]} if config.get('oauth') or headers or config.get('public_only') else {}
+        transport = None
+        if config.get('public_only'):
+            from .agents.network import PublicTransport
+            transport = PublicTransport(config['url'])
         async with httpx.AsyncClient(headers=headers, auth=config.get('auth'), trust_env=False, follow_redirects=False,
+                                     transport=transport,
                                      timeout=config['timeout'], event_hooks=hooks) as client:
             async with streamable_http_client(config['url'], http_client=client) as (reader, writer, _):
                 yield reader, writer
     else:
         with private_folders('hitch-tool-') as (work, home, scratch), open(os.devnull, 'w') as discard:
+            if config['kind']=='bundle':
+                from .extensions import launch
+                config = launch(config,work)
             params = StdioServerParameters(command=config['command'], args=config.get('args', []),
                 env=local_env(home, config.get('env'), temporary=scratch), cwd=config.get('cwd') or work)
             async with stdio_client(params, errlog=discard) as streams:
@@ -363,7 +376,10 @@ def _mcp(config, tool=None, arguments=None, emit=None, cancel=None):
 
 
 def discover(config):
-    if config['kind'] == 'local':
+    if config['kind'] == 'skill':
+        from .extensions import skill_definition
+        tools = [skill_definition(config)]
+    elif config['kind'] == 'local':
         if not Path(config['command']).is_file() or (config.get('cwd') and not Path(config['cwd']).is_dir()):
             raise ToolError('Check the executable and working directory')
         tools = [descriptor(config['name'], config.get('description', ''), config['input_schema'])]
@@ -376,7 +392,12 @@ def invoke(config, tool, arguments, *, emit, cancel, turn=None):
     validate_arguments(tool, arguments)
     if cancel.is_set():
         raise ToolError('Tool cancelled before dispatch')
-    if config['kind'] == 'local':
+    if config['kind'] == 'skill':
+        from .extensions import skill_definition
+        if skill_definition(config)['signature'] != tool['signature']:
+            raise ToolError('This skill changed. Ask the owner to review it.')
+        result = dict(text=config['instructions'],data={'skill':config['name'],'digest':config['digest']})
+    elif config['kind'] == 'local':
         result = _local(config, arguments, cancel)
     elif turn is not None:
         result = turn.call(config,tool,arguments,emit,cancel)
