@@ -58,9 +58,14 @@ function variables() {
     variable.pattern = '[A-Za-z_][A-Za-z0-9_]{0,127}';
     const remove = el('button', 'Remove', 'btn btn-ghost btn-sm');
     remove.type = 'button';
-    remove.addEventListener('click', () => { row.remove(); add.focus(); });
+    remove.addEventListener('click', () => {
+      row.remove();
+      rows.dispatchEvent(new Event('input', {bubbles:true}));
+      add.focus();
+    });
     row.append(variable, value, remove);
     rows.insertBefore(row, add);
+    rows.dispatchEvent(new Event('input', {bubbles:true}));
     variable.focus();
   });
   rows.append(add);
@@ -97,6 +102,7 @@ function detectedPath(detected, command, args) {
       args.value = detected.args.join('\n');
       apply.textContent = 'Undo detected path';
     }
+    area.dispatchEvent(new Event('input', {bubbles:true}));
   });
   command.addEventListener('input', reset);
   args.addEventListener('input', reset);
@@ -134,48 +140,207 @@ function executable(form, preset, detected) {
   return read;
 }
 
-function agentSettings(form, preset, providers, detected) {
+// Discovery belongs to the open form only. Launch settings can change while
+// the agent is answering. Never apply a response to a later draft or preset.
+function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras, auth, timeout}) {
+  const check = el('button', 'Check agent', 'btn btn-secondary btn-sm');
+  check.type = 'button';
+  const bar = el('div', undefined, 'row-wrap');
+  bar.append(check, el('span', 'Optional. Find models and sign-in methods.', 'field-hint'));
+  const box = el('div', undefined, 'stack agent-discovery');
+  const status = el('p');
+  status.setAttribute('role', 'status');
+  const choices = el('div', undefined, 'stack');
+  const warning = el('p', 'Some chosen models were not listed. Verify their IDs before saving.', 'alert-warning');
+  warning.hidden = true;
+  box.append(bar, status, choices, warning);
+  const picked = el('div', undefined, 'row-wrap picked-models');
+  const additions = new Set();
+  let revision = 0;
+  let refresh = () => {};
+
+  function invalidate() {
+    revision++;
+    if (!status.textContent) return;
+    choices.replaceChildren();
+    warning.hidden = true;
+    refresh = () => {};
+    status.className = 'field-hint';
+    status.textContent = 'Launch settings changed. Check again for current options.';
+  }
+  launch.addEventListener('input', invalidate);
+  timeout.addEventListener('input', invalidate);
+  model.addEventListener('input', () => refresh());
+  extras.addEventListener('input', () => refresh());
+
+  function action(label, apply) {
+    const button = el('button', label, 'btn btn-secondary btn-sm');
+    button.type = 'button';
+    button.addEventListener('click', apply);
+    return button;
+  }
+  function renderPicked() {
+    picked.replaceChildren();
+    for (const id of additions) {
+      const remove = action(id + ' ×', () => {
+        additions.delete(id);
+        renderPicked();
+        refresh();
+        extras.focus();
+      });
+      remove.setAttribute('aria-label', 'Remove model ' + id);
+      picked.append(remove);
+    }
+  }
+  function render(result) {
+    status.className = result.ok ? 'alert-success' : 'alert-error';
+    status.textContent = result.message || 'Unable to check this agent.';
+    const methods = [...new Set(result.auth_methods || [])];
+    const models = result.ok ? [...new Set(result.models || [])] : [];
+    if (methods.length) {
+      const row = el('div', undefined, 'row-wrap');
+      row.append(el('strong', 'Sign-in methods', 'field-hint'));
+      for (const id of methods) {
+        const use = action('Use ' + id, () => {
+          auth.value = id;
+          auth.closest('details').open = true;
+          invalidate();
+          auth.focus();
+        });
+        if (auth.value.trim() === id) {
+          use.textContent = id + ' · Selected';
+          use.disabled = true;
+        }
+        row.append(use);
+      }
+      choices.append(row);
+    }
+    if (!result.ok) return;
+    if (!models.length) {
+      choices.append(el('p', 'This agent did not list selectable models. Leave both model fields blank to use its default.', 'field-hint'));
+    }
+    const list = el('select');
+    list.add(new Option('Choose a model…', ''));
+    for (const id of models) list.add(new Option(id, id));
+    const setDefault = action('Set default', () => {
+      model.value = list.value;
+      additions.delete(list.value);
+      renderPicked();
+      refresh();
+      list.focus();
+    });
+    const allow = action('Also allow', () => {
+      additions.add(list.value);
+      renderPicked();
+      refresh();
+      list.focus();
+    });
+    const idLabel = el('code');
+    if (models.length) {
+      const row = el('div', undefined, 'row-wrap');
+      row.append(formField('Advertised models', list), setDefault, allow);
+      choices.append(row, idLabel);
+      if (result.model) choices.append(el('small', 'Agent default on this check · ' + result.model, 'field-hint'));
+    }
+    refresh = () => {
+      const current = model.value.trim();
+      const allowed = new Set([current, ...extras.value.split(',').map(s => s.trim()), ...additions].filter(Boolean));
+      warning.hidden = [...allowed].every(id => models.includes(id));
+      setDefault.disabled = !list.value || current === list.value;
+      allow.disabled = !current || !list.value || allowed.has(list.value);
+      setDefault.textContent = list.value && current === list.value ? 'Default' : 'Set default';
+      allow.textContent = allowed.has(list.value) ? 'Allowed' : 'Also allow';
+      idLabel.textContent = list.value.length > 25 ? list.value : '';
+    };
+    list.addEventListener('change', refresh);
+    refresh();
+  }
+
+  check.addEventListener('click', async () => {
+    const invalid = launch.querySelector(':invalid') || (!timeout.validity.valid && timeout);
+    if (invalid) return invalid.reportValidity();
+    const draft = revision;
+    let done;
+    try {
+      const profile = read();
+      const confirmed = await askConfirm({
+        title:'Start this agent to check its options?',
+        bodyNodes:review('', profile, true, true), confirmText:'Run check'
+      });
+      if (!confirmed || !check.isConnected || draft !== revision) return;
+      done = setBusy(check, true, 'Checking…');
+      submit.disabled = true;
+      choices.replaceChildren();
+      warning.hidden = true;
+      refresh = () => {};
+      status.className = 'field-hint';
+      status.textContent = 'Opening an ACP session…';
+      const result = await ownerCall('discover_agent', {profile, confirm:true});
+      if (check.isConnected && draft === revision) render(result);
+    } catch (error) {
+      if (check.isConnected && draft === revision) render({ok:false, message:error.message});
+    } finally {
+      if (done && check.isConnected) {
+        done();
+        submit.disabled = false;
+        if (draft === revision) box.scrollIntoView({block:'nearest'});
+      }
+    }
+  });
+  return {box, picked, additions};
+}
+
+function agentSettings(form, preset, ui, submit, detected) {
   const viaAcp = preset.kind === 'acp';
+  const providers = ui.state.hitch.providers || [];
   const guide = providers.find(p => p.kind === preset.kind)?.guide;
   const intro = el('div', undefined, 'connection-intro');
   intro.append(preset.icon ? makeIcon('/ui/assets/' + preset.icon + '.svg') : glyph('agents'),
     el('p', guide || (viaAcp ? 'Use an installed ACP agent.' : 'Use an API key for this profile.'), 'field-hint'));
   form.append(intro);
-  let command;
+  let launchSettings, picker;
   const home = textInput({placeholder: 'Absolute path or leave blank'});
   const auth = textInput({maxLength: 256, placeholder: 'Optional method ID'});
   const key = textInput({type: 'password', required: true});
   const cap = numeric(2048, 16, 64000);
+  const model = textInput({required: !viaAcp, placeholder: viaAcp ? 'Agent default' : 'Exact model ID', maxLength: 256});
+  const extras = textInput({placeholder: 'Separate model IDs with commas', maxLength: 25600});
+  const timeout = numeric(180, 1, 3600);
   if (viaAcp) {
-    command = executable(form, preset, detected);
+    const launch = el('div', undefined, 'stack');
+    const command = executable(launch, preset, detected);
     const login = group('Sign-in options');
     if (preset.signIn) login.fields.append(el('p', preset.signIn, 'field-hint'));
     login.fields.append(
       formField('Profile home', home, 'Use a dedicated folder already signed in to this agent. Leave blank for a temporary home.'),
       formField('Authentication method', auth, 'Use a non-interactive method ID advertised by the agent, if needed.')
     );
-    form.append(login.box);
+    launch.append(login.box);
+    launchSettings = () => ({kind:'acp', ...command(), home:home.value.trim(),
+      auth_method:auth.value.trim(), timeout:timeout.valueAsNumber});
+    picker = discovery(ui, launch, launchSettings, submit, {model, extras, auth, timeout});
+    form.append(launch, picker.box);
   } else {
     form.append(formField('API key', key, 'Use a dedicated key with spending limits on the provider account.'));
   }
-  const model = textInput({required: !viaAcp, placeholder: viaAcp ? 'Agent default' : 'Exact model ID', maxLength: 256});
-  const extras = textInput({placeholder: 'Separate model IDs with commas', maxLength: 25600});
-  const timeout = numeric(180, 1, 3600);
   form.append(
     formField('Default model', model, viaAcp
       ? 'Leave both model fields blank to use the agent default. Choose exact IDs supported by the agent.'
       : 'Enter a model ID available to this API key.'),
     formField('Other allowed models', extras, 'Optional. Apps with access to this profile may choose any of these models.')
   );
+  if (picker) form.append(picker.picked);
   if (!viaAcp) form.append(formField('Maximum output tokens', cap, 'Limits generated output per request. Other usage can also be billed.'));
   form.append(formField('Timeout in seconds', timeout));
   return () => {
-    const settings = {kind: preset.kind, model: model.value.trim(), timeout: timeout.valueAsNumber};
+    const settings = {model: model.value.trim()};
     const extraModels = extras.value.split(',').map(v => v.trim()).filter(Boolean);
+    if (picker) extraModels.push(...picker.additions);
     if (!settings.model && extraModels.length) throw new Error('Choose a default model before adding more model IDs.');
     settings.models = Array.from(new Set([settings.model, ...extraModels].filter(Boolean)));
-    if (viaAcp) return {...settings, ...command(), home: home.value.trim(), auth_method: auth.value.trim()};
-    return {...settings, api_key: key.value.trim(), max_output_tokens: cap.valueAsNumber};
+    if (settings.models.length > 100) throw new Error('Choose up to 100 models, including the default.');
+    if (viaAcp) return {...settings, ...launchSettings()};
+    return {...settings, kind:preset.kind, timeout:timeout.valueAsNumber, api_key:key.value.trim(), max_output_tokens:cap.valueAsNumber};
   };
 }
 
@@ -261,14 +426,14 @@ function pluginSettings(form) {
 
 // The confirmation renders the destination and launch command from the exact
 // submitted values. API keys, server tokens and environment values stay hidden.
-function review(label, config, isAgent) {
+function review(label, config, isAgent, checking = false) {
   const local = ['acp', 'stdio', 'local'].includes(config.kind);
   const details = el('dl', undefined, 'proposal-meta');
   function add(title, value) {
     if (value != null && value !== '') details.append(el('dt', title), el('dd', String(value)));
   }
   add('Connection', label);
-  add('Type', isAgent ? agentTypes[config.kind].title : toolTypes[config.kind].title);
+  add('Type', config.kind === 'acp' ? 'ACP agent' : isAgent ? agentTypes[config.kind].title : toolTypes[config.kind].title);
   if (local) {
     add('Executable', config.command);
     add('Arguments', JSON.stringify(config.args || []));
@@ -283,12 +448,12 @@ function review(label, config, isAgent) {
     add('URL', config.url);
     add('Credential', config.token ? 'Bearer token supplied' : 'None');
   }
-  if (isAgent) {
+  if (isAgent && !checking) {
     add('Default model', config.model || 'Agent default');
-    add('Models allowed', config.models.join(', '));
+    add('Models allowed', config.models.map(id => /[",]/.test(id) ? JSON.stringify(id) : id).join(', '));
     add('Output token cap', config.max_output_tokens);
   }
-  add('Timeout', (config.timeout ?? 60) + ' seconds');
+  add('Timeout', (checking ? Math.min(config.timeout, 30) : config.timeout ?? 60) + ' seconds');
   const nodes = [details];
   if (config.kind === 'local') {
     add('Description', config.description);
@@ -298,6 +463,10 @@ function review(label, config, isAgent) {
   }
   if (local) nodes.push(el('p', (config.kind === 'stdio' ? 'Hitch will start this program now. ' : '') +
     'This program runs with your user permissions. Even with a temporary home, it can access local files, tools and saved logins in the system keychain. Check the identity and trust the program before sharing.', 'alert-warning'));
+  if (checking) {
+    nodes.push(el('p', 'Hitch will open an ACP session. The agent may contact its provider and use the selected sign-in method. Hitch sends no prompt or tools and leaves this profile unsaved and private.', 'field-hint'));
+    return nodes;
+  }
   if (isAgent) nodes.push(el('p', 'Tasks may send data to the provider and incur charges. Check spending limits on the account before sharing this profile.', 'alert-warning'));
   if (config.kind === 'http') nodes.push(el('p', 'Hitch will contact this server now and send the supplied token, if any. Verify the address before connecting.', 'alert-warning'));
   nodes.push(el('p', 'You choose which apps can use this connection in App access.', 'field-hint'));
@@ -325,11 +494,12 @@ export function connectionForm(ui, role) {
   let read;
   function render() {
     fields.replaceChildren();
+    if (!submit.hasAttribute('aria-busy')) submit.disabled = false;
     error.hidden = true;
     const plugin = picker.value === 'plugin';
     nameField.hidden = plugin;
     label.disabled = plugin;
-    if (agent) read = agentSettings(fields, types[picker.value], state.hitch.providers || [], state.hitch.installed?.[picker.value]);
+    if (agent) read = agentSettings(fields, types[picker.value], ui, submit, state.hitch.installed?.[picker.value]);
     else read = plugin ? pluginSettings(fields) : toolSettings(fields, picker.value);
   }
   picker.addEventListener('change', render);
@@ -339,6 +509,7 @@ export function connectionForm(ui, role) {
   }, true);
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (submit.disabled) return;
     error.hidden = true;
     const restore = setBusy(submit, true, 'Reviewing…');
     try {

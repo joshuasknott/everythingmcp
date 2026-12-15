@@ -276,6 +276,15 @@ input[type=checkbox] { width: 1.06rem; height: 1.06rem; margin: 0; flex: none; a
 .connection-intro img, .connection-intro .glyph { width: 1.55rem; height: 1.55rem; flex: none; }
 .detected-path { display: flex; flex-wrap: wrap; align-items: center; gap: .42rem .72rem; }
 .detected-path code { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .78rem; }
+.agent-discovery, .picked-models { overflow-wrap: anywhere; }
+.agent-discovery { padding: .8rem; border-radius: .65rem; background: var(--paper); }
+.dialog-body .agent-discovery, .dialog-body .agent-discovery .stack { gap: .58rem; }
+.agent-discovery :is(p, code, .stack):empty, .picked-models:empty { display: none; }
+.agent-discovery .row-wrap:has(select) { align-items: end; }
+.agent-discovery .field { flex: 1 1 13rem; }
+.agent-discovery .field select { min-height: 2.2rem; padding-block: .36rem; font-size: .85rem; }
+.agent-discovery .btn, .picked-models .btn { white-space: pre-wrap; }
+.picked-models .btn { color: var(--blue); background: var(--wash); border-color: transparent; }
 .env-row { display: grid; gap: .48rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .env-rows > .btn { align-self: start; }
 @media (max-width: 680px) {

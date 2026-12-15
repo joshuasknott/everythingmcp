@@ -7,7 +7,7 @@ from . import agents, clients, registry, samples, tool_sources
 
 OPERATIONS = {
     'add_agent', 'probe_agent', 'remove_agent', 'add_source', 'probe_source', 'remove_source',
-    'set_access', 'demo_setup', 'task_decision',
+    'set_access', 'demo_setup', 'task_decision', 'discover_agent',
 }
 
 
@@ -75,8 +75,22 @@ def manage(runtime, operation, data, admin):
                     else 'MCP connection ready. Installed definitions match.')
     if store.demo:
         raise ValueError('External connections are disabled in demo mode')
-    label = registry.check_label(data['label'])
     _credentials(data, admin)
+    if operation == 'discover_agent':
+        # Probe the proposed launch settings without applying any model choice.
+        # In particular, an obsolete typed ID must not block rediscovery.
+        profile = data.get('profile')
+        if not isinstance(profile, dict) or profile.get('kind') != 'acp':
+            raise ValueError('Choose an ACP agent to check its available models')
+        config = agents.validate_profile({**profile, 'model': '', 'models': []})
+        result = agents.probe_profile(config)
+        # The adapter catches reflected secrets in replies. Also withhold a
+        # short variable (such as a PIN) returned verbatim as a selectable ID.
+        offered = {result.get('model'), *result.get('models', []), *result.get('auth_methods', [])}
+        if any(value and value in offered for value in config['env'].values()):
+            return dict(ok=False, message='The agent reflected a private value. Options withheld.')
+        return result
+    label = registry.check_label(data['label'])
     if operation == 'add_agent':
         config = agents.validate_profile(data['profile'])
         public = agents.public_profile(config)
