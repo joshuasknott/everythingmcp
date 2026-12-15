@@ -10,9 +10,15 @@ const agentTypes = {
   devin: {title: 'Devin', kind: 'acp', program: 'devin', arg: 'acp\n--process-model\nin-process', icon: 'devin',
     signIn: 'Use devin auth login in the dedicated profile first. Verify the account before sharing. Use a current Devin CLI for the in-process option.'},
   acp: {title: 'Other ACP agent', kind: 'acp'},
+  local_chat: {title: 'Local model', kind: 'local_chat'},
   openai: {title: 'OpenAI Responses', kind: 'openai'},
   anthropic: {title: 'Claude Messages', kind: 'anthropic', icon: 'claude'}
 };
+
+export function localEndpoint(port, path = '') {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return '';
+  return 'http://127.0.0.1:' + port + '/v1' + path;
+}
 
 const toolTypes = {
   http: {title: 'MCP over HTTP', guide: 'Use a Streamable HTTP server. Hitch will read its tool list after you confirm.'},
@@ -143,11 +149,12 @@ function executable(form, preset, detected) {
 
 // Discovery belongs to the open form only. Launch settings can change while
 // the agent is answering. Never apply a response to a later draft or preset.
-function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras, auth, timeout}) {
-  const check = el('button', 'Check agent', 'btn btn-secondary btn-sm');
+function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras, auth, timeout, localModel}) {
+  const check = el('button', localModel ? 'Check models' : 'Check agent', 'btn btn-secondary btn-sm');
   check.type = 'button';
   const bar = el('div', undefined, 'row-wrap');
-  bar.append(check, el('span', 'Optional. Find models and sign-in methods.', 'field-hint'));
+  bar.append(check, el('span', localModel ? 'Optional. List models without sending a prompt.'
+    : 'Optional. Find models and sign-in methods.', 'field-hint'));
   const box = el('div', undefined, 'stack agent-discovery');
   const status = el('p');
   status.setAttribute('role', 'status');
@@ -167,7 +174,8 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
     warning.hidden = true;
     refresh = () => {};
     status.className = 'field-hint';
-    status.textContent = 'Launch settings changed. Check again for current options.';
+    status.textContent = localModel ? 'Server settings changed. Check again for current models.'
+      : 'Launch settings changed. Check again for current options.';
   }
   launch.addEventListener('input', invalidate);
   timeout.addEventListener('input', invalidate);
@@ -198,7 +206,7 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
     status.textContent = result.message || 'Unable to check this agent.';
     const methods = [...new Set(result.auth_methods || [])];
     const models = result.ok ? [...new Set(result.models || [])] : [];
-    if (methods.length) {
+    if (!localModel && methods.length) {
       const row = el('div', undefined, 'row-wrap');
       row.append(el('strong', 'Sign-in methods', 'field-hint'));
       for (const id of methods) {
@@ -218,7 +226,8 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
     }
     if (!result.ok) return;
     if (!models.length) {
-      choices.append(el('p', 'This agent did not list selectable models. Leave both model fields blank to use its default.', 'field-hint'));
+      choices.append(el('p', localModel ? 'No selectable models. Load a model with a simple ID, then check again.'
+        : 'This agent did not list selectable models. Leave both model fields blank to use its default.', 'field-hint'));
     }
     const list = el('select');
     list.add(new Option('Choose a model…', ''));
@@ -265,7 +274,7 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
     try {
       const profile = read();
       const confirmed = await askConfirm({
-        title:'Start this agent to check its options?',
+        title:localModel ? 'Check models on this local server?' : 'Start this agent to check its options?',
         bodyNodes:review('', profile, true, true), confirmText:'Run check'
       });
       if (!confirmed || !check.isConnected || draft !== revision) return;
@@ -275,7 +284,7 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
       warning.hidden = true;
       refresh = () => {};
       status.className = 'field-hint';
-      status.textContent = 'Opening an ACP session…';
+      status.textContent = localModel ? 'Checking the local server…' : 'Opening an ACP session…';
       const result = await ownerCall('discover_agent', {profile, confirm:true});
       if (check.isConnected && draft === revision) render(result);
     } catch (error) {
@@ -293,22 +302,33 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
 
 function agentSettings(form, preset, ui, submit, detected) {
   const viaAcp = preset.kind === 'acp';
+  const localModel = preset.kind === 'local_chat';
   const providers = ui.state.hitch.providers || [];
-  const guide = providers.find(p => p.kind === preset.kind)?.guide;
+  const guide = localModel ? 'Use a trusted llama.cpp-compatible server on this computer. Local servers can forward prompts to other services.'
+    : providers.find(p => p.kind === preset.kind)?.guide;
   const intro = el('div', undefined, 'connection-intro');
-  intro.append(preset.icon ? makeIcon('/ui/assets/' + preset.icon + '.svg') : glyph('agents'),
+  intro.append(preset.icon ? makeIcon('/ui/assets/' + preset.icon + '.svg') : glyph(localModel ? 'laptop' : 'agents'),
     el('p', guide || (viaAcp ? 'Use an installed ACP agent.' : 'Use an API key for this profile.'), 'field-hint'));
   form.append(intro);
   let launchSettings, picker;
   const home = textInput({placeholder: 'Absolute path or leave blank'});
   const auth = textInput({maxLength: 256, placeholder: 'Optional method ID'});
-  const key = textInput({type: 'password', required: true});
+  const key = textInput({type: 'password', required: !localModel});
   const cap = numeric(2048, 16, 64000);
   const model = textInput({required: !viaAcp, placeholder: viaAcp ? 'Agent default' : 'Exact model ID', maxLength: 256});
   const extras = textInput({placeholder: 'Separate model IDs with commas', maxLength: 25600});
   const timeout = numeric(180, 1, 3600);
-  if (viaAcp) {
-    const launch = el('div', undefined, 'stack');
+  const launch = el('div', undefined, 'stack');
+  if (localModel) {
+    const port = numeric(8080, 1024, 65535);
+    const portField = formField('Server port', port, localEndpoint(port.valueAsNumber));
+    const destination = portField.querySelector('small');
+    port.addEventListener('input', () => {
+      destination.textContent = localEndpoint(port.valueAsNumber) || 'Use a port from 1024 to 65535.';
+    });
+    launch.append(portField, formField('Local API key', key, 'Optional. Use a key dedicated to this local server. Keep cloud provider keys out of this field.'));
+    launchSettings = () => ({kind:'local_chat', port:port.valueAsNumber, api_key:key.value.trim(), timeout:timeout.valueAsNumber});
+  } else if (viaAcp) {
     const command = executable(launch, preset, detected);
     const login = group('Sign-in options');
     if (preset.signIn) login.fields.append(el('p', preset.signIn, 'field-hint'));
@@ -319,7 +339,9 @@ function agentSettings(form, preset, ui, submit, detected) {
     launch.append(login.box);
     launchSettings = () => ({kind:'acp', ...command(), home:home.value.trim(),
       auth_method:auth.value.trim(), timeout:timeout.valueAsNumber});
-    picker = discovery(ui, launch, launchSettings, submit, {model, extras, auth, timeout});
+  }
+  if (launchSettings) {
+    picker = discovery(ui, launch, launchSettings, submit, {model, extras, auth, timeout, localModel});
     form.append(launch, picker.box);
   } else {
     form.append(formField('API key', key, 'Use a dedicated key with spending limits on the provider account.'));
@@ -327,11 +349,13 @@ function agentSettings(form, preset, ui, submit, detected) {
   form.append(
     formField('Default model', model, viaAcp
       ? 'Leave both model fields blank to use the agent default. Choose exact IDs supported by the agent.'
+      : localModel ? 'Choose an advertised ID or enter it here. For a model path, start llama.cpp with a simple --alias.'
       : 'Enter a model ID available to this API key.'),
     formField('Other allowed models', extras, 'Optional. Apps with access to this profile may choose any of these models.')
   );
   if (picker) form.append(picker.picked);
-  if (!viaAcp) form.append(formField('Maximum output tokens', cap, 'Limits generated output per request. Other usage can also be billed.'));
+  if (!viaAcp) form.append(formField('Maximum output tokens', cap, localModel
+    ? 'Limits generated output per request.' : 'Limits generated output per request. Other usage can also be billed.'));
   form.append(formField('Timeout in seconds', timeout));
   return () => {
     const settings = {model: model.value.trim()};
@@ -341,6 +365,12 @@ function agentSettings(form, preset, ui, submit, detected) {
     settings.models = Array.from(new Set([settings.model, ...extraModels].filter(Boolean)));
     if (settings.models.length > 100) throw new Error('Choose up to 100 models, including the default.');
     if (viaAcp) return {...settings, ...launchSettings()};
+    if (localModel) {
+      if (!settings.model || settings.models.some(id => !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}$/.test(id))) {
+        throw new Error('Use a simple model ID starting with a letter or number. Set --alias in llama.cpp if the server reports a file path.');
+      }
+      return {...settings, ...launchSettings(), max_output_tokens:cap.valueAsNumber};
+    }
     return {...settings, kind:preset.kind, timeout:timeout.valueAsNumber, api_key:key.value.trim(), max_output_tokens:cap.valueAsNumber};
   };
 }
@@ -429,6 +459,7 @@ function pluginSettings(form) {
 // submitted values. API keys, server tokens and environment values stay hidden.
 function review(label, config, isAgent, checking = false) {
   const local = ['acp', 'stdio', 'local'].includes(config.kind);
+  const localModel = isAgent && config.kind === 'local_chat';
   const details = el('dl', undefined, 'proposal-meta');
   function add(title, value) {
     if (value != null && value !== '') details.append(el('dt', title), el('dd', String(value)));
@@ -445,6 +476,10 @@ function review(label, config, isAgent, checking = false) {
     }
     add('Variables', Object.keys(config.env || {}).join(', '));
     if (config.kind === 'local') add('Tool', config.name);
+  } else if (localModel) {
+    add('Model check', localEndpoint(config.port, '/models'));
+    if (!checking) add('Prompts', localEndpoint(config.port, '/chat/completions'));
+    add('Credential', config.api_key ? 'Local API key supplied' : 'None');
   } else if (!isAgent) {
     add('URL', config.url);
     add('Credential', config.token ? 'Bearer token supplied' : 'None');
@@ -456,6 +491,13 @@ function review(label, config, isAgent, checking = false) {
   }
   add('Timeout', (checking ? Math.min(config.timeout, 30) : config.timeout ?? 60) + ' seconds');
   const nodes = [details];
+  if (localModel) {
+    nodes.push(el('p', 'Check that you trust the service listening on this port. A local server can forward prompts to other services.', 'alert-warning'));
+    nodes.push(el('p', checking
+      ? 'Hitch will request the model list with the local key if supplied. No prompt is sent. This profile stays unsaved.'
+      : 'Saving keeps this profile private. Choose which apps can send requests in App access. This profile cannot use shared tools.', 'field-hint'));
+    return nodes;
+  }
   if (config.kind === 'local') {
     add('Description', config.description);
     const schema = el('details', undefined, 'tool-schema');

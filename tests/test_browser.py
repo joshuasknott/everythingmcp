@@ -50,6 +50,24 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         pass
 
 
+class _ModelListHandler(_CallbackHandler):
+    """Only synthetic model listings, never a generation or remote request."""
+    def do_GET(self):
+        authorized = self.headers.get('Authorization') == 'Bearer ' + self.server.key
+        self.server.calls.append((self.command, self.path, authorized))
+        content = {'data': [{'id': name} for name in ('tiny-test', 'deep-test', 'extra-test')]}
+        body = json.dumps(content if authorized else {'error': 'private response'}).encode()
+        self.send_response(200 if authorized else 401)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        self.server.calls.append((self.command, self.path, False))
+        self.send_error(405)
+
+
 def _resolve_chromium():
     executable = os.environ.get("EMCP_TEST_CHROMIUM") or next(
         (shutil.which(x) for x in ("chromium", "chromium-browser", "google-chrome") if shutil.which(x)),
@@ -1155,6 +1173,79 @@ class Browser(unittest.TestCase):
         expect(check).to_have_count(0)
         expect(form.get_by_label('API key')).to_be_visible()
         expect(form.get_by_role('button', name='Review connection')).to_be_enabled()
+        self._assert_no_browser_storage(page)
+
+    def test_local_model_profile_limited_to_reviewed_choices(self):
+        store, srv = self._start_server(demo=False, seed=False)
+        model_server = ThreadingHTTPServer(('127.0.0.1', 0), _ModelListHandler)
+        model_server.key, model_server.calls = 'local-fixture-only', []
+        self.addCleanup(model_server.server_close)
+        thread = Thread(target=model_server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(model_server.shutdown)
+        base = f'http://127.0.0.1:{model_server.server_port}/v1'
+        page = self._new_page()
+        page.goto(srv.base + '/#agents')
+        self._unlock_owner(page)
+        page.get_by_role('button', name='Add agent').click()
+        form = page.locator('#setup-dialog')
+        confirm = page.locator('#confirm-dialog')
+        form.get_by_label('Agent or provider', exact=True).select_option('local_chat')
+        form.get_by_label('Connection name').fill('Local writer')
+        port = form.get_by_label('Server port')
+        expect(port).to_have_value('8080')
+        port.fill(str(model_server.server_port))
+        expect(form).to_contain_text(base)
+        check = form.get_by_role('button', name='Check models')
+        check.click()
+        expect(confirm).to_contain_text(base + '/models')
+        self._confirm_dialog(page, 'Cancel')
+        self.assertEqual(model_server.calls, [])
+        check.click()
+        self._confirm_dialog(page, 'Run check')
+        expect(form.locator('.agent-discovery .alert-error')).to_be_visible()
+        expect(form).not_to_contain_text('private response')
+        expect(port).to_have_value(str(model_server.server_port))
+        self.assertEqual(model_server.calls, [('GET', '/v1/models', False)])
+        form.get_by_label('Local API key').fill(model_server.key)
+        self._assert_no_mobile_overflow(page)
+        check.click()
+        expect(confirm).to_contain_text(base + '/models')
+        expect(confirm).not_to_contain_text(model_server.key)
+        self._confirm_dialog(page, 'Run check')
+        models = form.get_by_label('Advertised models')
+        expect(models).to_have_value('')
+        default = form.get_by_label('Default model')
+        expect(default).to_have_value('')
+        self.assertTrue(default.evaluate('(field) => field.required'))
+        models.select_option('tiny-test')
+        form.get_by_role('button', name='Set default').click()
+        models.select_option('deep-test')
+        form.get_by_role('button', name='Also allow').click()
+        form.get_by_label('Maximum output tokens').fill('512')
+        form.get_by_role('button', name='Review connection').click()
+        expect(confirm).to_contain_text(base + '/models')
+        expect(confirm).to_contain_text(base + '/chat/completions')
+        expect(confirm).to_contain_text('tiny-test, deep-test')
+        expect(confirm).not_to_contain_text('extra-test')
+        expect(confirm).not_to_contain_text(model_server.key)
+        self._confirm_dialog(page, 'Add profile')
+        card = page.locator('#agent-list .connection')
+        for text in ('Local writer', 'Private', base, 'tiny-test', 'deep-test', '512 tokens', 'Unsupported'):
+            expect(card).to_contain_text(text)
+        expect(card).not_to_contain_text('extra-test')
+        expect(card).not_to_contain_text(model_server.key)
+        self.assertFalse(store.grants())
+        card.get_by_role('button', name='Check connection').click()
+        expect(confirm).to_contain_text(base + '/models')
+        expect(confirm).not_to_contain_text(model_server.key)
+        self._confirm_dialog(page, 'Run check')
+        expect(form).to_contain_text('extra-test')
+        expect(form).not_to_contain_text(model_server.key)
+        expect(card).not_to_contain_text('extra-test')
+        self.assertEqual(model_server.calls, [('GET', '/v1/models', False),
+                                             ('GET', '/v1/models', True), ('GET', '/v1/models', True)])
         self._assert_no_browser_storage(page)
 
     def test_consent_oauth_flow_and_mobile(self):

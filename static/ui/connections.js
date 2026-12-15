@@ -1,8 +1,8 @@
 import { byId, el, glyph, makeIcon, setBusy, asObject } from './dom.js';
-import { connectionForm } from './connection-forms.js';
+import { connectionForm, localEndpoint } from './connection-forms.js';
 
 const types = {
-  acp: 'ACP agent', anthropic: 'Claude Messages', openai: 'OpenAI Responses',
+  acp: 'ACP agent', anthropic: 'Claude Messages', openai: 'OpenAI Responses', local_chat: 'Local model',
   http: 'MCP over HTTP', stdio: 'MCP over stdio', local: 'Local command', demo: 'Simulation'
 };
 const demoProfiles = [
@@ -23,7 +23,7 @@ const exampleIcons = new Map([
 ]);
 export function agentIcon(agent) {
   const logo = agent.kind === 'anthropic' ? 'claude' : agent.kind === 'demo' ? exampleIcons.get(agent.label) : '';
-  return logo ? makeIcon('/ui/assets/' + logo + '.svg') : glyph('agents');
+  return logo ? makeIcon('/ui/assets/' + logo + '.svg') : glyph(agent.kind === 'local_chat' ? 'laptop' : 'agents');
 }
 
 export function setupDialog() {
@@ -77,9 +77,11 @@ function sharingState(ui, section, id) {
   return wrap;
 }
 
-function probeMessage(role, kind) {
+function probeMessage(role, {kind, port}) {
   if (kind === 'demo') return 'Check this example without contacting any services.';
   if (kind === 'acp') return 'This starts the local agent with its configured permissions and opens a session to check sign-in and advertised models. No prompt is sent.';
+  if (kind === 'local_chat') return 'Request ' + localEndpoint(port, '/models') +
+    ' with the saved local key if supplied. Confirm you trust the service on this port. No prompt is sent.';
   if (role === 'agent') return 'Contact the provider with the stored API key and check its model list. No text generation is requested.';
   if (kind === 'local') return 'Check that the executable is available. Hitch will not run it.';
   if (kind === 'http') return 'Contact the server with its configured credential and compare its tool definitions with the saved list.';
@@ -94,9 +96,13 @@ function actionsFor(ui, connection, role) {
   const exists = () => role === 'agent' ? state.hitch?.agents.some(p => p.id === id)
     : state.hitch?.tools.some(tool => tool.source_id === id);
   const probe = actionButton('Check connection', async button => {
+    if (kind === 'local_chat' && !localEndpoint(connection.port)) {
+      showNotice('The local server address is unavailable. Refresh Hitch and try again.', 'warn');
+      return;
+    }
     if (!await askConfirm({
       title: 'Check ' + label + '?',
-      bodyNodes: [el('p', probeMessage(role, kind))],
+      bodyNodes: [el('p', probeMessage(role, connection))],
       confirmText: 'Run check'
     }) || !exists()) return;
     const done = setBusy(button, true, 'Checking…');
@@ -152,6 +158,7 @@ function renderAgent(ui, agent) {
   }
   const defaults = agent.model || (agent.kind === 'acp' ? 'Agent default' : 'Provider default');
   add('Default model', defaults);
+  if (agent.kind === 'local_chat') add('Server', localEndpoint(agent.port) || 'Address unavailable');
   if (agent.timeout) add('Timeout', agent.timeout + ' seconds');
   if (agent.max_output_tokens) add('Output limit', agent.max_output_tokens + ' tokens per request');
   if (agent.supports_tools) {
