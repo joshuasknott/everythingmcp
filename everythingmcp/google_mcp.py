@@ -14,8 +14,8 @@ from .provider import ProviderError
 USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo'
 
 
-def google_identity(token):
-    """Resolve the Google account email via OIDC userinfo."""
+def google_identity(token, *, verified_subject=False):
+    """Resolve the Google email and, for Gmail reauthorization, its stable OIDC identity."""
     req = urllib.request.Request(
         USERINFO_URL,
         headers={
@@ -35,6 +35,12 @@ def google_identity(token):
         email = (data.get('email') or '').strip()
         if not email:
             raise ProviderError('Google account email unavailable; ensure email scope is granted')
+        if verified_subject:
+            subject = data.get('sub')
+            if (data.get('email_verified') is not True or not isinstance(subject,str)
+                    or not 1 <= len(subject) <= 255 or not subject.isascii() or not subject.isprintable()):
+                raise ProviderError('Google did not verify this account. Check the original sign-in and try again.')
+            return email, subject
         return email
     except ProviderError:
         raise

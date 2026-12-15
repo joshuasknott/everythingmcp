@@ -37,6 +37,10 @@ Account replies and comments require a write-enabled session, provider access, t
 
 ## Gmail read transport
 
+If a read-only Gmail sign-in expires, open **Accounts → Reconnect** beside that mailbox on the local desktop. Sign in with the same Google account, then retry the original search or read in your app. The account ID, label, app grants and label restrictions stay in place. **Disconnect** removes those links. Google describes the [seven-day refresh token lifetime](https://developers.google.com/identity/protocols/oauth2#expiration) for external projects in Testing that request Gmail access.
+
+Hitch checks the verified email and the [Google account identifier](https://developers.google.com/identity/openid-connect/openid-connect#obtainuserinfo) when saved. Older connections use the exact verified email on first renewal and then retain the account identifier inside encrypted storage. A different account, changed credential, missing refresh token or broader consent stops reconnection. This option applies only to read-only Gmail connections made through Google sign-in. It never adds sending rights.
+
 By default Hitch tries Google Workspace MCP. When that endpoint returns HTTP 403 on a new Gmail search or message read, Hitch tries the Gmail API with the same account and existing `gmail.readonly` consent. The Gmail API must be enabled for the Google project. This path uses only GET requests. If both services deny access, check project settings, consent and any administrator restrictions. A sign-in failure, timeout, quota error or rejected MCP tool request does not trigger a switch.
 
 Before starting the broker, you can set `HITCH_GMAIL_TRANSPORT` to `rest` for direct Gmail API reads, `mcp` for Workspace MCP only, or `auto` for the default. Restart a search after switching transports. Page tokens stay bound to the original service, account, grant and query. This setting does not change Drive, Calendar, sign-in or sending. The only Gmail send path remains the independently authorized Workspace MCP action. Hitch never retries a send over REST.

@@ -670,6 +670,11 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
             elif op=='oauth_start':
                 _require_fields(a,'provider','label')
                 data={'url':provider_oauth.start(a['provider'],a['label'],bool(a.get('write',False)))}
+            elif op=='oauth_reconnect':
+                if (not runtime.enabled or request.headers.get('origin')!=origin
+                        or set(a)!={'id','confirm'} or a.get('confirm') is not True):
+                    raise ValueError('Confirm the read-only Gmail account in local Hitch settings.')
+                data={'url':await run_in_threadpool(provider_oauth.reconnect,a['id'])}
             elif op=='connect_repository':
                 if (not runtime.enabled or request.headers.get('origin')!=origin
                         or a.get('confirm') is not True or a.get('write')):
@@ -765,7 +770,12 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                 msg='Authorization did not complete or this connection link expired. Return to Accounts and try again.'
             return _status_page('Account connection cancelled','Provider authorization failed','Account not connected',msg,actions,ok=False,status=400)
         try:
-            await run_in_threadpool(provider_oauth.finish,provider,request.query_params.get('state',''),request.query_params.get('code',''))
+            _,reconnected=await run_in_threadpool(provider_oauth.finish,provider,request.query_params.get('state',''),
+                                                  request.query_params.get('code',''),with_result=True)
+            if reconnected:
+                return _status_page('Gmail reconnected','Sign-in renewed','Gmail reconnected',
+                    'The original account is still read-only. Its app permissions and label restrictions are unchanged. '
+                    'Retry the read or search in your app.',actions,ok=True,status=200)
             return _status_page(
                 f'{provider_name} connected',
                 'Account connected',

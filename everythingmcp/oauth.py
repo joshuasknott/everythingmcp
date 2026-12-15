@@ -100,9 +100,25 @@ def scopes(provider,d,requested):
     return ['search','read']+(['reply'] if write in actual and write in {x.lower() if provider=='outlook' else x for x in requested} else [])
 def credential(d,old=None):
     return {'access_token':d['access_token'],'refresh_token':d.get('refresh_token') or (old or {}).get('refresh_token'),'expires':int(time.time())+int(d.get('expires_in',31536000))}
+
+def check_gmail_read_scopes(response):
+    # Google can replace the email alias with its canonical scope in token replies.
+    raw=response.get('scope')
+    granted=set(raw.split()) if isinstance(raw,str) else set()
+    if 'https://www.googleapis.com/auth/userinfo.email' in granted:
+        granted.remove('https://www.googleapis.com/auth/userinfo.email')
+        granted.add('email')
+    if granted!=set(CONFIG['gmail'][3]):
+        raise ProviderError('Google did not confirm the exact read-only Gmail scopes. Check consent and try again.')
+
 class OAuth:
     def __init__(self,store,origin): self.store=store; self.origin=origin; self.states={}; self.lock=threading.Lock()
     def start(self,provider,label,write):
+        return self._start(provider,label,write,None)
+    def reconnect(self,account_id):
+        target=self.store.gmail_target(account_id)
+        return self._start('gmail',target['label'],False,target)
+    def _start(self,provider,label,write,target):
         if not self.store.enabled(provider): raise ProviderError('Connector disabled by team policy')
         if self.store.demo: raise ProviderError('Live account connections are disabled in demo mode')
         if write and not self.store.live_writes: raise ProviderError('Live writes are disabled in read-only mode')
@@ -116,9 +132,10 @@ class OAuth:
         with self.lock:
             self.states={k:v for k,v in self.states.items() if v[0]>time.time()}
             if len(self.states)>=100: raise ProviderError('Too many pending connections')
-            self.states[state]=(time.time()+600,provider,label,write,verifier,requested,callback)
+            self.states[state]=(time.time()+600,provider,label,write,verifier,requested,callback,target)
         args={'client_id':cid,'redirect_uri':callback,'response_type':'code','state':state,'code_challenge':challenge,'code_challenge_method':'S256','scope':' '.join(requested)}
         if provider in ('gmail','gdrive','gcalendar'): args.update(access_type='offline',prompt='consent select_account')
+        if target: args.update(include_granted_scopes='false')
         if provider in ('outlook','onedrive','teams'): args.update(prompt='select_account')
         if provider=='github': args.update(prompt='select_account')
         return auth+'?'+urlencode(args)
@@ -129,12 +146,19 @@ class OAuth:
         with self.lock: entry=self.states.pop(state,None)
         if not entry or entry[0]<time.time() or entry[1]!=provider: return None
         return entry[2]
-    def finish(self,provider,state,code):
+    def finish(self,provider,state,code,*,with_result=False):
         if self.store.demo: raise ProviderError('Live account connections are disabled in demo mode')
         with self.lock: entry=self.states.pop(state,None)
         if not entry or entry[0]<time.time() or entry[1]!=provider or not code: raise ProviderError('Connection expired or invalid')
-        _,_,label,write,verifier,requested,callback=entry
+        _,_,label,write,verifier,requested,callback,target=entry
         if write and not self.store.live_writes: raise ProviderError('Live writes are disabled in read-only mode')
         d=exchange(provider,{'grant_type':'authorization_code','code':code,'redirect_uri':callback,'code_verifier':verifier})
         caps=scopes(provider,d,requested+(['comment'] if write else []))
-        return self.store.connect(provider,label,d['access_token'],write,credential(d),caps)
+        if target:
+            check_gmail_read_scopes(d)
+            if not isinstance(d.get('refresh_token'),str) or not d['refresh_token'].strip():
+                raise ProviderError('Google did not return a new offline sign-in. Reconnect and grant offline access.')
+            account=self.store.renew_gmail(target,credential(d))
+        else:
+            account=self.store.connect(provider,label,d['access_token'],write,credential(d),caps)
+        return (account,bool(target)) if with_result else account

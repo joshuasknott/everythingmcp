@@ -781,7 +781,27 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
               done();
             }
           }));
-          li.append(discBtn);
+          if (acct.can_reconnect && state.hitch?.enabled) {
+            const actions = el('div', undefined, 'gmail-actions');
+            const signIn = actionButton('Reconnect', async button => {
+              const ok = await askConfirm({
+                title: 'Reconnect ' + acct.label + '?',
+                bodyNodes: [
+                  el('p', 'Sign in to Google as ' + acct.identity + '. Hitch will replace the saved login only if Google verifies the same account.'),
+                  el('p', 'Gmail stays read-only. Apps keep their current permissions and label restrictions.', 'alert-info')
+                ],
+                confirmText: 'Continue with Google'
+              });
+              if (!ok || !state.ownerToken) return;
+              const done = setBusy(button, true, 'Connecting…');
+              try {
+                const response = await ownerCall('oauth_reconnect', {id:acct.id, confirm:true});
+                if (state.accounts.some(a => a.id === acct.id && a.identity === acct.identity)) location.assign(response.url);
+              } finally { done(); }
+            });
+            actions.append(signIn, discBtn);
+            li.append(actions);
+          } else li.append(discBtn);
         } else if (acct.custom) {
           const remBtn = el('button', 'Remove', 'btn btn-ghost btn-sm');
           remBtn.type = 'button';

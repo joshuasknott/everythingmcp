@@ -1,5 +1,5 @@
 import sqlite3, os, secrets, hashlib, json, pathlib, contextlib, time, threading
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from . import drafts
 from .adapters import ADAPTERS,CAPABILITIES,FIXTURES,ProviderError
 from .access import validate_policy, new_grant, decode_grant, allowed_item, search_result, sort_key
@@ -97,7 +97,12 @@ class Store:
             for id,provider,label,identity in [('demo-work-gmail','gmail','Work Gmail','work@example.test'),('demo-personal-gmail','gmail','Personal Gmail','personal@example.test'),('demo-gdrive','gdrive','Work Drive','work@example.test'),('demo-gcalendar','gcalendar','Work Calendar','work@example.test'),('demo-outlook','outlook','Work Outlook','work@outlook.example.test'),('demo-github','github','Work GitHub','demo-dev'),('demo-offline','outlook','Offline test account','offline@example.test')]:
                 c.execute('INSERT OR IGNORE INTO accounts VALUES(?,?,?,?,?,?,NULL)',(id,provider,label,identity,'demo',json.dumps(CAPABILITIES[provider])))
     def accounts(self,g=None):
-        with self.db() as c: rows=c.execute('SELECT id,provider,label,identity,mode,capabilities FROM accounts ORDER BY label').fetchall()
+        with self.db() as c:
+            rows=c.execute('SELECT id,provider,label,identity,mode,capabilities FROM accounts ORDER BY label').fetchall()
+            reconnect=set()
+            if g is None and not self.demo and self.team_policy is None:
+                for account in c.execute("SELECT id,capabilities,secret FROM accounts WHERE provider='gmail' AND mode='live'"):
+                    if self._gmail_login(account): reconnect.add(account['id'])
         result=[]
         for r in rows:
             if g is not None and r['id'] not in g['accounts']: continue
@@ -107,6 +112,7 @@ class Store:
                 caps=[op for op in caps if op in ('search','read')]
             item={**dict(r),'capabilities':caps}
             if g is not None: item['allowed_operations']=[cap for cap in caps if cap in g['permissions']]
+            elif r['id'] in reconnect: item['can_reconnect']=True
             result.append(item)
         return result
     def adapter(self,provider):
@@ -124,8 +130,53 @@ class Store:
         capabilities=caps if caps is not None else (CAPABILITIES[provider] if write else ['search','read'])
         if (write or (set(capabilities)&{'reply','comment'})) and not self.live_writes:
             raise Denied('Live writes are disabled in read-only mode')
-        identity=self.adapter(provider).identity(token)
+        if provider=='gmail' and oauth is not None and set(capabilities)=={'search','read'}:
+            from .google_mcp import google_identity
+            identity,subject=google_identity(token,verified_subject=True)
+            oauth={**oauth,'google_sub':subject}
+        else:
+            identity=self.adapter(provider).identity(token)
         return self._save_account(provider,label,identity,capabilities,oauth or {'access_token':token})
+    def _gmail_login(self,row):
+        if not row or set(json.loads(row['capabilities']))!={'search','read'} or not row['secret']:
+            return None
+        try:
+            data=json.loads(self.crypto.decrypt(row['secret']))
+        except (InvalidToken,ValueError):
+            return None
+        return data if isinstance(data,dict) and 'refresh_token' in data and 'expires' in data else None
+    def gmail_target(self,account_id):
+        if self.demo or self.team_policy is not None or not isinstance(account_id,str):
+            raise ProviderError('Open the live local installation to reconnect Gmail.')
+        with self.db() as db:
+            row=db.execute("SELECT * FROM accounts WHERE id=? AND provider='gmail' AND mode='live'",(account_id,)).fetchone()
+        if not self._gmail_login(row):
+            raise ProviderError('Choose a read-only Gmail account originally connected through Google sign-in.')
+        return dict(id=account_id,label=row['label'],identity=row['identity'],
+                    fingerprint=hashlib.sha256(row['secret']).digest())
+    def renew_gmail(self,target,login):
+        from .google_mcp import google_identity
+        account=target['id']
+        if self.demo or self.team_policy is not None:
+            raise ProviderError('Reconnection requires a local live account')
+        email,subject=google_identity(login['access_token'],verified_subject=True)
+        if email!=target['identity']:
+            raise ProviderError('Google returned a different account. Reconnect with the original address.')
+        # Serialize with token refresh. The account, permissions or credential
+        # may have changed while the provider's sign-in page was open.
+        with self.refresh_locks[hash(account) % len(self.refresh_locks)], self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute("SELECT * FROM accounts WHERE id=? AND provider='gmail' AND mode='live'",(account,)).fetchone()
+            old=self._gmail_login(row)
+            if (not old or row['identity']!=email or row['label']!=target['label']
+                    or hashlib.sha256(row['secret']).digest()!=target['fingerprint']):
+                raise ProviderError('The Gmail connection changed or was removed. Return to Accounts and check it again.')
+            if old.get('google_sub',subject)!=subject:
+                raise ProviderError('Google returned a different account. Use the original Google sign-in.')
+            encrypted=self.crypto.encrypt(json.dumps({**login,'google_sub':subject,'gmail_reconnected':True}).encode())
+            db.execute('UPDATE accounts SET secret=? WHERE id=?',(encrypted,account))
+            db.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES('owner',?,'reconnect','ok')",(account,))
+        return account
     def connect_repository(self,repository,label):
         from .github_cli import Repository
         if self.demo or self.team_policy is not None or not self.enabled('github'):
@@ -242,7 +293,7 @@ class Store:
     def _credential(self,a):
         from .oauth import exchange,credential
         with self.refresh_locks[hash(a['id']) % len(self.refresh_locks)]:
-            with self.db() as c: current=c.execute('SELECT secret FROM accounts WHERE id=?',(a['id'],)).fetchone()
+            with self.db() as c: current=c.execute('SELECT secret,capabilities FROM accounts WHERE id=?',(a['id'],)).fetchone()
             if current is None: raise Denied('Account disconnected')
             d=json.loads(self.crypto.decrypt(current['secret']))
             if a['provider']=='github' and set(d)=={'gh_repository'}:
@@ -252,8 +303,19 @@ class Store:
                 return Repository(d['gh_repository'],a['identity'])
             if d.get('expires',time.time()+120)<time.time()+60:
                 if not d.get('refresh_token'): raise ProviderError('Reconnect required')
-                new=credential(exchange(a['provider'],{'grant_type':'refresh_token','refresh_token':d['refresh_token']}),d)
-                if ADAPTERS[a['provider']].identity(new['access_token'])!=a['identity']: raise ProviderError('Refreshed account identity mismatch')
+                reply=exchange(a['provider'],{'grant_type':'refresh_token','refresh_token':d['refresh_token']})
+                new=credential(reply,d)
+                if a['provider']=='gmail' and set(json.loads(current['capabilities']))=={'search','read'}:
+                    from .google_mcp import google_identity
+                    from .oauth import check_gmail_read_scopes
+                    if d.get('gmail_reconnected') and 'scope' in reply: check_gmail_read_scopes(reply)
+                    identity,subject=google_identity(new['access_token'],verified_subject=True)
+                    if subject!=d.get('google_sub',subject): raise ProviderError('Refreshed Google account mismatch')
+                    new['google_sub']=subject
+                    if d.get('gmail_reconnected'): new['gmail_reconnected']=True
+                else:
+                    identity=ADAPTERS[a['provider']].identity(new['access_token'])
+                if identity!=a['identity']: raise ProviderError('Refreshed account identity mismatch')
                 with self.db() as c: c.execute('UPDATE accounts SET secret=? WHERE id=?',(self.crypto.encrypt(json.dumps(new).encode()),a['id']))
                 d=new
             return d['access_token']

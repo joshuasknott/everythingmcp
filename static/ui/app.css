@@ -247,6 +247,7 @@ input[type=checkbox] { width: 1.06rem; height: 1.06rem; margin: 0; flex: none; a
 .account-shared .glyph { width: .94rem; }
 .account-shared .row-wrap { gap: .12rem .65rem; }
 .account-tile .disconnect { justify-self: end; }
+.gmail-actions { display: flex; align-items: center; gap: .35rem; }
 .account-tile:focus, .grant-card:focus, [data-agent-id]:focus, [data-tool-id]:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Agents, provider profiles and tool sources */
@@ -581,6 +582,7 @@ dialog::backdrop { background: #111a3270; backdrop-filter: blur(2px); }
   .account-capabilities .field-hint { font-size: inherit; }
   .account-shared { grid-area: 3 / 1; flex-direction: row; flex-wrap: wrap; gap: .12rem .33rem; }
   .account-tile > button { grid-row: 2 / 4; grid-column: 2; justify-self: end; align-self: end; padding-inline: .4rem; }
+  .gmail-actions { grid-column: 1 / -1; margin-top: .3rem; flex-wrap: wrap; }
   .matrix-filters button { padding: .45rem .55rem; font-size: .8rem; }
   .access-matrix, .access-matrix tbody { display: block; }
   .access-matrix thead { display: none; }
