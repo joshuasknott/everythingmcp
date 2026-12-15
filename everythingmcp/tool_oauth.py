@@ -17,6 +17,10 @@ from . import registry
 from .mcp_auth import _PinnedHTTPSConnection, _is_public_ip
 from .tool_sources import ToolError
 
+# Zoom publishes resource metadata on the parent host. Trust only this
+# documented, fixed pair and check both the resource and the issuer below.
+ZOOM_MCP = 'https://mcp.zoom.us/mcp/zoom/streamable'
+ZOOM_METADATA = 'https://zoom.us/.well-known/oauth-protected-resource/mcp/zoom/streamable'
 CALLBACK = '/tools/oauth/callback'
 CLIENT_DOCUMENT = 'https://withhitch.vercel.app/oauth-client.json'
 DEFAULT_REDIRECT = 'http://127.0.0.1:8765' + CALLBACK
@@ -138,13 +142,16 @@ def discover(url, redirect, client_id='', scopes='', confidential=False):
     challenge = _challenge(header) if status in (401,403) else {}
     root = base + '/.well-known/oauth-protected-resource'
     metadata = challenge.get('resource_metadata')
-    if metadata and _endpoint(metadata, url)[:2] != p[:2]:
+    zoom = url == ZOOM_MCP and metadata == ZOOM_METADATA
+    if metadata and _endpoint(metadata, url)[:2] != p[:2] and not zoom:
         raise ToolError('The sign-in challenge names a different server.')
     info = _metadata([metadata] if metadata else [root + p.path.rstrip('/'), root], url)
     resource = info.get('resource')
     if resource not in (url,base,base+'/'):
         raise ToolError('This sign-in is for a different MCP resource.')
     issuers = _strings(info,'authorization_servers')
+    if zoom and (resource != ZOOM_MCP or issuers != ['https://zoom.us']):
+        raise ToolError('The Zoom metadata does not match the selected service.')
     if not issuers:
         raise ToolError('No authorization server advertised.')
     issuer = issuers[0]
@@ -298,7 +305,8 @@ class SourceAuth(httpx.Auth):
                 token = await asyncio.to_thread(_credential,self.store,self.source,token)
                 # An expired session can be rejected without an expiry hint.
                 # Replay only the MCP handshake and tool discovery, never a call.
-                if request.method == 'POST' and json.loads(request.content).get('method') in ('initialize','tools/list'):
+                if request.method == 'POST' and json.loads(request.content).get('method') in (
+                        'initialize','server/discover','tools/list','resources/list','prompts/list'):
                     self.used.add(token)
                     request.headers['Authorization'] = 'Bearer ' + token
                     response = yield request

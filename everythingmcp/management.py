@@ -10,7 +10,7 @@ OPERATIONS = {
     *api_tools.OPERATIONS, *mappings.OPERATIONS, 'events',
     'add_agent', 'probe_agent', 'remove_agent', 'add_source', 'probe_source', 'remove_source',
     'set_access', 'demo_setup', 'task_decision', 'discover_agent',
-    'agent_budget', 'set_agent_budget', 'connect_source_account', 'client_transfer', 'portable',
+    'agent_budget', 'set_agent_budget', 'connect_source_account', 'client_transfer', 'portable', 'connection_library',
 }
 
 
@@ -52,6 +52,7 @@ def snapshot(runtime):
     if not hasattr(runtime, 'installed'):
         runtime.installed = {} if runtime.store.demo else clients.installed_agents()
     return dict(enabled=True, configurable=not runtime.store.demo, installed=runtime.installed,
+                connection_library=bool(runtime.store.local_extensions and not runtime.store.demo),
                 events=events.summary(runtime.store) if runtime.store.local_extensions else None,
                 agents=list(profiles.values()),
                 tools=list(tools.values()), tool_signins=signins, tasks=runtime.owner_tasks(), providers=agents.CATALOG)
@@ -117,6 +118,9 @@ def manage(runtime, operation, data, admin):
     if store.demo:
         raise ValueError('External connections are disabled in demo mode')
     _credentials(data, admin)
+    if operation == 'connection_library':
+        from . import presets
+        return presets.catalogue(runtime)
     if operation in mappings.OPERATIONS:
         return mappings.manage(runtime, operation, data, admin)
     if operation == 'events':

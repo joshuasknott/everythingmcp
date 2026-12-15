@@ -456,7 +456,10 @@ class Browser(unittest.TestCase):
             expect(connect_dialog.get_by_role("button", name="Continue with Outlook")).to_be_disabled()
             expect(connect_dialog.locator('input[type="checkbox"]').first).to_be_disabled()
             connect_dialog.get_by_label("Connector category").select_option("Development")
-            expect(connect_dialog.locator(".readiness-option:visible")).to_have_count(3)
+            development = connect_dialog.locator('.readiness-option:visible')
+            expect(development).to_have_count(4)
+            self.assertEqual(set(development.evaluate_all('items => items.map(item => item.dataset.provider)')),
+                             {'github', 'gitlab', 'linear', 'bitbucket'})
             connect_dialog.get_by_label("Find a connector").fill("gitlab")
             expect(connect_dialog.locator(".readiness-option:visible")).to_have_count(1)
             expect(connect_dialog).to_contain_text("read_api")
