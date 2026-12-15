@@ -26,6 +26,8 @@ options = {
     'build_exe': {
         'packages': ['everythingmcp','uvicorn','mcp','pystray','keyring.backends',
                      'httpx','jsonschema_specifications','anyio','starlette','multipart',
+                     'psycopg','psycopg_binary','pymysql','pymongo','bson','dns','redis',
+                     'defusedxml','botocore','jmespath','yaml',
                      'python_multipart','pydantic','cryptography','certifi','httpcore'],
         'includes': ['win32com.client','pythoncom','win32api','pywintypes','win32timezone'] if windows else ['AppKit','Foundation','PyObjCTools.AppHelper'],
         'excludes': ['playwright', 'test', 'pytest', 'numpy', 'tkinter.test'],
