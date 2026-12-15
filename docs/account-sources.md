@@ -53,6 +53,22 @@ Each connection exposes one owner-selected projection. Apps can supply only sear
 
 Remote database connections use verified TLS by default. The only unencrypted option is a direct local service on `127.0.0.1`. URLs, multiple hosts, driver options and client-supplied queries are unsupported. Limit names to letters, digits and underscores, beginning with a letter or underscore. Reads return the first 100,000 characters of the chosen text or up to 100,001 bytes for Redis. The [isolated database workflow](../.github/workflows/database-accounts.yml) builds an installed package and runs it against four real services using generated, limited users on a disposable Linux runner.
 
+## Projects and conversations
+
+Use a dedicated credential with the narrowest available read permissions. Each connection checks the selected scope again on exact reads. Hitch filters bounded pages of visible text locally. Status changes or moved items can invalidate a search result.
+
+| Connector | Scope and setup |
+| --- | --- |
+| [Todoist](https://developer.todoist.com/api/v1/) | One project, active task names, descriptions and due dates. Use the current API’s project ID and a personal or OAuth access token. |
+| [Asana](https://developers.asana.com/reference/gettasksforproject) | One project by numeric ID. Tasks in multiple projects qualify only while they belong to that project. Names, notes, deadlines and links are available. |
+| [Trello](https://developer.atlassian.com/cloud/trello/guides/rest-api/authorization/) | One board by full or short ID, with its open cards, descriptions, deadlines and links. Use an API key and separate read token. |
+| [Jira Cloud](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/) | One project key, with issue titles, reporters and description text. The connector fixes the project filter to its verified numeric ID. |
+| [Confluence Cloud](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) | Current pages in one space by numeric ID. Text reads omit embedded media, attachments and comments. |
+| [Mattermost](https://docs.mattermost.com/api) | One regular team channel by 26-character ID. Public and private channels are supported. Direct messages and system posts are excluded. |
+| [Matrix](https://spec.matrix.org/latest/client-server-api/) | One joined, unencrypted room. Enter the homeserver URL, the room ID beginning with `!` and an access token. Text, notice and emote events are supported. Hitch never requests device or encryption keys. |
+
+For [Atlassian API tokens](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/), enter the site’s own HTTPS address ending in `.atlassian.net` and your Atlassian account email. Select **Scoped** for a token with scopes. Hitch discovers the site ID without your token and uses the official Atlassian gateway. Select **Classic** for a token authorized directly against the site.
+
 ## University
 
 Use a token issued by your institution for API access. Browser sessions, passwords and cookies do not work here. If your institution does not offer an approved API credential, leave the service disconnected. Enter the institution’s own HTTPS address and one numeric course ID. Choose a material type for this connection. To share assignments and course material separately, add the course twice. No grades, student submissions, uploads or attachment downloads are supported.
