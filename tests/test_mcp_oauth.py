@@ -11,7 +11,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import OAuthClientMetadata
 from starlette.testclient import TestClient
 from everythingmcp.server import create_app, MODERN, PREFIX
-from everythingmcp.store import Store
+from everythingmcp.store import Store, SCHEMA_VERSION
 from http_fixture import LiveServer
 
 REDIRECT='http://127.0.0.1:45454/callback'
@@ -257,7 +257,7 @@ class OAuthTests(unittest.TestCase):
         migrated=Store(str(path),key)
         self.assertEqual(migrated.auth('legacy-token')['accounts'],PERSONAL)
         with migrated.db() as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],7)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],SCHEMA_VERSION)
             self.assertEqual(db.execute('SELECT count(*) FROM mcp_clients').fetchone()[0],0)
     def test_python_mcp_sdk_interoperability(self):
         class Storage:

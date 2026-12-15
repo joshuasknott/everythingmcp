@@ -1,5 +1,6 @@
 """Task-oriented tools available only to applications with matching grants."""
 from . import requests
+from .budgets import ROUTES
 from .store import Denied
 
 
@@ -27,7 +28,10 @@ TASKS = [
     ('start_agent', 'Start one task. Select the authorized profile, model and optional tools. Start separate '
                     'tasks to compare answers. Use from_tasks for follow-ups or handoffs of completed results. '
                     'This transmits the prompt and selected context and may cost money. Poll task_status.',
-     dict(agent_id=string('Agent profile from discover. Omit only to use a saved default.'),
+     dict(agent_id=string('Exact shared profile. Omit to use a saved default or an explicit route.'),
+          route=dict(type='string', enum=list(ROUTES),
+                     description='Only when the user asks for routing. Choose a route from discover instead of '
+                                 'agent_id and model. The selected profile always requires owner review.'),
           prompt=string('Task instructions. Do not copy sensitive data here. Use preview_share for excerpts.', 32000),
           model=string('Allowed model ID. Omit to use the saved default.'),
           tools=ids('Explicit subset of this agent’s authorized tool IDs for this turn only. None by default.'),

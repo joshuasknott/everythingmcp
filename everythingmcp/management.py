@@ -8,6 +8,7 @@ from . import agents, clients, registry, samples, tool_sources
 OPERATIONS = {
     'add_agent', 'probe_agent', 'remove_agent', 'add_source', 'probe_source', 'remove_source',
     'set_access', 'demo_setup', 'task_decision', 'discover_agent',
+    'agent_budget', 'set_agent_budget',
 }
 
 
@@ -44,6 +45,9 @@ def manage(runtime, operation, data, admin):
     if not runtime.enabled:
         raise ValueError('Open your local Hitch service to manage agents and tools')
     store = runtime.store
+    if operation in ('agent_budget','set_agent_budget'):
+        from . import budgets
+        return budgets.manage(store, data, save=operation == 'set_agent_budget')
     if operation == 'demo_setup':
         return samples.setup(store)
     if operation == 'task_decision':

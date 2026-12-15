@@ -8,7 +8,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from . import agents, registry, requests, samples, tool_sources
+from . import agents, budgets, registry, requests, samples, tool_sources
 from .registry import key, open_data, seal, encode
 from .store import Denied, digest
 
@@ -142,6 +142,7 @@ class Runtime:
                         db.execute("""UPDATE hitch_tasks SET state='expired',updated_at=unixepoch()
                                       WHERE state='awaiting_approval' AND review_until<=unixepoch()""")
                     if cycles % 240 == 0:
+                        db.execute("DELETE FROM hitch_usage WHERE started < unixepoch('now','start of month','-5 months')")
                         for table in ('hitch_tasks','hitch_previews','hitch_receipts','hitch_retired'):
                             db.execute(f"""DELETE FROM {table} WHERE expires<=unixepoch()
                                 OR grant_id NOT IN (SELECT id FROM active_grants)""")
@@ -156,6 +157,10 @@ class Runtime:
         if row['kind'] == 'agent':
             result.update(provider=data['provider'], tools=data['tool_names'],
                           from_tasks=[h['id'] for h in data.get('handoffs', [])])
+            if data.get('routing'):
+                result['routing'] = data['routing']
+            if owner and budgets.owner_estimate(data) is not None:
+                result['estimate_usd'] = budgets.owner_estimate(data)
         if data.get('retry_of'):
             result['retry_of'] = data['retry_of']
         if row['state'] == 'awaiting_approval':
@@ -254,7 +259,12 @@ class Runtime:
                     raise Denied('Task access was removed')
                 payload = open_data(self.store, 'task:'+retry, old['payload'])
                 payload['retry_of'] = retry
+                if kind == 'agent':
+                    agent = registry.catalog(db)[0][target]
+                    payload['quote'] = budgets.quote(db, agent, requests.message(payload))
                 permission = 'ask'
+            elif kind == 'agent' and 'route' in args:
+                target, label, model, payload, permission = requests.choose(self.store, db, grant, args)
             else:
                 target, label, model, payload, permission = requests.prepare(self.store, db, grant, kind, args)
             count = db.execute(f"""SELECT COUNT(*) FROM hitch_tasks WHERE state IN {BUSY_SQL}
@@ -340,7 +350,9 @@ class Runtime:
                 config = registry.profile(self.store, db, source)
                 if (config['kind'] == 'demo') != self.store.demo:
                     raise Denied('Connection unavailable in this mode')
-                tools = registry.catalog(db)[1]
+                profiles, tools = registry.catalog(db)
+                if row['kind'] == 'agent':
+                    policy = budgets.reserve(db, task_id, profiles[target], requests.message(data), data.get('quote'))
                 transition(db, row, 'running')
 
             def emit(kind, detail):
@@ -366,10 +378,10 @@ class Runtime:
                                               emit=emit, cancel=cancel, mcp_servers=servers)
             if len(encode(result).encode()) > 600_000:
                 raise tool_sources.ToolError('Result too large. Narrow the request.')
-            self._finish(task_id, 'completed', result, cancel)
+            self._finish(task_id, 'completed', result, cancel, policy if row['kind']=='agent' else None)
         except (Denied, agents.AgentCancelled):
             self._finish(task_id, 'cancelled', None, cancel)
-        except (agents.AgentError, tool_sources.ToolError) as exc:
+        except (agents.AgentError, tool_sources.ToolError, budgets.Limit) as exc:
             self._finish(task_id, 'failed', {'error':str(exc)[:500]}, cancel)
         except Exception:
             self._finish(task_id, 'failed', {'error':'Connection failed. Check its settings, sign-in and availability.'}, cancel)
@@ -377,9 +389,11 @@ class Runtime:
             with self.lock:
                 self.active.pop(task_id, None)
 
-    def _finish(self, task_id, state, data, cancel):
+    def _finish(self, task_id, state, data, cancel, policy=None):
         with self.store.db() as db:
             db.execute('BEGIN IMMEDIATE')
+            if policy is not None:
+                budgets.settle(db, task_id, policy, data)
             try:
                 row = find_task(db, task_id)
             except Denied:
