@@ -124,10 +124,11 @@ function detectedPath(detected, command, args) {
   return area;
 }
 
-function executable(form, preset, detected) {
+function executable(form, preset, detected, initial = {}) {
   const command = textInput({required: true, placeholder: 'Absolute path to the executable'});
   const args = lines('One argument per line', 2);
-  args.value = preset?.arg || '';
+  command.value = initial.command || '';
+  args.value = initial.args?.join('\n') ?? preset?.arg ?? '';
   const cwd = textInput({placeholder: 'Absolute path or leave blank'});
   const env = variables();
   const process = group('Working folder and environment');
@@ -307,7 +308,7 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
   return {box, picked, additions};
 }
 
-function agentSettings(form, preset, ui, submit, detected) {
+function agentSettings(form, preset, ui, submit, detected, initial = {}) {
   const offline = preset.kind === 'docker_acp';
   const viaAcp = preset.kind === 'acp' || offline;
   const localModel = preset.kind === 'local_chat';
@@ -333,7 +334,7 @@ function agentSettings(form, preset, ui, submit, detected) {
   const cap = numeric(2048, 16, 64000);
   const model = textInput({required: !viaAcp, placeholder: viaAcp ? 'Agent default' : 'Exact model ID', maxLength: 256});
   const extras = textInput({placeholder: 'Separate model IDs with commas', maxLength: 25600});
-  const timeout = numeric(180, 1, 3600);
+  const timeout = numeric(initial.timeout ?? 180, 1, 3600);
   const launch = el('div', undefined, 'stack');
   if (localModel) {
     const port = numeric(8080, 1024, 65535);
@@ -351,7 +352,7 @@ function agentSettings(form, preset, ui, submit, detected) {
       formField('Pinned image', image, 'Use a full image ID or repository@sha256 digest already on this computer. Hitch never pulls images.'));
     launchSettings = () => ({kind:'docker_acp', command:command.value.trim(), image:image.value.trim(), timeout:timeout.valueAsNumber});
   } else if (viaAcp) {
-    const command = executable(launch, preset, detected);
+    const command = executable(launch, preset, detected, initial);
     const login = group('Sign-in options');
     login.box.classList.add('agent-login');
     if (preset.signIn) login.fields.append(el('p', preset.signIn, 'field-hint'));
@@ -405,8 +406,9 @@ function parse(text, description) {
   return data;
 }
 
-function toolSettings(form, kind) {
+function toolSettings(form, kind, initial = {}) {
   const url = textInput({type:'url', required:true, placeholder:'https://example.org/mcp'});
+  url.value = initial.url || '';
   const access = el('select');
   const client = textInput({maxLength:2048, placeholder:'Automatic when supported'});
   const secret = textInput({type:'password', maxLength:4096});
@@ -415,7 +417,7 @@ function toolSettings(form, kind) {
   const name = textInput({required: true, maxLength:128});
   const description = textInput({maxLength:8192});
   const schema = lines('JSON Schema with type object', 5);
-  const timeout = numeric(60, 1, 600);
+  const timeout = numeric(initial.timeout ?? 60, 1, 600);
   let command;
   form.append(el('p', toolTypes[kind].guide, 'field-hint'));
   if (kind === 'http') {
@@ -440,7 +442,7 @@ function toolSettings(form, kind) {
     form.append(formField('Server URL', url, 'HTTPS or local loopback HTTP. Leave credentials, query strings and fragments out of the URL.'),
       formField('Server access', access), manual, options.box);
   } else {
-    command = executable(form);
+    command = executable(form, null, null, initial);
     if (kind === 'local') {
       schema.value = JSON.stringify({type:'object', properties:{}, additionalProperties:false}, null, 2);
       schema.required = true;
@@ -582,7 +584,20 @@ function review(label, config, isAgent, checking = false) {
   return nodes;
 }
 
-export function connectionForm(ui, role, preset = '') {
+// Prefill only visible, editable fields. Sign-in, launch and saving still
+// require the ordinary review. Never carry a draft over to another preset.
+function initialFields(values) {
+  const fields = {};
+  const line = value => typeof value === 'string' && !/[\r\n\0]/.test(value);
+  for (const key of ['command', 'url', 'label']) {
+    if (line(values?.[key])) fields[key] = values[key];
+  }
+  if (Array.isArray(values?.args) && values.args.every(line)) fields.args = values.args;
+  if (Number.isInteger(values?.timeout)) fields.timeout = values.timeout;
+  return fields;
+}
+
+export function connectionForm(ui, role, preset = '', prefill = {}) {
   const {state, ownerCall, askConfirm, refreshOwnerData, showNotice, closeSetup} = ui;
   const agent = role === 'agent';
   const types = agent ? agentTypes : toolTypes;
@@ -594,6 +609,8 @@ export function connectionForm(ui, role, preset = '') {
   }
   if (Object.hasOwn(types, preset)) picker.value = preset;
   const label = textInput({required:true, placeholder:agent ? 'e.g. Work reviewer' : 'e.g. Test browser', maxLength:80});
+  let initial = picker.value === preset ? initialFields(prefill) : {};
+  label.value = initial.label || '';
   const nameField = formField('Connection name', label, 'Choose a name that identifies this account or profile in your app.');
   const fields = el('div', undefined, 'stack');
   const error = el('div', undefined, 'alert-error');
@@ -609,8 +626,9 @@ export function connectionForm(ui, role, preset = '') {
     const plugin = picker.value === 'plugin';
     nameField.hidden = plugin;
     label.disabled = plugin;
-    if (agent) read = agentSettings(fields, types[picker.value], ui, submit, state.hitch.installed?.[picker.value]);
-    else read = plugin ? pluginSettings(fields) : toolSettings(fields, picker.value);
+    if (agent) read = agentSettings(fields, types[picker.value], ui, submit, state.hitch.installed?.[picker.value], initial);
+    else read = plugin ? pluginSettings(fields) : toolSettings(fields, picker.value, initial);
+    initial = {};
   }
   picker.addEventListener('change', render);
   if (agent) {
@@ -625,7 +643,8 @@ export function connectionForm(ui, role, preset = '') {
     hint.setAttribute('role', 'status');
     options.append(header, choices, hint);
     form.prepend(options);
-    let suggested = false;
+    let suggested = !!initial.label;
+    options.hidden = Object.keys(initial).length > 0;
     label.addEventListener('input', () => { suggested = false; });
     // Choosing a shortcut replaces only the untouched launch form. A scan
     // that finishes after the user starts typing must never reset their work.
