@@ -17,4 +17,4 @@ The launcher can download code on any launch, particularly with temporary profil
 
 ## Checking the integration
 
-Run `python -m unittest discover -s tests -p "test_public_directories.py" -v` for isolated registry and trust tests and `python -m unittest discover -s tests -p "test_directory_setup.py" -v` for browser tests. Set `HITCH_TEST_PUBLIC_DIRECTORIES=1` to include read-only public searches for **codex** and **filesystem**. This check contacts both registries and does not install any package or contact any listed server.
+Run `python -m unittest discover -s tests -p "test_public_directories.py" -v` for isolated registry and trust tests and `python -m unittest discover -s tests -p "test_directory_setup.py" -v` for browser tests. Run `python -m scripts.check_public_catalogues --registries` separately for read-only public searches for **codex** and **filesystem**. This check contacts both registries and does not install any package or contact any listed server.

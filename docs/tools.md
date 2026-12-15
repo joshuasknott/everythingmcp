@@ -2,6 +2,8 @@
 
 A tool source is one connection. Each function it exposes can be shared separately. **Tools** lists names, descriptions, argument schemas and current access. [Account connectors](../CONNECTORS.md) instead give each identity a common search and read interface.
 
+Use the [connection library](connection-library.md) to prepare a draft or the [API builder](api-builder.md) for selected HTTP operations. You can also [map an installed read-only tool](tool-mappings.md) to a separate searchable account.
+
 ## Try a real remote MCP server
 
 1. In the live local utility, open **Tools → Add tool → Plugin manifest**. Open [microsoft-learn.json](../examples/microsoft-learn.json) or paste its contents. No credential is required for this [Microsoft Learn service](https://learn.microsoft.com/en-us/mcp-servers/reference/m/microsoftlearndocsmcpserver/).
@@ -14,16 +16,18 @@ For a local server choose **MCP over stdio**. Enter the absolute path to a trust
 
 For a remote server choose **MCP over HTTP** and supply the Streamable HTTP endpoint. Leave the token blank for public services. A manually supplied bearer token stays fixed until you replace the source. HTTPS is required except for HTTP on the IP loopback addresses `127.0.0.1` and `::1`. Credentials in URLs, query strings and fragments are refused.
 
+For a modern public server select **MCP 2026-07-28**. To import individual resources or prompts, expand **Resources and prompts** on a new stdio or HTTP connection. Existing connections remain tool-only. See [native MCP resources, prompts and modern HTTP](mcp-content.md) for direct client methods, access rules and the Shop example.
+
 ## Sign in to a protected MCP service
 
 1. In a local live installation open **Tools → Add tool → MCP over HTTP**. Give each login a distinct name, enter the service’s MCP endpoint and choose **Server access → Sign in with OAuth**. Your app’s grant to use Hitch remains separate.
-2. Select **Review connection → Check provider**. Hitch sends an anonymous initialization request and reads sign-in metadata. Review the issuer, token endpoint, registration method and requested scopes. Some providers request write access even to list their tools. Cancel if you do not intend to grant it. You can request specific space-separated scopes under **OAuth settings**. The provider may require additional scopes.
+2. Select **Review connection → Check provider**. Hitch sends an anonymous discovery request and reads sign-in metadata. Review the issuer, token endpoint, registration method and requested scopes. Some providers request write access even to list their tools. Cancel if you do not intend to grant it. You can request specific space-separated scopes under **OAuth settings**. The provider may require additional scopes.
 3. Select **Continue** to use the displayed client registration. Choose **Open provider sign-in**, select the intended provider account in the new tab and inspect its consent screen. Leave settings open. A sign-in expires after ten minutes. To stop before authorizing, use **Cancel sign-in**. If the provider has already replied, let the check finish.
 4. After sign-in Hitch reads the tool list. Review the definitions in **Tools**. All tools begin private. In **App access**, choose the apps and agents that can use individual tools. Consider **Ask every time** for sensitive inputs or tools that can make changes. Tools can write independently of the read-only setting for accounts.
 
 **Registration.** The default desktop callback is `http://127.0.0.1:8765/tools/oauth/callback`. Compatible providers can read [Hitch’s public client identity](https://withhitch.vercel.app/oauth-client.json). When that option is unavailable, the provider may allow dynamic registration. For a provider requiring pre-registration or a custom port, register the exact callback shown in **OAuth settings** and enter your client ID. Supply its secret only if the registration requires one. Check the issuer and token endpoint before approving. Hitch supports public clients, HTTP Basic and the client secret form field. Each sign-in binds credentials to the selected service and issuer.
 
-**Renewal.** Expand **OAuth** on the saved source to see the issuer, granted scopes and renewal availability. Access and refresh tokens and any registration secret are encrypted with the local connection key. Hitch refreshes access on demand when the provider issued a refresh token. An expired login without one needs a new connection. After a 401 Hitch can try the handshake or tool listing once more. It never replays a tool call. Check external state before submitting a new task.
+**Renewal.** Expand **OAuth** on the saved source to see the issuer, granted scopes and renewal availability. Access and refresh tokens and any registration secret are encrypted with the local connection key. Hitch refreshes access on demand when the provider issued a refresh token. An expired login without one needs a new connection. After a 401 Hitch can try the handshake or metadata listing once more. It never replays a tool call, resource read or prompt request. Check external state before submitting a new task.
 
 **Changing access.** To replace the account or add permissions, sign in under a new name, check its tools and share them explicitly. Existing apps gain no access automatically. **Remove** deletes the local connection and its credentials. Revoke the grant at the provider separately. If sign-in was approved but tool discovery failed, review the provider’s grants as well.
 

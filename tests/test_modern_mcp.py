@@ -1,7 +1,6 @@
-"""Modern public MCP binding with synthetic HTTP exchanges and opt-in Shop checks."""
+"""Modern public MCP binding with synthetic HTTP exchanges."""
 import base64
 import json
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
@@ -240,22 +239,3 @@ class ModernMCP(unittest.TestCase):
                 self.invoke(tool)
             self.assertNotIn(KEY, str(caught.exception))
             self.check_requests(['server/discover','tools/list','tools/call'])
-
-
-@unittest.skipUnless(os.getenv('HITCH_TEST_PUBLIC_SHOP') == '1', 'Public anonymous MCP check is opt-in')
-class LiveShop(unittest.TestCase):
-    def test_only_discover_and_list(self):
-        config = sources.validate_config(dict(kind='http', url=SHOP, modern=True, public_only=True, timeout=20))
-        original = modern.ModernSession._rpc
-        calls = []
-        async def read_only(session, method, *args, **kwargs):
-            if method not in ('server/discover', 'tools/list'):
-                raise AssertionError('Only anonymous discovery is allowed')
-            calls.append(method)
-            return await original(session, method, *args, **kwargs)
-        with patch.object(modern.ModernSession, '_rpc', read_only):
-            tools = sources.discover(config)['tools']
-        self.assertEqual(calls[0], 'server/discover')
-        self.assertIn('tools/list', calls)
-        self.assertTrue({'search_catalog'} <= {item['name'] for item in tools} <= modern.SHOP_READS)
-        self.assertTrue(all(t['read_only'] for t in tools))

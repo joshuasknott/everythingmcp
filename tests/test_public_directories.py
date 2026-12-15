@@ -1,6 +1,5 @@
 """Public registries are discovery only. Never run the listed software here."""
 import asyncio
-import os
 from pathlib import Path
 import sys
 import tempfile
@@ -163,12 +162,3 @@ class DirectoryTransport(unittest.TestCase):
             self.assertNotIn('authorization', request.headers)
             self.assertNotIn('cookie', request.headers)
         self.assertNotIn('public', str(seen[1].url))
-
-    @unittest.skipUnless(os.environ.get('HITCH_TEST_PUBLIC_DIRECTORIES') == '1',
-                         'Opt in to read the public registries')
-    def test_live_public_directory_reads_only(self):
-        runtime = SimpleNamespace(enabled=True, store=SimpleNamespace(demo=False))
-        for kind, query in (('acp', 'codex'), ('mcp', 'filesystem')):
-            result = directories.manage(runtime, 'search_directory', dict(kind=kind, query=query, confirm=True))
-            self.assertGreater(len(result['items']), 0)
-            self.assertTrue(all(row['id'] and row['version'] for row in result['items']))
