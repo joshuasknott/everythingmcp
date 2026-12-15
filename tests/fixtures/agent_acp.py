@@ -1,5 +1,6 @@
 """Synthetic ACP v1 agent for isolated tests. No model, vendor login or network setup."""
 import argparse
+from contextlib import asynccontextmanager
 import asyncio
 import hashlib
 import json
@@ -16,6 +17,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--name', default='Test agent')
 parser.add_argument('--model', action='append')
 parser.add_argument('--tool')
+parser.add_argument('--mcp-http', action='store_true', help='Advertise and require ACP MCP over HTTP')
 parser.add_argument('--tool-sequence', type=json.loads, help='Ordered [name, arguments] pairs on one bridge')
 parser.add_argument('--arguments', default='{}')
 parser.add_argument('--answer', default='Checked the report.')
@@ -56,15 +58,33 @@ def config():
                'options': [{'name': value, 'value': value} for value in models]}]}]
 
 
-async def invoke():
-    from mcp import ClientSession, StdioServerParameters
+@asynccontextmanager
+async def transport(server):
+    if args.mcp_http:
+        from mcp.client.streamable_http import streamable_http_client
+        import httpx
+        assert set(server)=={'type','name','url','headers'} and server['type']=='http'
+        assert server['url'].startswith('http://127.0.0.1:') and server['url'].endswith('/bridge/mcp')
+        headers={row['name']:row['value'] for row in server['headers']}
+        assert set(headers)=={'Authorization'} and headers['Authorization'].startswith('Bearer hbridge_')
+        log('mcp_http')
+        async with httpx.AsyncClient(headers=headers,trust_env=False,timeout=60) as http:
+            async with streamable_http_client(server['url'],http_client=http) as (reader,writer,_):
+                yield reader,writer
+        return
+    from mcp import StdioServerParameters
     from mcp.client.stdio import stdio_client
-    if len(servers) != 1:
-        raise RuntimeError('Expected one scoped MCP bridge')
-    server = servers[0]
     params = StdioServerParameters(command=server['command'], args=server['args'],
                                    env={e['name']: e['value'] for e in server['env']})
-    async with stdio_client(params) as (reader, writer):
+    async with stdio_client(params) as streams:
+        yield streams
+
+
+async def invoke():
+    from mcp import ClientSession
+    if len(servers) != 1:
+        raise RuntimeError('Expected one scoped MCP bridge')
+    async with transport(servers[0]) as (reader, writer):
         async with ClientSession(reader, writer) as client:
             await client.initialize()
             tools = (await client.list_tools()).tools
@@ -132,7 +152,7 @@ for line in sys.stdin:
             break
         if args.mode == 'stall':
             cancelled.wait(120)
-        send(id=ident, result={'protocolVersion': 1, 'agentCapabilities': {},
+        send(id=ident, result={'protocolVersion': 1, 'agentCapabilities': {'mcpCapabilities':{'http':True}} if args.mcp_http else {},
                                'agentInfo': {'name': args.name, 'version': '1.0'},
                                'authMethods': [{'id': 'devin-browser' if args.mode=='empty-options' else 'test-key', 'name': 'Test login'},
                                                {'id': 'terminal', 'type': 'terminal', 'name': 'Interactive'}]})

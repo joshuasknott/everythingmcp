@@ -207,6 +207,27 @@ def _models(response):
     return None, '', []
 
 
+def _session_servers(info, servers, emit):
+    """Expose only the current turn. Keep stdio for agents without HTTP support."""
+    capabilities = info.get('agentCapabilities')
+    mcp = capabilities.get('mcpCapabilities') if isinstance(capabilities, dict) else None
+    if not servers or not isinstance(mcp, dict) or mcp.get('http') is not True:
+        return list(servers)
+    selected = []
+    for server in servers:
+        # Only translate a Hitch-created task bridge. Never send a profile's
+        # environment, launch command or owner/client credentials over HTTP.
+        env = {item['name']:item['value'] for item in server.get('env', [])}
+        port, ticket = env.get('HITCH_BRIDGE_PORT', ''), env.get('HITCH_BRIDGE_TICKET', '')
+        if (server.get('name') != 'hitch' or not port.isdigit() or not 1 <= int(port) <= 65535
+                or not ticket.startswith('hbridge_') or not ticket.isascii() or not ticket.isprintable()):
+            raise AgentError('Could not prepare the delegated tool connection.')
+        selected.append(dict(type='http', name='hitch', url='http://127.0.0.1:'+port+'/bridge/mcp',
+                             headers=[dict(name='Authorization', value='Bearer '+ticket)]))
+    emit('progress', 'Connecting shared tools over local MCP HTTP')
+    return selected
+
+
 def _turn(channel, profile, cwd, prompt, servers):
     channel.emit('progress', 'Connecting to the ACP agent')
     info = channel.request('initialize', protocolVersion=1, clientCapabilities={},
@@ -220,7 +241,7 @@ def _turn(channel, profile, cwd, prompt, servers):
             if profile['auth_method'] not in methods:
                 raise AgentError('The agent did not offer this non-terminal authentication method')
             channel.request('authenticate', methodId=profile['auth_method'])
-        session = channel.request('session/new', cwd=str(cwd), mcpServers=list(servers))
+        session = channel.request('session/new', cwd=str(cwd), mcpServers=_session_servers(info, servers, channel.emit))
         if not valid_id(session.get('sessionId')):
             raise AgentError(_BAD_REPLY)
         channel.session = session['sessionId']

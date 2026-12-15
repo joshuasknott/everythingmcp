@@ -366,6 +366,8 @@ class Runtime:
                     raise Denied('Connection unavailable in this mode')
                 profiles, tools = registry.catalog(db)
                 if row['kind'] == 'agent':
+                    if any(i not in tools or tools[i].get('direct_only') for i in data['tools']):
+                        raise Denied('Tool is unavailable for delegation')
                     policy = budgets.reserve(db, task_id, profiles[target], requests.message(data), data.get('quote'))
                 transition(db, row, 'running')
 
@@ -440,9 +442,13 @@ class Runtime:
         exposed = {}
         for i in ids:
             spec = tools[i]
+            if spec.get('direct_only'):
+                raise Denied('Tool is unavailable for delegation')
             name = spec['name']
             if name in exposed:
                 name = name[:104] + '_' + i[:16]
+            if name in exposed:
+                raise Denied('Choose tools with distinct names')
             exposed[name] = spec
         if getattr(sys, 'frozen', False):
             cmd = str(Path(sys.executable).with_name('HitchBridge' + ('.exe' if sys.platform=='win32' else '')))
@@ -476,6 +482,8 @@ class Runtime:
             requests.permitted(db, grant)
             for tool in exposed.values():
                 self._parent(db, grant, parent, tool['id'])
+        if body['method'] == 'ping':
+            return {}
         if body['method'] == 'tools/list':
             return dict(tools=[dict(name=name, description=tool['description'], inputSchema=tool['input_schema'])
                                for name,tool in exposed.items()])

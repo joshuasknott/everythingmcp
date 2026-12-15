@@ -48,7 +48,8 @@ def profile(store, db, connection_id):
 
 def selected(db, access):
     agents, tools = catalog(db)
-    return ([dict(item, permission=access['agents'][i], tools=access.get('agent_tools', {}).get(i, []))
+    return ([dict(item, permission=access['agents'][i],
+                  tools=[t for t in access.get('agent_tools', {}).get(i, []) if t in tools and not tools[t].get('direct_only')])
              for i, item in agents.items() if i in access.get('agents', {})],
             [dict(item, permission=access['tools'][i]) for i, item in tools.items() if i in access.get('tools', {})])
 
@@ -84,6 +85,8 @@ def validate_access(db, access):
         if (not isinstance(ids, list) or not all(isinstance(x, str) for x in ids)
                 or not set(ids) <= tools.keys() or (ids and not available[agent].get('supports_tools'))):
             raise ValueError('Choose only shared tools for a compatible agent')
+        if any(installed[identity].get('direct_only') for identity in ids):
+            raise ValueError('This tool needs a direct, reviewed request from the app. Remove it from the agent’s tools.')
         if ids:
             pairs[agent] = sorted(set(ids))
     return dict(agents=agents, tools=tools, agent_tools=pairs, default_agent=default, default_model=model)

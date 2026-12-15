@@ -34,6 +34,11 @@ def snapshot(runtime):
         return dict(enabled=False, configurable=False, agents=[], tools=[], tasks=[])
     with runtime.store.db() as db:
         profiles, tools = registry.catalog(db)
+        skipped_tools = {}
+        for row in db.execute("SELECT id,public FROM hitch_connections WHERE role='source'"):
+            skipped = json.loads(row['public']).get('skipped')
+            if skipped:
+                skipped_tools[row['id']] = skipped
         signins = {}
         for source in {tool['source_id'] for tool in tools.values() if tool['kind'] == 'http'}:
             auth = registry.profile(runtime.store, db, source).get('oauth')
@@ -55,7 +60,7 @@ def snapshot(runtime):
                 connection_library=bool(runtime.store.local_extensions and not runtime.store.demo),
                 events=events.summary(runtime.store) if runtime.store.local_extensions else None,
                 agents=list(profiles.values()),
-                tools=list(tools.values()), tool_signins=signins, tasks=runtime.owner_tasks(), providers=agents.CATALOG)
+                tools=list(tools.values()), tool_signins=signins, skipped_tools=skipped_tools, tasks=runtime.owner_tasks(), providers=agents.CATALOG)
 
 
 def _credentials(value, admin):

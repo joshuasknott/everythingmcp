@@ -132,12 +132,13 @@ def prepare(store, db, grant, kind, args):
         spec = tools[target]
         arguments = args.get('arguments', {})
         validate_arguments(spec, arguments)
-        payload = dict(arguments=arguments, name=spec['name'], source_id=spec['source_id'])
+        name = spec.get('upstream_name') or spec['name']
+        payload = dict(arguments=arguments, name=name, source_id=spec['source_id'])
         permission='ask' if spec.get('requires_review') else access['tools'][target]
         if spec['kind'] in ('openapi','webhook'):
             payload.update(operation=spec['description'],destination=urlsplit(
                 source_profile(store,db,spec['source_id'])['base']).netloc)
-        return target, spec['label'] + ' / ' + spec['name'], '', payload, permission
+        return target, spec['label'] + ' / ' + name, '', payload, permission
     target = args.get('agent_id') or access.get('default_agent')
     if not target:
         raise ValueError('Ask which agent profile to use. Choose an agent_id from discover.')
@@ -149,7 +150,8 @@ def prepare(store, db, grant, kind, args):
     if model and model not in agent['models']:
         raise Denied('Choose an allowed model from discover')
     ids = args.get('tools', [])
-    if not set(ids) <= set(access.get('agent_tools', {}).get(target, [])):
+    if (not set(ids) <= set(access.get('agent_tools', {}).get(target, []))
+            or any(i not in tools or tools[i].get('direct_only') for i in ids)):
         raise Denied('Tool delegation is not enabled for this app and agent')
     if not args['prompt'].strip():
         raise ValueError('Provide a task for the agent')

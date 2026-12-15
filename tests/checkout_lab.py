@@ -155,6 +155,8 @@ class Lab:
                 continue
             args = ['-I',str(FIXTURES/'agent_acp.py'),'--name',name,'--answer',answer,'--wait',str(wait),
                     '--tool','first','--arguments','{"saved_card":true}']
+            if name == 'Antigravity':
+                args.append('--mcp-http')
             if installed:
                 args.append('--prompt-digest')
             connections[name] = dict(kind='acp',command=sys.executable, args=args, timeout=75, model='fixture-fast',
