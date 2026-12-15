@@ -62,7 +62,7 @@ class _Docker:
 
     def image(self, digest):
         details = self.control('image','inspect','--format',
-            '{{.Id}} {{.Os}} {{if .Config.Volumes}}volumes{{else}}clean{{end}}',digest)
+            '{{.Id}} {{.Os}} {{if index .Config "Volumes"}}volumes{{else}}clean{{end}}',digest)
         image, platform, volumes = details.split()
         if (not re.fullmatch('sha256:[0-9a-f]{64}',image) or platform!='linux' or volumes!='clean'
                 or digest.startswith('sha256:') and image!=digest):
