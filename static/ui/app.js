@@ -1101,6 +1101,40 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
 
       detailMount.append(oauthForm);
 
+      if (p.id === 'github' && readiness.github_cli) {
+        const cli = el('form', undefined, 'stack');
+        const repo = el('label', undefined, 'field');
+        const name = el('input');
+        name.placeholder = 'owner/repository';
+        name.required = true;
+        name.maxLength = 201;
+        name.autocomplete = 'off';
+        repo.append(el('span', 'GitHub repository'), name);
+        const connect = el('button', 'Connect with GitHub CLI', 'btn btn-secondary');
+        connect.type = 'submit';
+        cli.append(el('strong', 'Use your signed-in GitHub CLI'),
+          el('p', 'Read issues and pull requests in one repository. Hitch checks the active identity on each request. Comments stay off.', 'field-hint'),
+          repo, connect);
+        cli.addEventListener('submit', async event => {
+          event.preventDefault();
+          setConnectDialogError('');
+          const repository = name.value.trim();
+          const label = labelInput.value.trim() || repository;
+          const done = setBusy(connect, true, 'Checking GitHub…');
+          try {
+            await ownerCall('connect_repository', {repository, label, confirm: true});
+            await refreshOwnerData();
+            if (cli.isConnected) closeConnectDialog();
+            showNotice('Connected ' + repository + ' for reading.', 'success');
+          } catch (err) {
+            if (cli.isConnected) setConnectDialogError(err.message || 'Check your GitHub CLI sign-in.');
+          } finally {
+            done();
+          }
+        });
+        detailMount.append(cli);
+      }
+
       const manualDetails = el('details', undefined, 'accordion-details');
       manualDetails.append(el('summary', p.manual_only ? 'Connect with a provider token' : 'Advanced · Connect manually with a provider token'));
       manualDetails.open = Boolean(p.manual_only);

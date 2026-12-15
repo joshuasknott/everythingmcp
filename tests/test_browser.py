@@ -355,6 +355,26 @@ class Browser(unittest.TestCase):
                 self.assertEqual(errors,[])
                 self._assert_no_browser_storage(page)
 
+    def test_local_repository_connection(self):
+        store, server = self._start_server(demo=False, seed=False)
+        page = self._new_page()
+        with mock.patch('everythingmcp.github_cli.executable', return_value=Path('gh')), \
+                mock.patch('everythingmcp.github_cli._get', side_effect=[
+                    dict(id=7, login='reader'), dict(full_name='company/shop'), dict(id=7, login='reader')]):
+            page.goto(server.base + '/', wait_until='networkidle')
+            self._unlock_owner(page)
+            page.locator('#connect-account').click()
+            dialog = page.locator('#connect-dialog')
+            dialog.locator('.readiness-option', has_text='GitHub').click()
+            entry = dialog.get_by_label('GitHub repository')
+            expect(entry).to_be_visible()
+            entry.fill('company/shop')
+            page.set_viewport_size(dict(width=390,height=844))
+            self._assert_no_mobile_overflow(page)
+            dialog.get_by_role('button', name='Connect with GitHub CLI').click()
+            expect(dialog).not_to_have_attribute('open','')
+            self.assertEqual(store.accounts()[0]['capabilities'],['search','read'])
+
     def test_accounts_modals_and_live_readiness(self):
         _, demo_srv = self._start_server(demo=True, seed=True)
         _, live_srv = self._start_server(demo=False, live_writes=False, seed=False)

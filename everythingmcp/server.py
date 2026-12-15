@@ -629,9 +629,11 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                       'accounts':store.accounts(),'grants':store.grants(),'profiles':store.profiles(),
                       'pending':store.pending(),'audit':store.audit_log(100)}
             elif op=='readiness':
+                from .github_cli import executable
                 data={
                     'demo':store.demo,
                     'live_writes':store.live_writes,
+                    'github_cli':bool(runtime.enabled and not store.demo and executable()),
                     'origin':base_origin,
                     'mcp_endpoint':f'{base_origin}/mcp',
                     'google_mcp_mode':(os.environ.get('EMCP_GOOGLE_MCP_MODE') or '').strip() or 'default',
@@ -668,6 +670,11 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
             elif op=='oauth_start':
                 _require_fields(a,'provider','label')
                 data={'url':provider_oauth.start(a['provider'],a['label'],bool(a.get('write',False)))}
+            elif op=='connect_repository':
+                if (not runtime.enabled or request.headers.get('origin')!=origin
+                        or a.get('confirm') is not True or a.get('write')):
+                    raise ValueError('Confirm a read-only GitHub repository on the local desktop.')
+                data={'id':await run_in_threadpool(store.connect_repository,a.get('repository'),a.get('label'))}
             elif op=='connect':
                 _require_fields(a,'provider','label','token')
                 if isinstance(a['token'],str) and hmac.compare_digest(a['token'].strip().encode(),admin.encode()):

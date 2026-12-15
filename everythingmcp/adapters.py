@@ -255,6 +255,8 @@ class Outlook:
 class GitHub:
     base='https://api.github.com'
     def identity(self,t):
+        from .github_cli import Repository
+        if isinstance(t,Repository): return t.check()
         x=api(self.base,'/user',t); return str(x['id'])+' / '+x['login']
     def convert(self,x):
         repo=x['repository_url'].split('/repos/',1)[1] if 'repository_url' in x else ''
@@ -265,11 +267,16 @@ class GitHub:
         if any(part in ('.','..') for part in repo.split('/')): raise ProviderError('Invalid issue ID')
         return '/repos/'+repo+'/issues/'+n
     def read(self,t,i):
-        path=self.route(i); x=api(self.base,path,t); x['repository_url']=self.base+path.split('/issues/')[0]; return self.convert(x)
+        from .github_cli import Repository
+        path=self.route(i)
+        x=t.read(path) if isinstance(t,Repository) else api(self.base,path,t)
+        x['repository_url']=self.base+path.rsplit('/issues/',1)[0]
+        return self.convert(x)
     def search(self,t,q,cursor):
         if not q: q='is:open involves:@me'
         page=int(cursor or 1)
-        x=api(self.base,'/search/issues'+query({'q':q,'per_page':15,'page':page,'sort':'updated','order':'desc'}),t)
+        from .github_cli import Repository
+        x=t.search(q,page) if isinstance(t,Repository) else api(self.base,'/search/issues'+query({'q':q,'per_page':15,'page':page,'sort':'updated','order':'desc'}),t)
         return [self.convert(m) for m in x['items']],str(page+1) if page*15<min(x['total_count'],1000) else None
     def scoped_search(self,t,q,cursor,repositories):
         # Apply the repository selection before pagination. Filtering only the

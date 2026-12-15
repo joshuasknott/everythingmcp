@@ -124,10 +124,20 @@ class Store:
         capabilities=caps if caps is not None else (CAPABILITIES[provider] if write else ['search','read'])
         if (write or (set(capabilities)&{'reply','comment'})) and not self.live_writes:
             raise Denied('Live writes are disabled in read-only mode')
-        identity=self.adapter(provider).identity(token); id=uid()
+        identity=self.adapter(provider).identity(token)
+        return self._save_account(provider,label,identity,capabilities,oauth or {'access_token':token})
+    def connect_repository(self,repository,label):
+        from .github_cli import Repository
+        if self.demo or self.team_policy is not None or not self.enabled('github'):
+            raise Denied('Use a local live broker to connect GitHub CLI')
+        if not isinstance(label,str) or not label.strip() or len(label)>100: raise ValueError('Invalid account label')
+        binding=Repository.connect(repository)
+        return self._save_account('github',label,binding.identity,['search','read'],{'gh_repository':binding.repo})
+    def _save_account(self,provider,label,identity,capabilities,secret):
+        id=uid()
         try:
             with self.db() as c:
-                c.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?)',(id,provider,label.strip(),identity,'live',json.dumps(capabilities),self.crypto.encrypt(json.dumps(oauth or {'access_token':token}).encode())))
+                c.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?)',(id,provider,label.strip(),identity,'live',json.dumps(capabilities),self.crypto.encrypt(json.dumps(secret).encode())))
                 c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES('owner',?,'connect','ok')",(id,))
         except sqlite3.IntegrityError:
             raise ValueError('This provider account is already connected') from None
@@ -235,6 +245,11 @@ class Store:
             with self.db() as c: current=c.execute('SELECT secret FROM accounts WHERE id=?',(a['id'],)).fetchone()
             if current is None: raise Denied('Account disconnected')
             d=json.loads(self.crypto.decrypt(current['secret']))
+            if a['provider']=='github' and set(d)=={'gh_repository'}:
+                from .github_cli import Repository
+                if self.team_policy is not None or self.demo:
+                    raise Denied('GitHub CLI requires a local live service')
+                return Repository(d['gh_repository'],a['identity'])
             if d.get('expires',time.time()+120)<time.time()+60:
                 if not d.get('refresh_token'): raise ProviderError('Reconnect required')
                 new=credential(exchange(a['provider'],{'grant_type':'refresh_token','refresh_token':d['refresh_token']}),d)
