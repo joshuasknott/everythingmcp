@@ -2,10 +2,37 @@ name: Desktop packaging checks
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['desktop/**', 'everythingmcp/**', 'static/**', 'marketing/assets/brand.png', 'LICENSE', 'pyproject.toml', 'scripts/verify_msi.py', 'scripts/check_package.py', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'everythingmcp/**', 'static/**', 'examples/**', 'marketing/assets/brand.png', 'LICENSE', 'pyproject.toml', 'scripts/verify_msi.py', 'scripts/check_package.py', 'scripts/stage_build.py', '.github/workflows/desktop.yml']
 permissions:
   contents: read
 jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build the wheel from the source distribution
+        run: |
+          python -m pip install build
+          python -m build
+          python -m pip install dist/*.whl
+          python -m pip check
+      - name: Exercise both commands and the installed broker
+        run: |
+          hitch --version
+          everythingmcp --version
+          python scripts/check_package.py "$(command -v hitch)"
+          python scripts/stage_build.py Python
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: unsigned-Python
+          path: dist/download/
+          if-no-files-found: error
+          retention-days: 30
+
   desktop:
     strategy:
       fail-fast: false
@@ -37,12 +64,12 @@ jobs:
           build/Hitch.app/Contents/MacOS/Hitch --self-test
           python ../scripts/check_package.py build/Hitch.app/Contents/MacOS/HitchCLI
           hdiutil verify build/*.dmg
+      - name: Stage checked packages with revision and checksums
+        run: python ../scripts/stage_build.py ${{ runner.os }}
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
           name: unsigned-${{ runner.os }}
-          path: |
-            desktop/build/*.dmg
-            desktop/dist/*.msi
+          path: dist/download/
           if-no-files-found: error
-          retention-days: 5
+          retention-days: 30

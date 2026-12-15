@@ -100,7 +100,7 @@ python scripts/check_hitch.py --codex
 python scripts/check_conversation.py --interactive
 ```
 
-The first workflow uses the official Python MCP client. The last two require a compatible installed Codex CLI. The interactive run uses a local scripted Responses gateway. It exercises the transport and review sequence without testing autonomous model planning. `python scripts/check_public.py --codex` separately contacts the public GitHub API and Microsoft Learn MCP server with fixed read-only queries. See the [evidence and remaining checks](TEST-RESULTS.md).
+The first workflow uses the official Python MCP client. The last two require a compatible installed Codex CLI. The interactive run uses a local scripted Responses gateway. It exercises the transport and review sequence without testing autonomous model planning. For a second real client, [ask Claude Code from Codex and Codex from Claude Code](docs/cross-apps.md) through one Hitch installation. `python scripts/check_public.py --codex` separately contacts the public GitHub API and Microsoft Learn MCP server with fixed read-only queries. See the [evidence and remaining checks](TEST-RESULTS.md).
 
 ## Project and licence
 

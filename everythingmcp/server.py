@@ -830,9 +830,9 @@ def main():
     p.add_argument('--db',default=None,help='SQLite database path (defaults: everythingmcp.sqlite, or everythingmcp-demo.sqlite in --demo)')
     p.add_argument('--key',default=None,help='Fernet key path (defaults: broker.key, or broker-demo.key in --demo)')
     p.add_argument('--port',type=int,default=8765)
-    p.add_argument('--demo',action='store_true')
+    p.add_argument('--demo',action='store_true',help='Use separate sample data with external connections disabled')
     p.add_argument('--connectors',metavar='FILE',help='Load reviewed read-only upstream MCP mappings from a local JSON file')
-    p.add_argument('--enable-live-writes',action='store_true',help='Opt in to live reply/comment proposals and approvals (disabled by default in beta)')
+    p.add_argument('--enable-live-writes',action='store_true',help='Allow reviewed account replies and comments for this session. Agent and tool permissions are separate.')
     p.add_argument('--public-origin',help='Exact HTTPS origin for a reviewed TLS reverse proxy; service remains bound to loopback')
     p.add_argument('--allow-mcp-origin',action='append',default=[],help='Explicit browser client origin (optional)')
     p.add_argument('--backup',metavar='DIR',help='Write verified database and key backup to DIR and exit')
@@ -896,25 +896,30 @@ def main():
     if args.public_origin and args.demo: raise SystemExit('Do not expose synthetic demo deployment remotely')
     logging.getLogger('mcp.server.auth').setLevel(logging.CRITICAL)
     mode_desc=(
-        'Demo mode — synthetic data; live connections disabled'
+        'Demo data | External connections disabled'
         if args.demo else
-        ('Live writes enabled (--enable-live-writes)' if args.enable_live_writes else 'Live read-only beta')
+        ('Account replies and comments enabled with owner review' if args.enable_live_writes else 'Read-only accounts')
     )
     providers=[p for p in provider_readiness(origin) if not p.get('manual_only')]
     configured_names=[item['name'] for item in providers if item['configured']]
     readiness_summary=(
-        f'{len(configured_names)}/{len(providers)} OAuth providers configured'
+        f'{len(configured_names)}/{len(providers)} OAuth connectors configured'
         + (f" ({', '.join(configured_names)})" if configured_names else ' (set EMCP_* client env vars for live OAuth)')
     )
-    banner='\n'.join([
-        f'Hitch v{INFO["version"]} · {mode_desc}',
-        f'  Settings  : {origin}/accounts  ({origin}/)',
-        f'  Inbox     : {origin}/console',
-        f'  MCP URL   : {origin}/mcp',
-        f'  Database  : {db_path}',
-        f'  Key file  : {key_path}',
-        f'  Providers : {readiness_summary}',
-    ])
+    lines=[
+        f'Hitch {INFO["version"]} | {mode_desc}',
+        f'  Settings    {origin}/',
+        f'  MCP URL     {origin}/mcp',
+        f'  Inbox       {origin}/console',
+        f'  Database    {db_path}',
+        f'  Key file    {key_path}',
+    ]
+    if not args.demo:
+        lines.append(f'  Providers   {readiness_summary}')
+        lines.append('  Hosted mode disables local agents and tools.' if args.public_origin else
+                     '  Shared agents and tools have separate permissions and may make changes or incur costs.')
+    lines.append('Close settings to keep working. Leave this terminal open. Press Ctrl+C to quit Hitch.')
+    banner='\n'.join(lines)
     try:
         print(banner,flush=True)
     except UnicodeEncodeError:

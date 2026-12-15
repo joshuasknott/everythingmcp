@@ -2,6 +2,8 @@
 GitHub narrowed scopes, CIMD, rate limiting, account disconnect, backup/restore, and UTF-8.
 """
 import asyncio
+from contextlib import redirect_stdout
+import io
 import json
 import os
 import re
@@ -26,7 +28,7 @@ from everythingmcp import adapters
 from everythingmcp.backup import backup_installation, restore_installation, verify_backup
 from everythingmcp.mcp_auth import fetch_cimd_document, is_cimd_client_id, validate_cimd_document
 from everythingmcp.oauth import OAuth, scopes
-from everythingmcp.server import create_app
+from everythingmcp.server import create_app, main
 from everythingmcp.store import Denied, Store
 from http_fixture import LiveServer
 
@@ -45,6 +47,26 @@ class SafeguardsAndOpsTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_cli_describes_enabled_features_without_printing_secrets(self):
+        for index, (flags, enabled, excluded) in enumerate([
+            (['--demo'], 'Demo data', 'OAuth connectors configured'),
+            ([], 'Read-only accounts', 'replies and comments enabled'),
+            (['--enable-live-writes'], 'with owner review', 'Read-only accounts'),
+            (['--public-origin','https://hitch.example.test'], 'disables local agents', 'may make changes'),
+        ]):
+            argv = ['hitch','--db',str(self.root/f'{index}.sqlite'),'--key',str(self.root/f'{index}.key'),*flags]
+            with self.subTest(flags=flags), patch.object(sys,'argv',argv), \
+                    patch.dict(os.environ, {'HITCH_OWNER_TOKEN':OWNER, 'EMCP_GOOGLE_CLIENT_SECRET':'fake-secret'}), \
+                    patch('everythingmcp.server.HitchServer') as server, redirect_stdout(io.StringIO()) as output:
+                server.return_value.started=True
+                main()
+                banner=output.getvalue()
+                self.assertIn(enabled,banner)
+                self.assertIn('/mcp',banner)
+                self.assertNotIn(excluded,banner)
+                self.assertNotIn(OWNER,banner)
+                self.assertNotIn('fake-secret',banner)
 
     def test_demo_mode_isolates_storage_and_blocks_live_connections(self):
         store = Store(str(self.root / 'demo.sqlite'), Fernet.generate_key(), demo=True)

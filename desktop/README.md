@@ -64,7 +64,7 @@ hdiutil verify build/*.dmg
 shasum -a 256 build/*.dmg
 ```
 
-The [desktop workflow](../.github/workflows/desktop.yml) builds and tests both variants. Manually dispatched runs retain development artifacts temporarily. They do not create a public release.
+The [desktop workflow](../.github/workflows/desktop.yml) builds and tests both variants, plus the Python wheel built from the source distribution. Manually dispatched runs retain development artifacts for 30 days. Each download includes a [first-run guide](START-HERE.md), the source revision and SHA-256 checksums. These runs do not create a public release.
 
 ## Signing and updates
 
