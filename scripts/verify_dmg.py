@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 
-def verify(image, native=False):
+def verify(image, native=False, *, inspect_payload=None):
     if sys.platform != 'darwin' or image.suffix != '.dmg' or not image.is_file():
         raise SystemExit('Provide a Hitch disk image on macOS.')
     subprocess.run(['hdiutil', 'verify', str(image)], check=True, timeout=120)
@@ -40,6 +40,8 @@ def verify(image, native=False):
         if 'pystray' not in notices.read_text(encoding='utf-8'):
             raise RuntimeError('Third-party notices are missing')
         print('Verified the copied app bundle, executables and notices.', flush=True)
+        if inspect_payload is not None:
+            inspect_payload(dest)
         command = [str(programs / 'Hitch'), '--self-test']
         if native:
             command.append('--native-test')

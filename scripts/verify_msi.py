@@ -13,7 +13,7 @@ def digest(path):
         return hashlib.file_digest(f,'sha256').hexdigest()
 
 
-def verify(package, build, native=False):
+def verify(package, build, native=False, *, inspect_payload=None):
     if os.name!='nt':
         raise RuntimeError('MSI verification requires Windows')
     if not package.is_file() or not all((build/name).is_file() for name in
@@ -40,6 +40,8 @@ def verify(package, build, native=False):
             if digest(build/path)!=digest(target/path):
                 raise RuntimeError('Unexpected difference in '+str(path))
         print('Verified',len(expected),'files against the frozen build')
+        if inspect_payload is not None:
+            inspect_payload(target)
         command=[str(target/'Hitch.exe'),'--self-test']
         if native:
             command.append('--native-test')

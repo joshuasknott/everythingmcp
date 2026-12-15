@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import os
+import subprocess
 import sys
 import tomllib
 
@@ -17,6 +18,7 @@ icon.parent.mkdir(exist_ok=True)
 with Image.open(root/'marketing/assets/brand.png') as mark:
     mark.save(icon)
 from scripts.license_inventory import desktop_notices
+from scripts.release_feed import release_settings
 notices = icon.parent / 'THIRD-PARTY-NOTICES.txt'
 desktop_notices(notices)
 
@@ -38,12 +40,12 @@ options = {
         'include_msvcr': windows,
     },
 }
-feed = os.environ.get('EMCP_UPDATE_BASE')
-public_key = os.environ.get('EMCP_UPDATE_PUBLIC_KEY')
-if feed or public_key:
-    from everythingmcp.updates import validate_config
-    config = {'base':feed,'key':public_key}
-    validate_config(config)
+commands = {}
+config = release_settings(required=False)
+for previous in icon.parent.glob('exe.*/lib/everythingmcp/update-feed.json'):
+    if not config or json.loads(previous.read_bytes()) != config:
+        raise ValueError('The frozen build uses different update settings. Build from a clean checkout.')
+if config:
     settings = Path('build/update-feed.json')
     settings.write_text(json.dumps(config),encoding='utf-8')
     options['build_exe']['include_files'].append((settings,'lib/everythingmcp/update-feed.json'))
@@ -59,10 +61,26 @@ else:
     options['bdist_mac'] = {
         'bundle_name':'Hitch',
         'iconfile':str(icon),
-        'plist_items':[('CFBundleIdentifier','app.everythingmcp.desktop'),('LSUIElement',True)],
+        'plist_items':[('CFBundleIdentifier','app.everythingmcp.desktop'),('LSUIElement',True),
+                       ('CFBundleShortVersionString',version)],
     }
     options['bdist_dmg'] = {'applications_shortcut':True}
     if os.getenv('EMCP_MAC_SIGN_IDENTITY'):
+        from cx_Freeze import bdist_mac
+
+        class SignedMac(bdist_mac):
+            # In 8.7.4 the default signing command ignores nonzero results and
+            # verifies without failing the build. Keep its inside-out order.
+            def _codesign_file(self, file_path):
+                subprocess.run(['/usr/bin/codesign', '--force', '--sign', self.codesign_identity,
+                                '--timestamp', '--options', 'runtime', file_path], check=True, timeout=180)
+
+            def _verify_signature(self):
+                self._codesign_file(self.bundle_dir)
+                subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', self.bundle_dir],
+                               check=True, timeout=180)
+
+        commands['bdist_mac'] = SignedMac
         options['bdist_mac'].update(codesign_identity=os.environ['EMCP_MAC_SIGN_IDENTITY'],
             codesign_options='runtime',codesign_timestamp=True,codesign_verify=True)
 executables = [
@@ -77,4 +95,4 @@ if windows:
     # Existing opt-in login shortcuts still target this path after an MSI upgrade.
     executables.append(Executable('launch.py', target_name='EverythingMCP', base='gui', icon=str(icon)))
 setup(name='Hitch', version=version, description='Connect your apps to accounts, agents and tools',
-      author='Hitch', license='MIT', options=options, executables=executables)
+      author='Hitch', license='MIT', options=options, executables=executables, cmdclass=commands)
