@@ -72,7 +72,10 @@ def validate_config(config):
             if flag in config and type(config[flag]) is not bool:
                 raise ValueError('Choose whether to list resources and prompts explicitly.')
     if kind == 'http':
-        permitted.update(['url', 'token', 'public_only'])
+        permitted.update(['url', 'token', 'public_only', 'modern'])
+        if 'modern' in config and (type(config['modern']) is not bool or
+                                  config['modern'] and config.get('public_only') is not True):
+            raise ValueError('Modern MCP requires a reviewed public HTTPS destination.')
         if 'public_only' in config:
             from .agents.endpoints import public_url
             if config['public_only'] is not True:
@@ -82,6 +85,8 @@ def validate_config(config):
         if not isinstance(url, str) or not re.fullmatch(r'[!-~]{1,2048}', url) or '\\' in url:
             raise ValueError('Invalid server address')
         parsed = urlsplit(url)
+        if parsed.hostname == 'mcp.shop.com' and not config.get('modern'):
+            raise ValueError('Choose MCP 2026-07-28 for Shop.')
         if (not parsed.hostname or parsed.username is not None or parsed.password is not None
                 or parsed.port == 0 or parsed.query or parsed.fragment or
                 (parsed.scheme != 'https' and not (parsed.scheme == 'http' and
@@ -148,23 +153,26 @@ def _local(config, arguments, cancel):
             return dict(text=output[0].strip())
 
 
+def _http(config):
+    headers = {'Authorization': 'Bearer ' + config['token']} if config.get('token') and not config.get('auth') else {}
+    # The SDK can follow same-origin redirects even with follow_redirects
+    # off. An OAuth bearer belongs only to the reviewed resource.
+    async def reviewed_endpoint(response):
+        if response.has_redirect_location:
+            raise ToolError('Tool endpoint redirected. Review the final URL and sign in there.')
+    hooks = {'response':[reviewed_endpoint]} if config.get('oauth') or headers or config.get('public_only') else {}
+    transport = None
+    if config.get('public_only'):
+        from .agents.network import PublicTransport
+        transport = PublicTransport(config['url'])
+    return httpx.AsyncClient(headers=headers, auth=config.get('auth'), trust_env=False, follow_redirects=False,
+                             transport=transport, timeout=config['timeout'], event_hooks=hooks)
+
+
 @asynccontextmanager
 async def _transport(config):
     if config['kind'] == 'http':
-        headers = {'Authorization': 'Bearer ' + config['token']} if config.get('token') and not config.get('auth') else {}
-        # The SDK can follow same-origin redirects even with follow_redirects
-        # off. An OAuth bearer belongs only to the reviewed resource.
-        async def reviewed_endpoint(response):
-            if response.has_redirect_location:
-                raise ToolError('Tool endpoint redirected. Review the final URL and sign in there.')
-        hooks = {'response':[reviewed_endpoint]} if config.get('oauth') or headers or config.get('public_only') else {}
-        transport = None
-        if config.get('public_only'):
-            from .agents.network import PublicTransport
-            transport = PublicTransport(config['url'])
-        async with httpx.AsyncClient(headers=headers, auth=config.get('auth'), trust_env=False, follow_redirects=False,
-                                     transport=transport,
-                                     timeout=config['timeout'], event_hooks=hooks) as client:
+        async with _http(config) as client:
             async with streamable_http_client(config['url'], http_client=client) as (reader, writer, _):
                 yield reader, writer
     else:
@@ -178,6 +186,21 @@ async def _transport(config):
                 yield streams
 
 
+@asynccontextmanager
+async def _client(config):
+    if config.get('modern'):
+        from .modern_mcp import ModernSession
+        from .agents.endpoints import public_url
+        if config['kind'] != 'http' or config.get('public_only') is not True:
+            raise ToolError('Modern MCP requires a reviewed public HTTPS destination.')
+        public_url(config['url'])
+        async with _http(config) as http:
+            yield ModernSession(http, config['url'])
+    else:
+        async with _transport(config) as (reader, writer), ClientSession(reader, writer) as client:
+            yield client
+
+
 async def _describe(client, *, allow_empty=False):
     definitions = {}
     cursor = None
@@ -188,7 +211,12 @@ async def _describe(client, *, allow_empty=False):
                 raise ToolError('Use a server with at most 256 uniquely named tools')
             extra = entry.model_dump(mode='json', include={'outputSchema', 'annotations'})
             definitions[entry.name] = descriptor(entry.name, entry.description or '', entry.inputSchema, extra=extra)
-            if entry.annotations and entry.annotations.readOnlyHint is True and entry.annotations.destructiveHint is not True:
+            if entry.name in getattr(client, 'review_required', set()):
+                definitions[entry.name]['requires_review'] = True
+                definitions[entry.name]['description'] = ('Owner review required. ' +
+                    ('Some arguments also appear in HTTP headers. ' if entry.name in client.mirrored else '') +
+                    (entry.description or ''))
+            elif entry.annotations and entry.annotations.readOnlyHint is True and entry.annotations.destructiveHint is not True:
                 definitions[entry.name]['read_only'] = True
         cursor = page.nextCursor
         if not cursor:
@@ -199,7 +227,7 @@ async def _describe(client, *, allow_empty=False):
 
 
 async def _session(config, tool, arguments, emit, cancel):
-    async with _transport(config) as (reader, writer), ClientSession(reader, writer) as client:
+    async with _client(config) as client:
         hello = await client.initialize()
         if tool is None:
             if config.get('import_resources') or config.get('import_prompts'):
@@ -231,10 +259,14 @@ async def _perform(client, tool, arguments, emit, cancelled, config, capabilitie
         raise ToolError('The MCP tool returned an error. Check its inputs, credentials and service health.')
     text = '\n'.join(block.text for block in result.content if block.type == 'text')
     data = dict(text=text)
-    if result.structuredContent is not None:
+    if result.structuredContent is not None or getattr(result, 'explicit_null', False) is True:
         data['data'] = result.structuredContent
-    other = [block.model_dump(mode='json', by_alias=True, exclude_none=True)
-             for block in result.content if block.type != 'text']
+    if config.get('modern'):
+        from .content_sources import _block
+        other = [_block(config, block) for block in result.content if block.type != 'text']
+    else:
+        other = [block.model_dump(mode='json', by_alias=True, exclude_none=True)
+                 for block in result.content if block.type != 'text']
     if other:
         data['attachments'] = other
     return data
@@ -276,7 +308,7 @@ class _TurnSession:
     async def _serve(self,config):
         # Enter and exit the SDK's cancel scopes on this same asyncio task.
         # Serializing the calls also preserves ordering for stateful browsers.
-        async with _transport(config) as (reader,writer), ClientSession(reader,writer) as client:
+        async with _client(config) as client:
             try:
                 hello = await client.initialize()
                 while not self.is_set():

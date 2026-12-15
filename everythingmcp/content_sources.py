@@ -150,7 +150,7 @@ def _block(config, block):
         return dict(type='resource_link', uri=uri, name=_display(block.name))
     if block.type == 'resource' and (uri := _link(block.resource.uri)):
         return dict(type='resource', resource=_contents(config, block.resource, uri))
-    raise ToolError('Unsupported prompt attachment. Use HTTPS links without credentials, queries or fragments.')
+    raise ToolError('Unsupported MCP attachment. Use HTTPS links without credentials, queries or fragments.')
 
 
 async def retrieve(client, config, capabilities, tool, arguments, emit, cancelled):
