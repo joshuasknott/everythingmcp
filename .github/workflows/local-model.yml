@@ -1,0 +1,46 @@
+name: Local model through Codex
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install test clients in the disposable runner
+        run: |
+          python -m pip install -r requirements.txt playwright
+          python -m playwright install --with-deps chromium
+          npm install --prefix "$RUNNER_TEMP/client" --ignore-scripts --no-audit --no-fund @openai/codex@0.177.4
+          echo "$RUNNER_TEMP/client/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Check the upstream CPU server and GGUF hashes
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 2 --output server.tar.gz \
+            https://github.com/ggml-org/llama.cpp/releases/download/b13302/llama-b13302-bin-ubuntu-x64.tar.gz
+          echo 'ea57fdbf7ad55cfd091a32918b4975fff8e5eb4035df4e56d8020037981aead7  server.tar.gz' | sha256sum --check
+          curl --fail --silent --show-error --location --retry 2 --output qwen.gguf \
+            https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          echo '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db  qwen.gguf' | sha256sum --check
+          mkdir server
+          tar -xf server.tar.gz --no-same-owner --directory server
+      - name: Share two Chromium results with the local model after approval
+        run: |
+          set -euo pipefail
+          codex --version
+          server=$(find "$RUNNER_TEMP/server" -type f -name llama-server -print -quit)
+          test -x "$server"
+          python scripts/check_local_model.py --codex --binary "$server" --model "$RUNNER_TEMP/qwen.gguf"

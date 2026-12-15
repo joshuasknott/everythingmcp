@@ -13,7 +13,7 @@ async def _json(client, method, path, body=None):
         if response.status_code != 200:
             raise AgentError({
                 400: 'Provider rejected the model or request. Check the model and output limit.',
-                401: 'Provider sign-in failed. Reconnect this profile with a valid API key.',
+                401: 'Provider sign-in failed. Check your API key and try again.',
                 403: 'The API key lacks access. Check model and project permissions.',
                 404: 'The selected model or endpoint is unavailable for this profile.',
                 429: 'Provider quota or rate limit reached. Check spending limits before retrying.',
