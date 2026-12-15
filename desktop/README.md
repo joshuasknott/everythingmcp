@@ -5,7 +5,7 @@ Install the Windows MSI for your user or open the macOS disk image and move Hitc
 ## Keep Hitch in the background
 
 1. Launch **Hitch**. Use **Copy owner token (45 seconds)** in the Windows tray or macOS menu bar. Paste it into [Hitch settings](http://127.0.0.1:8765/). Each launch creates a different owner token. Clipboard history and sync can retain copies.
-2. Add your accounts, agent profiles and tool sources. **Configure OAuth apps** keeps provider application settings in the OS credential store. Restart after a change. Environment variables take precedence.
+2. Choose [**Add connection**](../docs/connection-library.md) to add accounts, agent profiles and tools. [Named sign-in applications](../docs/office-accounts.md) keep each selected client binding in the encrypted database. **Configure OAuth apps** in the tray sets the installation default in the OS credential store. Restart after changing that default. Environment variables take precedence over the tray default.
 3. Choose **Connect app**. Check the app and select only the connections it needs. **App access** shows what each grant can do. A second app can use the same connections with its own grant.
 4. Close the settings window. Hitch keeps listening on `127.0.0.1:8765`. **Start at login** is optional. It starts the installed app quietly with account writes disabled. Use **Review approvals** for requests that need you. The original app can poll for a receipt. **Quit Hitch** stops the service.
 
@@ -36,7 +36,7 @@ Review the executable, arguments, dedicated login and working folder. **Check ag
 
 ## Existing installations
 
-Keep a private backup of the original database and key, then quit EverythingMCP before installing. Hitch retains the MSI upgrade identity, Windows installation folder, macOS bundle ID, credential names and data locations. Keep the existing client URL. Old account grants gain no delegate or tool permissions.
+Back up the original database and retain its matching key. Quit EverythingMCP or Hitch before installing. Follow the [Hitch 3 upgrade steps](../docs/upgrade.md). Hitch retains the MSI upgrade identity, Windows installation folder, macOS bundle ID, credential names and data locations. Keep the existing client URL. Old account grants gain no delegate or tool permissions.
 
 The old Windows executable name remains as a login shortcut target. On macOS, place Hitch in the same Applications folder as the previous app. On first normal launch, Hitch updates the exact startup file created by the previous version if you had already enabled it. Custom, managed and relocated entries may need manual review. Check startup and your connections after the upgrade. Disable **Start at login** before uninstalling.
 
@@ -49,9 +49,9 @@ The old Windows executable name remains as a login shortcut target. On macOS, pl
 
 ## Recovery
 
-The desktop checks hourly for a new UTC day and keeps seven encrypted daily snapshots. It also checks for a daily snapshot before a schema upgrade. The working SQLite file still contains private metadata. Protect the data directory, backups and credential store. A lost key makes the backup unusable.
+The desktop checks hourly for a new UTC day and keeps seven encrypted daily snapshots. Before a schema upgrade it writes and verifies a separate, fresh encrypted snapshot. These upgrade copies stay outside daily rotation. Review them before removing any old backups. The working SQLite file still contains private metadata. Protect the data directory, backups and credential store. A lost key makes the backup unusable.
 
-**Show data and backups** opens the data directory. **Recover a backup copy** writes a separate database with grants, approvals, OAuth sessions, outstanding codes and pending consent invalidated. To use it, quit Hitch, move the current `desktop.sqlite` and any matching sidecar files to safe storage, rename the recovered copy to `desktop.sqlite` and reopen. Review the connections before issuing new grants. The [CLI backup procedure](../docs/operations.md#cli-backup-and-restoration) has different handling for grants.
+**Show data and backups** opens the data directory. **Recover a backup copy** writes a separate database with grants, approvals, OAuth sessions, outstanding codes, pending consent and event signing keys invalidated. Issue new keys for trusted event senders. To use it, quit Hitch, move the current `desktop.sqlite` and any matching sidecar files to safe storage, rename the recovered copy to `desktop.sqlite` and reopen. Review the connections before issuing new grants. The [CLI backup procedure](../docs/operations.md#cli-backup-and-restoration) has different handling for grants.
 
 ## Build and verify
 

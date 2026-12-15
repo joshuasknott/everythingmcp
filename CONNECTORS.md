@@ -4,6 +4,20 @@ In live mode, open **Accounts → Add account**. Choose the connector, enter a l
 
 For example, select Work Gmail and two Outlook accounts in a support grant. Leave Personal unchecked. Ask your app to list accounts and give the exact account IDs to `search` when narrowing a request. Keep the account ID and item ID together for each `read` and `propose_action`. A partial failure has its own status and leaves the other results intact.
 
+## Choose a connection
+
+Use **Add connection** to search by name, or use the [full connection guide](docs/connection-library.md) for URLs, integrations, app imports and API descriptions. Local live mode has 60 built-in account choices, including separate IMAP configurations with and without reply support. The event inbox and tool mappings add two other ways to search from your app. An existing grant never picks up these connections automatically.
+
+| Guide | Scope |
+| --- | --- |
+| [Original accounts](#what-each-connector-can-do) | Twelve account types with the restrictions below. Hosted and team access depends on the deployment and its provider policy. |
+| [Office accounts and named sign-ins](docs/office-accounts.md) | Fifteen additional Google and Microsoft services across documents, contacts, productivity, meetings and collaboration. Each has a dedicated callback and scope. |
+| [Additional sources](docs/account-sources.md) | Thirty-three choices across IMAP, reviewed SMTP replies, DAV, local and cloud files, databases, research and university systems, conversations, projects and business services. |
+| [Local event inbox](docs/events.md) | Retained messages from a signed local sender, with optional flags for owner review. |
+| [Map a tool to an account](docs/tool-mappings.md) | Read and search a supported MCP tool or OpenAPI GET through an explicit mapping. The app needs the mapped account and underlying tool. |
+
+Each connector implements a subset of its provider. Check the linked scope before relying on message history, attachments, file contents, writes or a particular account type. A managed service or course system can require approval from its own administrator.
+
 ## What each connector can do
 
 These are implemented capabilities. See [test results](TEST-RESULTS.md) for the scope of live checks and [provider setup](README.md#live-provider-setup) for environment variables and callbacks.
@@ -24,6 +38,8 @@ These are implemented capabilities. See [test results](TEST-RESULTS.md) for the 
 | [Stripe](https://docs.stripe.com/api/invoices/list) | Restricted key with account and invoice read permissions | Invoice number, status and amount filtering per page. Start in test mode. |
 
 ## OAuth and provider tokens
+
+For a local live connection choose **Add a sign-in application** to bind a new account to a named OAuth client. This keeps separate Google, Microsoft and GitHub application credentials on one installation. See [three inboxes, three projects](docs/office-accounts.md#three-inboxes-three-projects). Existing connections keep their original client.
 
 On a local desktop, **GitHub → Connect with GitHub CLI** reads issues and pull requests from a single repository through a signed-in `gh` installation. Enter its full `owner/repository` name. This connection permits only search and read, even in a write-enabled session. Hitch records the repository and checks the active identity before and after reads. If you switch accounts in GitHub CLI, switch back to use that connection. Use separate restricted tokens or OAuth when different GitHub identities need to work concurrently.
 
@@ -48,6 +64,8 @@ Before starting the broker, you can set `HITCH_GMAIL_TRANSPORT` to `rest` for di
 The REST reader [lists up to ten matching threads](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/list), checks [the latest message in each](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/get) and applies label restrictions to that message. Search-only grants receive no snippet or source link. A [message read](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get) prefers plain text, extracts text from HTML when needed and falls back to the provider snippet if no inline body is available. Hitch skips attachments and does not load remote images. Ambiguous reply addresses block proposals.
 
 ## Map another MCP server as an account
+
+For a tool already installed in your local Hitch, use [Tools → Map to account](docs/tool-mappings.md). For a separately configured custom connector use the catalogue method below.
 
 For browser automation, general-purpose MCP servers or local programs, follow [Share a tool](docs/tools.md). The mapping below is for services that implement the same identity, search and read contract as an account.
 

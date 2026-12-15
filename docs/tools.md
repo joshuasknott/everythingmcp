@@ -73,7 +73,7 @@ Try `{"text":"A small test"}`. The result is `{"words":3}`. A command receives o
 
 Give the calling app access to two ACP profiles and the desired tool. Check the named tool under each profile in **Agent tools**. Save the changes. The client must still pass the tool’s ID when starting each task. For example, ask Codex to let both agents use `count_words`, compare their results and report the actual tool calls.
 
-Hitch provides one temporary stdio MCP server to the agent for this task. It contains only the named subset. A tool configured as **Ask every time** requires a separate decision even after the agent request was approved. The agent may have its own approval rules and native tools. Hitch cannot override those rules or remove privileges already granted to an external program. Direct model API profiles accept text only.
+Hitch provides one temporary MCP server to the agent for this task. When the agent advertises HTTP support, Hitch uses a loopback endpoint with a task-specific credential. Other ACP agents use the stdio bridge. The grant limits each turn to the selected tools. Direct-only operations stay with the original app. If device policy blocks the unsigned bridge, an agent that requires stdio cannot receive those tools. Check the agent’s supported transports and follow the device policy. A tool configured as **Ask every time** requires a separate decision even after the agent request was approved. The agent may have its own approval rules and native tools. Hitch cannot override those rules or remove privileges already granted to an external program. Direct model API profiles accept text only.
 
 ## What a plugin can do
 

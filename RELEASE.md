@@ -1,8 +1,19 @@
-# Hitch 2.1
+# Hitch 3.0.0
 
 **Development build for local use.** Hitch keeps one MCP endpoint running for the app you choose. Connections, model choices, approvals and results belong to the local service. Your existing app remains the place where you ask questions and get answers.
 
 [Start here](desktop/START-HERE.md) · [Download builds](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) · [Verification record](TEST-RESULTS.md) · [Original checkpoint](https://github.com/joshuasknott/everythingmcp/tree/pre-hitch)
+
+## New in 3.0
+
+Start with [**Add connection**](docs/connection-library.md) to find an integration, paste a URL or configuration, or inspect a local file. A fresh connection stays private. Set up another [client](docs/clients-and-import.md) without repeating the provider sign-ins.
+
+- [Accounts](CONNECTORS.md) include separate OAuth applications, additional Google and Microsoft readers, scoped files and databases, research and university services, project tools, IMAP, reviewed SMTP replies, CalDAV and CardDAV. Combine them with [read-only tools](docs/tool-mappings.md) or a [signed local event inbox](docs/events.md).
+- [Agents](docs/agents.md) can use additional [model providers and remote A2A agents](docs/providers.md). ACP processes advertising HTTP support receive a task-specific loopback MCP connection for selected tools. Other ACP processes still require the stdio bridge. Review [usage limits](docs/budgets.md) per profile.
+- [Tools](docs/tools.md) include opt-in MCP resources and prompts, [local skills and desktop extensions](docs/extensions.md), [public registry discovery](docs/directories.md), imported OpenAPI operations, a [visual API builder](docs/api-builder.md) and individually reviewed outgoing webhooks.
+- [Transfer setup](docs/transfer-setup.md) moves selected settings in an encrypted file. Desktop migration takes a separate verified snapshot. Desktop recovery disables old event senders as well as app grants.
+
+Read the [upgrade guide](docs/upgrade.md) before opening an existing database. Signing, live provider acceptance and service-specific prerequisites are separate from package verification.
 
 ## Windows fix in 2.1.1
 
@@ -32,7 +43,7 @@ The [pre-Hitch commit](https://github.com/joshuasknott/everythingmcp/commit/d395
 
 1. Make a verified private backup with your previous version, including the original key. Quit the old service. Follow the [desktop guide](desktop/README.md) or [CLI guide](docs/operations.md).
 2. Reuse your original paths. The repository, Python distribution, `everythingmcp` command, existing `EMCP_*` configuration, desktop data paths and credential names remain supported. Windows keeps the MSI upgrade identity and login shortcut target. macOS keeps its bundle identifier.
-3. Opening a legacy database migrates it to schema 8. Hitch verifies the key before encrypting existing pending drafts and destinations. Earlier account grants keep their scope. They gain no automatic agent, tool, receipt or withdrawal capabilities. Explicitly share profiles or issue a new scoped grant when needed.
+3. Opening a legacy database migrates it to schema 11. Hitch verifies the key before encrypting existing pending drafts and destinations. Earlier account grants keep their scope. They gain no automatic agent, tool, receipt or withdrawal capabilities. Explicitly share profiles or issue a new scoped grant when needed.
 4. Check the app, identities and grant restrictions before allowing an action. Read-only account mode leaves existing write choices intact. It blocks dispatch until an explicitly write-enabled session. Shared tools and agents have independent privileges.
 5. To roll back, quit Hitch and restore the pre-upgrade database **and its matching key** with the original version. Do not open a migrated database with the previous program. Review historical credentials, grants and pending actions before reconnecting.
 
@@ -42,7 +53,7 @@ Manually dispatched [packaging checks](.github/workflows/desktop.yml) produce a 
 
 Packages are unsigned development artifacts. A checksum verifies integrity against the recorded bytes. Confirm the source and trust policy before running an installer. There is no production signing key or update feed in the default build. The broker runs locally. Optional HTTPS and team deployments have [separate account-only limits](deploy/README.md).
 
-[Windows upgrade checks](scripts/check_windows_upgrade.py) exercise a fresh per-user installation of the original 1.2.0 source build, an in-place upgrade to Hitch, both startup executables, the original scoped MCP client and uninstall. The [Mac disk image check](scripts/verify_dmg.py) opens a read-only image and tests an application copied from it. These checks run on disposable runners. They use synthetic credentials, temporary settings and no personal accounts.
+[Windows upgrade checks](scripts/check_windows_upgrade.py) exercise fresh per-user installations of the original 1.2.0 source build and Hitch 2.1.1 on separate Windows runners. The checks cover in-place upgrade, both startup executables, the original scoped MCP client, the pre-upgrade snapshot and uninstall. The [Mac disk image check](scripts/verify_dmg.py) opens a read-only image and tests an application copied from it. These checks run on disposable runners. They use synthetic credentials, temporary settings and no personal accounts.
 
 ## Before wider distribution
 
@@ -53,4 +64,4 @@ Packages are unsigned development artifacts. A checksum verifies integrity again
 
 ## Notices
 
-The [MIT licence](LICENSE) covers original software and documentation. The desktop build collects available package and runtime notices in `THIRD-PARTY-NOTICES.txt`. Use `python scripts/license_inventory.py desktop/dist/notices-2.1.1` in a fresh desktop build environment to collect installed Python metadata, licence files and hashes. Review the actual frozen payload and native runtimes separately. Check [website assets](marketing/assets/NOTICES.txt), [interface assets](static/ui/assets/NOTICES.txt), [Inter](marketing/assets/inter-license.txt) and third-party marks before redistribution. The [earlier film and soundtrack](video/README.md) remain separate from the Hitch software and the new captioned walkthrough.
+The [MIT licence](LICENSE) covers original software and documentation. The desktop build collects available package and runtime notices in `THIRD-PARTY-NOTICES.txt`. Use `python scripts/license_inventory.py desktop/dist/notices-3.0.0` in a fresh desktop build environment to collect installed Python metadata, licence files and hashes. Review the actual frozen payload and native runtimes separately. Check [website assets](marketing/assets/NOTICES.txt), [interface assets](static/ui/assets/NOTICES.txt), [Inter](marketing/assets/inter-license.txt) and third-party marks before redistribution. The [earlier film and soundtrack](video/README.md) remain separate from the Hitch software and the new captioned walkthrough.

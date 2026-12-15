@@ -6,11 +6,11 @@ Connect an app to one local MCP endpoint. Ask Codex to find reports across three
 
 Hitch runs in the background. Open its small management window to connect accounts, register agents and tools, review permissions or diagnose a failure. Close it afterwards. The existing Unified inbox is still available for inspecting a grant.
 
-[Try Hitch](https://withhitch.vercel.app/) · [Setup guide](https://withhitch.vercel.app/docs/) · [Watch the 45-second walkthrough](marketing/assets/demo.mp4) · [Get a desktop build](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) · [Verification report](TEST-RESULTS.md)
+[Try Hitch](https://withhitch.vercel.app/) · [Setup guide](https://withhitch.vercel.app/docs/) · [Find a connection](docs/connection-library.md) · [Watch the 45-second walkthrough](marketing/assets/demo.mp4) · [Get a desktop build](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) · [Verification report](TEST-RESULTS.md)
 
 ## Try it safely
 
-Use an unsigned build from a successful **Desktop packaging checks** run, or install from source below. The [desktop guide](desktop/README.md) covers Windows, macOS, starting at login and upgrades. **Upgrading from EverythingMCP?** Back up the database and key before opening it with Hitch. The [pre-Hitch tag](https://github.com/joshuasknott/everythingmcp/tree/pre-hitch) preserves the original code.
+Use an unsigned build from a successful **Desktop packaging checks** run, or install from source below. The [desktop guide](desktop/README.md) covers Windows, macOS, starting at login and upgrades. **Upgrading from Hitch or EverythingMCP?** Back up the database and key before opening it with [Hitch 3](docs/upgrade.md). The [pre-Hitch tag](https://github.com/joshuasknott/everythingmcp/tree/pre-hitch) preserves the original code.
 
 From the repository root on Windows, use Python 3.12 or 3.13.
 
@@ -53,15 +53,17 @@ For a repeatable version with a **real Codex client, a scripted local model, sep
 
 ## Connect another app
 
-Use `http://127.0.0.1:8765/mcp` in an app that supports Streamable HTTP. **Connect app** can add the local URL to Codex CLI, Claude Code, Cursor, Antigravity or Devin CLI after confirmation. It preserves existing entries, including disabled connections, and leaves conflicts for manual review. Authorize each client separately. OAuth starts selected agent and tool connections on **Ask every time**. Choose the permitted agent–tool combinations explicitly in **App access**.
+Use `http://127.0.0.1:8765/mcp` in an app that supports Streamable HTTP. [Connect app](docs/clients-and-import.md) covers Codex CLI and desktop, Claude Code, Cursor, Antigravity, Devin CLI, VS Code and more. It shows the setup method and any changes for the chosen client. It preserves existing entries, including disabled connections, and leaves conflicts for manual review. Authorize each client separately. OAuth starts selected agent and tool connections on **Ask every time**. Choose the permitted agent–tool combinations explicitly in **App access**.
 
 For a local client that accepts a bearer credential, create a **New local grant** and store its one-time token in that client’s private credential settings. Never put it in shared project files. A second client with only the browser tool sees no accounts, agents or first-client task history. Revoke it without changing the first client.
 
+On a live local installation, [**Add connection**](docs/connection-library.md) accepts a name, a server address, a supported app configuration, an OpenAPI description or a path. The [public directory](https://withhitch.vercel.app/docs/#library) separates clients, accounts, agents, tools and setup recipes. A listing tells you how to try a connection. See [what was tested](TEST-RESULTS.md) before depending on a provider.
+
 | Connect once | Decide what each app can do |
 | --- | --- |
-| [Accounts](CONNECTORS.md) | Connect multiple identities for each of 12 built-in services. Choose accounts, operations, restrictions and a duration. Results carry their source and native ID. |
-| [Agents and models](docs/agents.md) | Register Codex, Claude Code, Antigravity, Devin CLI or another ACP v1 program. Send text to a [local model](docs/agents.md#local-models), OpenAI Responses or Claude Messages. Choose an allowed model, a per-app default or several independent tasks. |
-| [Tools and plugins](docs/tools.md) | Review a Streamable HTTP or stdio MCP server, a fixed local command or a JSON plugin manifest. Share individual tools with selected apps and compatible agents. |
+| [Accounts](CONNECTORS.md) | Choose among 60 account options, including [office services](docs/office-accounts.md), [mail, files, databases and university sources](docs/account-sources.md). Add multiple identities. Results carry the account and native item ID. [Event inboxes](docs/events.md) and [tool mappings](docs/tool-mappings.md) are separate account options. |
+| [Agents and models](docs/agents.md) | Register Codex, Claude Code, Antigravity, Devin CLI or another ACP v1 program. Send text to [local and hosted models or remote A2A agents](docs/providers.md). Set [spending and usage limits](docs/budgets.md). Choose an allowed model, a per-app default or several independent tasks. |
+| [Tools and plugins](docs/tools.md) | Review an MCP server and optional [resources and prompts](docs/mcp-content.md), a fixed command, [API or webhook](docs/api-builder.md), plugin, [skill or desktop extension](docs/extensions.md). Check [public registries](docs/directories.md) and grant individual tools to apps and compatible agents. |
 
 Hitch delegates through tools. The host app still controls its own model selector, conversation and approval prompts. A handoff starts a fresh task with the selected prior results. Agent logins, supported models and native tools depend on the installed provider. A program running on your computer can have permissions beyond Hitch. Use only trusted software and separate profiles. See [Codex asking Antigravity to reproduce a checkout failure](docs/antigravity.md) for a browser example with independent approvals.
 
@@ -69,12 +71,12 @@ Hitch delegates through tools. The host app still controls its own model selecto
 
 Stop the demo. Start `hitch` from a private directory, or choose explicit paths with `hitch --db live.sqlite --key live.key`. The CLI accepts `HITCH_OWNER_TOKEN` or the previous `EMCP_OWNER_TOKEN` through the process environment. Avoid putting secrets in command history.
 
-In **Accounts → Add account**, choose a connector and label each identity. Configure your own OAuth application in the tray or set the environment variables below before launch. Register each exact callback that you need. For example, Gmail uses `http://127.0.0.1:8765/oauth/callback/gmail`. The connection form shows the full URI for your installation.
+In **Add connection**, choose a service and label each identity. For OAuth accounts, choose [**Add a sign-in application**](docs/office-accounts.md) to bind that connection to its own Google, Microsoft or GitHub client. An installation-wide default can still come from the tray or environment variables below. The added office services are available in local live mode. Register each exact callback that you need. For example, Gmail uses `http://127.0.0.1:8765/oauth/callback/gmail`. The connection form shows the full URI for your installation.
 
 | Provider | Application settings | Callback suffixes |
 | --- | --- | --- |
-| Google | `EMCP_GOOGLE_CLIENT_ID` and `EMCP_GOOGLE_CLIENT_SECRET` | `gmail`, `gdrive`, `gcalendar` |
-| Microsoft | `EMCP_MICROSOFT_CLIENT_ID` and `EMCP_MICROSOFT_CLIENT_SECRET` | `outlook`, `onedrive`, `teams` |
+| Google | `EMCP_GOOGLE_CLIENT_ID` and `EMCP_GOOGLE_CLIENT_SECRET` | `gmail`, `gdrive`, `gcalendar`, `gdocs`, `gsheets`, `gslides`, `gcontacts`, `gtasks`, `gmeet`, `gchat`, `youtube` |
+| Microsoft | `EMCP_MICROSOFT_CLIENT_ID` and `EMCP_MICROSOFT_CLIENT_SECRET` | `outlook`, `onedrive`, `teams`, `mscalendar`, `sharepoint`, `word`, `excel`, `powerpoint`, `onenote`, `mstodo` |
 | GitHub | `EMCP_GITHUB_CLIENT_ID` and `EMCP_GITHUB_CLIENT_SECRET` | `github` |
 
 Review the [connector-specific limits and setup](CONNECTORS.md). Use a separate login for each identity. An app receives the authorized data, never the upstream credential from Hitch. Provider sign-in, administrative consent and billing remain separate.
@@ -86,6 +88,8 @@ Review the [connector-specific limits and setup](CONNECTORS.md). Use a separate 
 Hitch listens on loopback by default. App grants are independent. New connections are private, pre-Hitch grants keep their original permissions and a replacement connection gets a new ID. Require **Ask every time** for trusted review of the exact prompt or tool arguments. An excerpt preview by itself cannot verify what another app showed its user. Revocation blocks new calls. Work already sent to an external service may still finish.
 
 Hitch encrypts credentials, draft contents, reviewed destinations, agent and tool settings, task inputs, progress and results. The working SQLite file still contains private metadata including account identifiers, labels and grant rules. Keep it and the key private. See [backup, recovery and troubleshooting](docs/operations.md), [the MCP interface](docs/protocol.md) and [the optional team service](deploy/README.md). Agent and tool execution is limited to single-owner loopback installations.
+
+Use [Transfer setup](docs/transfer-setup.md) to move selected settings to another installation. It excludes app grants and task history. Keep a separate verified backup for disaster recovery.
 
 ## Repeat the checks
 
@@ -106,6 +110,8 @@ The first workflow uses the official Python MCP client. The last two require a c
 - [Ask Claude Code from Codex and Codex from Claude Code](docs/cross-apps.md) through one Hitch installation.
 - [Run a local language model](docs/agents.md#local-models) on two actual browser results.
 - Run `python scripts/check_public.py --codex` to query the public GitHub API and Microsoft Learn MCP server with fixed read-only requests.
+- Run `python scripts/check_public_api.py --codex` to import the [OpenAPI example](examples/hitch-repository.yaml), review one anonymous GitHub read and get its result through Codex.
+- For separate opt-in public checks, run `python -m scripts.check_public_catalogues --all`, `python -m scripts.check_research_accounts` and `python -m scripts.check_preset_metadata`. These contact public services. The last check reads OAuth discovery data only.
 
 See the [evidence and remaining checks](TEST-RESULTS.md).
 

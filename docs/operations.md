@@ -18,9 +18,11 @@ A phone cannot reach a PC by entering that PC’s loopback address on the phone.
 ## Keep an existing installation
 
 1. Locate the original database and key. For the CLI, the defaults remain `everythingmcp.sqlite` and `broker.key` in the working directory. `EVERYTHINGMCP_KEY_FILE` remains supported. A new working directory creates an independent installation.
-2. Back up with the original version first. Stop other copies before upgrading. Install Hitch and reuse the same paths or desktop profile. Opening the database migrates it to schema 8. Never open that migrated file in an old broker.
+2. Back up with the original version first. Stop other copies before upgrading. Install Hitch and reuse the same paths or desktop profile. Opening the database migrates it to schema 11. The desktop verifies a separate encrypted pre-upgrade snapshot before migration. Follow the [upgrade and recovery procedure](upgrade.md). Never open that migrated file in an old broker.
 3. Review **Overview**. Existing account permissions, limits, grant expiry, OAuth client data and saved profiles are retained. A pre-Hitch client has no agent, tool, receipt or withdrawal access added by migration. To use new proposal receipts with an older grant, explicitly issue a new grant and retire the old one.
 4. Keep existing `everythingmcp` client entries when they point to the same URL. Adding the endpoint again will leave those entries and their local restrictions alone. A conflicting entry needs manual review. The optional [pre-Hitch source checkpoint](https://github.com/joshuasknott/everythingmcp/tree/pre-hitch) contains no private database or credentials.
+
+For another app on this machine, [give the client a new grant](clients-and-import.md). For another installation, [transfer a selection](transfer-setup.md). A transfer excludes active authorizations and task history.
 
 ## CLI backup and restoration
 
@@ -34,7 +36,7 @@ Always use private locations. The following example assumes an existing `live.sq
 
 A CLI backup taken without `--backup-key` places the decryption key beside the database. Protect the entire folder. Verification checks file sizes, SHA-256 and decryption. Restore to a new path. `--force` can overwrite an existing destination.
 
-**CLI restore preserves historical grants.** Keep restored data offline until you have reviewed the grants. Revoke old access and reconnect clients deliberately. A desktop recovery creates a separate copy with grants, pending actions and OAuth sessions invalidated. Neither method can recover a lost key. Keep the original backup if rolling back code.
+**CLI restore preserves historical grants and any event signing keys.** Keep restored data offline until you have reviewed the grants. Revoke old access and reconnect clients deliberately. A desktop recovery creates a separate copy with grants, pending actions, OAuth sessions and event signing keys invalidated. Neither method can recover a lost key. Keep the original backup if rolling back code.
 
 ## Decisions and retention
 
