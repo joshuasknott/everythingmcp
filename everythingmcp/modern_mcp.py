@@ -28,6 +28,11 @@ _INVALID = 'Invalid MCP response. Check the selected protocol and server.'
 _TOKEN = re.compile(r"[!#$%&'*+\-.^_|\x60~a-zA-Z0-9]{1,128}")
 
 
+def client_metadata():
+    return {PREFIX+'protocolVersion':VERSION, PREFIX+'clientInfo':dict(name='Hitch', version=__version__),
+            PREFIX+'clientCapabilities':{}}
+
+
 def _header(value):
     if (not re.fullmatch(r'[ -~]*', value) or value.strip() != value or
             value.startswith('=?base64?') and value.endswith('?=')):
@@ -193,8 +198,7 @@ class ModernSession:
         if group != 'server' and getattr(self.capabilities, group, None) is None:
             raise ToolError('The selected MCP capability is unavailable on this server.')
         identity = secrets.token_hex(12)
-        meta = {PREFIX+'protocolVersion':VERSION, PREFIX+'clientInfo':dict(name='Hitch', version=__version__),
-                PREFIX+'clientCapabilities':{}}
+        meta = client_metadata()
         if callback:
             meta['progressToken'] = identity
         body = dict(jsonrpc='2.0', method=method, id=identity, params=dict(params, _meta=meta))

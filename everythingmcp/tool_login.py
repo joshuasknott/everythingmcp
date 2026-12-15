@@ -27,7 +27,8 @@ class ToolLogin:
                 if db.execute("SELECT 1 FROM hitch_connections WHERE role='source' AND label=?",(label,)).fetchone():
                     raise ToolError('Choose a new connection name.')
             meta = tool_oauth.discover(config['url'], self.runtime.origin+tool_oauth.CALLBACK,
-                                       data.get('client_id',''),data.get('scopes',''),data.get('confidential') is True)
+                                       data.get('client_id',''),data.get('scopes',''),data.get('confidential') is True,
+                                       modern=config.get('modern', False))
             key = registry.key()
             with self.lock:
                 now = time.monotonic()

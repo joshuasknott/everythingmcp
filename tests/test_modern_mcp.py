@@ -2,13 +2,18 @@
 import base64
 import json
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import threading
 import unittest
 from unittest.mock import patch
 
 import httpx
+from cryptography.fernet import Fernet
 
-from everythingmcp import modern_mcp as modern, tool_sources as sources
+from everythingmcp import modern_mcp as modern, tool_login, tool_oauth, tool_sources as sources
+from everythingmcp.store import Store
+from everythingmcp.tasks import Runtime
 
 
 URL = 'https://mcp.example.com/connect'
@@ -163,6 +168,36 @@ class ModernMCP(unittest.TestCase):
         tool, = sources.discover(self.config)['tools']
         self.assertEqual(tool['name'], 'search_catalog')
         self.check_requests(['server/discover', 'tools/list'])
+
+    def test_oauth_review_uses_anonymous_modern_discovery_only(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        store = Store(folder / 'test.sqlite', Fernet.generate_key())
+        runtime = Runtime(store, 'http://127.0.0.1:8765')
+        self.addCleanup(runtime.close)
+        issuer = 'https://login.example.com'
+        config = dict(self.config, token='')
+        documents = [dict(resource=URL, authorization_servers=[issuer]),
+                     dict(issuer=issuer, authorization_endpoint=issuer+'/auth', token_endpoint=issuer+'/token',
+                          token_endpoint_auth_methods_supported=['none'], code_challenge_methods_supported=['S256'])]
+        with patch.object(tool_oauth, '_metadata', side_effect=documents), \
+             patch.object(tool_oauth.socket, 'getaddrinfo', return_value=[(None,)*4 + (('8.8.8.8',443),)]), \
+             patch.object(tool_oauth, '_PinnedHTTPSConnection') as connection:
+            client = connection.return_value
+            client.getresponse.return_value.status = 401
+            client.getresponse.return_value.getheader.return_value = 'Bearer scope="read"'
+            review = tool_login.manager(runtime).manage('inspect_tool_login',
+                      dict(label='Test', config=config, client_id='private-registration'))
+            self.assertEqual((review['scope'], review['issuer']), ('read', issuer))
+            client.request.assert_called_once()
+            method, path, raw, headers = client.request.call_args.args
+            self.assertEqual((method, path), ('POST', '/connect'))
+            self.assertEqual(headers['Mcp-Method'], 'server/discover')
+            self.assertEqual(headers['MCP-Protocol-Version'], modern.VERSION)
+            self.assertNotIn('Authorization', headers)
+            self.assertNotIn(b'private-registration', raw)
+            self.assertEqual(json.loads(raw), dict(method='server/discover', id=1, jsonrpc='2.0',
+                                                  params=dict(_meta=modern.client_metadata())))
+            self.assertEqual(store.grants(), [])
 
     def test_unsupported_and_unsafe_definitions_are_not_installed(self):
         bad = [

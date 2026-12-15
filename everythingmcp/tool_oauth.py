@@ -61,6 +61,10 @@ def _request(url, resource, *, form=None, body=None, probe=False, basic=None):
         headers['Content-Type'] = 'application/json'
     if probe:
         headers['Accept'] += ', text/event-stream'
+        if body and body.get('method') == 'server/discover':
+            from .modern_mcp import VERSION
+            headers['MCP-Protocol-Version'] = VERSION
+            headers['Mcp-Method'] = 'server/discover'
     try:
         if p.scheme == 'http':
             client = http.client.HTTPConnection(p.hostname, p.port, timeout=8)
@@ -133,12 +137,17 @@ def _strings(doc,key):
     return values
 
 
-def discover(url, redirect, client_id='', scopes='', confidential=False):
+def discover(url, redirect, client_id='', scopes='', confidential=False, *, modern=False):
     """Discover a reviewed resource and validate one issuer before registering or sending credentials."""
     p = _endpoint(url,url)
     base = p.scheme + '://' + p.netloc
-    status, header = _request(url, url, probe=True, body=dict(jsonrpc='2.0', id=1, method='initialize',
-        params=dict(protocolVersion='2025-11-25', capabilities={}, clientInfo=dict(name='Hitch',version='1'))))
+    if modern:
+        from .modern_mcp import client_metadata
+        probe = dict(jsonrpc='2.0', id=1, method='server/discover', params=dict(_meta=client_metadata()))
+    else:
+        probe = dict(jsonrpc='2.0', id=1, method='initialize',
+                     params=dict(protocolVersion='2025-11-25', capabilities={}, clientInfo=dict(name='Hitch',version='1')))
+    status, header = _request(url, url, probe=True, body=probe)
     challenge = _challenge(header) if status in (401,403) else {}
     root = base + '/.well-known/oauth-protected-resource'
     metadata = challenge.get('resource_metadata')
