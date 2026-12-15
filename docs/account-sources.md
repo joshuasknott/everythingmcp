@@ -53,6 +53,16 @@ Each connection exposes one owner-selected projection. Apps can supply only sear
 
 Remote database connections use verified TLS by default. The only unencrypted option is a direct local service on `127.0.0.1`. URLs, multiple hosts, driver options and client-supplied queries are unsupported. Limit names to letters, digits and underscores, beginning with a letter or underscore. Reads return the first 100,000 characters of the chosen text or up to 100,001 bytes for Redis. The [isolated database workflow](../.github/workflows/database-accounts.yml) builds an installed package and runs it against four real services using generated, limited users on a disposable Linux runner.
 
+## University
+
+Use a token issued by your institution for API access. Browser sessions, passwords and cookies do not work here. If your institution does not offer an approved API credential, leave the service disconnected. Enter the institution’s own HTTPS address and one numeric course ID. Choose a material type for this connection. To share assignments and course material separately, add the course twice. No grades, student submissions, uploads or attachment downloads are supported.
+
+| Connector | Required access and results |
+| --- | --- |
+| Brightspace (D2L) | Enter the course org unit ID and an OAuth access token. Hitch discovers the advertised LP and LE versions and checks [whoami](https://docs.valence.desire2learn.com/res/user.html) using own-profile access. Choose [assignments](https://docs.valence.desire2learn.com/res/dropbox.html) for folder instructions and due dates with `dropbox:folders:read`, or [course topics](https://docs.valence.desire2learn.com/res/content.html) for visible titles, module paths and availability with `content:toc:read`. Topic results link back to the LMS and are marked partial. |
+| Canvas LMS | Allow the current user profile and either [assignments](https://developerdocs.instructure.com/services/canvas/resources/assignments) or [pages](https://developerdocs.instructure.com/services/canvas/resources/pages) for one course. Search page titles, then read the selected page text. Assignment results include instructions and deadlines where visible. |
+| Moodle | Use an approved [REST web service token](https://docs.moodle.org/en/Web_services) with `core_webservice_get_site_info` plus `mod_assign_get_assignments` for assignment summaries or `core_course_get_contents` for activity summaries. If Moodle lives under a subdirectory, include that path in the site address. |
+
 ## Research
 
 | Connector | What to expect |
