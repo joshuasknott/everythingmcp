@@ -1,0 +1,23 @@
+.api-wizard { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
+.dialog-body .api-wizard form.stack, .dialog-body form.api-wizard { gap: .68rem; }
+.dialog-body:has(.api-submit) { scroll-padding: 1rem 0 5rem; }
+.api-submit { position: sticky; bottom: -.5rem; z-index: 1; box-shadow: 0 1rem 0 var(--surface); padding: .6rem 0 .3rem; background: var(--surface); border-top: 1px solid var(--line); }
+.api-wizard :is(input,textarea,select) { scroll-margin-block-end: 5rem; }
+.api-wizard .field-hint, .api-wizard .check-tile-text { overflow-wrap: anywhere; }
+.api-switch, .api-route, .api-parameter { display: grid; min-width: 0; align-items: end; gap: .5rem; }
+.api-switch { padding: .22rem; background: var(--subtle); grid-template-columns: 1fr .82fr .82fr; border-radius: .65rem; }
+.api-switch .btn { font-weight: 530; min-width: 0; padding: .5rem .3rem; color: var(--muted); background: transparent; border-color: transparent; box-shadow: none; white-space: normal; }
+.api-switch .btn[aria-pressed="true"] { background: var(--paper); border-color: var(--line); color: var(--ink); box-shadow: 0 1px 3px #101a2c14; }
+.api-route { grid-template-columns: 7.5rem minmax(0,1fr); }
+.api-parameter { grid-template-columns: minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr) auto auto; border-bottom: 1px solid var(--line); padding-bottom: .6rem; }
+.api-parameter :is(select,input) { min-width: 0; }
+.api-check { display: flex; align-items: center; gap: .28rem; font-size: .8rem; padding-block: .45rem; }
+.api-operations { padding: .18rem; max-height: min(40dvh,24rem); overflow: auto; overscroll-behavior: contain; }
+.api-operation .api-path { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; margin: .2rem 0; }
+.api-operation .api-path code { font-size: .78rem; overflow-wrap: anywhere; }
+.api-operation .api-path .pill { font-size: .7rem; font-weight: 680; letter-spacing: .02em; }
+@container (max-width: 32rem) {
+  .api-parameter { grid-template-columns: 1fr 1fr; }
+  .api-parameter .field:first-child { grid-column: 1/-1; }
+  .api-route { grid-template-columns: 6.3rem minmax(0,1fr); }
+}

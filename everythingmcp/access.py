@@ -82,7 +82,7 @@ def allowed_item(grant, account, item):
 def search_result(item, *, can_read=False):
     # A provider preview can contain an entire short message. Only include
     # snippets when read permission also applies to this specific account.
-    result = {k: item[k] for k in ("native_id", "title", "kind", "date", "sender") if k in item}
+    result = {k: item[k] for k in ("native_id", "title", "kind", "date", "sender", "untrusted") if k in item}
     snippet = item.get("_snippet")
     result["summary"] = snippet[:220] if can_read and isinstance(snippet, str) else ""
     if can_read and isinstance(item.get('url'), str) and item['url'].startswith('https://'):

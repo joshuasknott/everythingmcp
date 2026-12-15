@@ -8,7 +8,7 @@ from .access import validate_policy, new_grant, decode_grant, allowed_item, sear
 class Denied(Exception): pass
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def uid(): return secrets.token_urlsafe(18)
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 class Store:
     def __init__(self,path,key,demo=False,live_writes=False,*,catalog=None,team_policy=None):
@@ -50,6 +50,8 @@ class Store:
                 c.executescript((pathlib.Path(__file__).parent/'migrations'/'009_oauth_apps.sql').read_text(encoding='utf-8'))
             if version<10:
                 c.executescript((pathlib.Path(__file__).parent/'migrations'/'010_portable.sql').read_text(encoding='utf-8'))
+            if version<11:
+                c.executescript((pathlib.Path(__file__).parent/'migrations'/'011_events.sql').read_text(encoding='utf-8'))
             if team_policy is not None:
                 c.execute('BEGIN IMMEDIATE')
                 for row in c.execute("SELECT * FROM active_grants").fetchall():
@@ -104,6 +106,12 @@ class Store:
         with self.db() as c:
             for id,provider,label,identity in [('demo-work-gmail','gmail','Work Gmail','work@example.test'),('demo-personal-gmail','gmail','Personal Gmail','personal@example.test'),('demo-gdrive','gdrive','Work Drive','work@example.test'),('demo-gcalendar','gcalendar','Work Calendar','work@example.test'),('demo-outlook','outlook','Work Outlook','work@outlook.example.test'),('demo-github','github','Work GitHub','demo-dev'),('demo-offline','outlook','Offline test account','offline@example.test')]:
                 c.execute('INSERT OR IGNORE INTO accounts VALUES(?,?,?,?,?,?,NULL)',(id,provider,label,identity,'demo',json.dumps(CAPABILITIES[provider])))
+    def _caps(self, row, grant):
+        if not self.enabled(row['provider']): return []
+        if row['provider']=='tool_mapping':
+            from . import mappings
+            return mappings.capabilities(self,grant,row)
+        return json.loads(row['capabilities'])
     def accounts(self,g=None):
         with self.db() as c:
             rows=c.execute('SELECT id,provider,label,identity,mode,capabilities FROM accounts ORDER BY label').fetchall()
@@ -114,8 +122,7 @@ class Store:
         result=[]
         for r in rows:
             if g is not None and r['id'] not in g['accounts']: continue
-            caps=json.loads(r['capabilities'])
-            if not self.enabled(r['provider']): caps=[]
+            caps=self._caps(r,g)
             if r['mode']=='live' and not self.live_writes:
                 caps=[op for op in caps if op in ('search','read')]
             item={**dict(r),'capabilities':caps}
@@ -128,6 +135,9 @@ class Store:
         if provider in ADAPTERS: return ADAPTERS[provider]
         if provider in self.catalog: return self.catalog[provider]
         if self.local_extensions:
+            if provider=='webhook_inbox':
+                from . import events
+                return events.Account(self)
             if provider in SERVICES: return SERVICES[provider].adapter
             from . import sources
             if provider in sources.ADAPTERS: return sources.ADAPTERS[provider]
@@ -309,7 +319,7 @@ class Store:
         if id not in g['accounts'] or cap not in g['permissions']: raise Denied('Grant does not allow account or operation')
         with self.db() as c:
             r=c.execute('SELECT a.* FROM accounts a JOIN active_grants g ON g.id=? WHERE a.id=?',(g['id'],id)).fetchone()
-        if not r or not self.enabled(r['provider']) or cap not in json.loads(r['capabilities']): raise Denied('Account lacks consent for this operation')
+        if not r or cap not in self._caps(r,g): raise Denied('Account lacks consent for this operation')
         return r
     def _credential(self,a):
         from .oauth import exchange,credential
@@ -360,6 +370,11 @@ class Store:
         with self.db() as c:
             a=c.execute('SELECT * FROM accounts WHERE id=?',(account_id,)).fetchone()
         if not a: raise ValueError('Account not found')
+        if a['provider']=='tool_mapping':
+            from . import mappings
+            result=mappings.diagnose(self,a)
+            self._audit({'id':'owner'},account_id,'diagnostic',result['status'])
+            return result
         try:
             if a['mode']=='demo':
                 if account_id=='demo-offline': raise ProviderError('Simulated provider outage')
@@ -394,16 +409,20 @@ class Store:
                             if envelope['account']!=id or envelope['query']!=q or envelope['grant']!=g['id']: raise ValueError()
                             cursor=envelope['cursor']
                         except Exception: raise ProviderError('Invalid or expired cursor') from None
-                    adapter=self.adapter(a['provider'])
-                    limits=g['restrictions'].get(id)
-                    if limits and hasattr(adapter,'scoped_search'):
-                        values,next=adapter.scoped_search(self._credential(a),q,cursor,limits)
+                    if a['provider']=='tool_mapping':
+                        from . import mappings
+                        values,next=mappings.search(self,g,a,q,cursor)
                     else:
-                        values,next=adapter.search(self._credential(a),q,cursor)
+                        adapter=self.adapter(a['provider'])
+                        limits=g['restrictions'].get(id)
+                        if limits and hasattr(adapter,'scoped_search'):
+                            values,next=adapter.scoped_search(self._credential(a),q,cursor,limits)
+                        else:
+                            values,next=adapter.search(self._credential(a),q,cursor)
                     if next: next=self.crypto.encrypt(json.dumps({'account':id,'query':q,'grant':g['id'],'cursor':next}).encode()).decode()
                 self._account(g,id,'search')
                 self._audit(g,id,'search','ok')
-                can_read='read' in g['permissions'] and 'read' in json.loads(a['capabilities'])
+                can_read='read' in g['permissions'] and 'read' in self._caps(a,g)
                 return [self._decorate(a,search_result(x,can_read=can_read),can_read=can_read)
                         for x in values if allowed_item(g,a,x)],{'account_id':id,'status':'ok','cursor':next}
             except (Denied,ProviderError) as e:
@@ -419,6 +438,9 @@ class Store:
         if a['mode']=='demo':
             x=next((x for x in FIXTURES.get(id,[]) if x['native_id']==native),None)
             if not x: raise ValueError('Item not found')
+        elif a['provider']=='tool_mapping':
+            from . import mappings
+            x=mappings.read(self,g,a,native)
         else: x=self.adapter(a['provider']).read(self._credential(a),native)
         self._account(g,id,'read')
         if x['native_id']!=native or not allowed_item(g,a,x):
@@ -549,6 +571,9 @@ class Store:
         counts={}
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
+            from . import events
+            expired_events=events.purge(c)
+            if expired_events: counts['hitch_events']=expired_events
             for table in ('hitch_tasks','hitch_previews','hitch_receipts','hitch_retired'):
                 count=c.execute(f"""DELETE FROM {table} WHERE expires<=?
                     OR grant_id NOT IN (SELECT id FROM active_grants)""",(now_ts,)).rowcount

@@ -7,6 +7,7 @@
   <link rel="icon" href="/ui/assets/brand.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/ui/app.css">
   <link rel="stylesheet" href="/ui/source-accounts.css">
+  <link rel="stylesheet" href="/ui/api-builder.css">
   <script src="/ui/app.js" type="module"></script>
 </head>
 <body class="settings is-locked">
@@ -56,12 +57,14 @@
     <section id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" hidden>
       <div class="panel-head">
         <div><h1>Overview</h1><p>Check connections and see what each app can use.</p></div>
-        <div class="panel-actions">
-          <button id="transfer-setup" type="button" class="btn btn-secondary" hidden>Transfer setup</button>
-          <button id="revoke-all" type="button" class="btn btn-danger-outline" hidden>Revoke all access</button>
-        </div>
+        <button id="revoke-all" type="button" class="btn btn-danger-outline" hidden>Revoke all access</button>
       </div>
       <div id="overview-unlock-slot"></div>
+      <div id="overview-setup" class="row-wrap" hidden>
+        <button id="transfer-setup" type="button" class="btn btn-secondary btn-sm" hidden>Transfer setup</button>
+        <button id="api-builder" type="button" class="btn btn-secondary btn-sm">Build a connector</button>
+        <button id="event-inboxes" type="button" class="btn btn-secondary btn-sm">Event inboxes</button>
+      </div>
       <div id="overview-content" class="stack"></div>
     </section>
 

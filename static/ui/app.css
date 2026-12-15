@@ -272,6 +272,7 @@ input[type=checkbox] { width: 1.06rem; height: 1.06rem; margin: 0; flex: none; a
 .tool-schema pre { margin-top: .44rem; color: var(--ink); background: var(--subtle); border-radius: .5rem; padding: .8rem; max-height: 24rem; overflow-y: auto; font-size: .81rem; font-weight: 430; }
 .empty-card > .glyph { width: 2.2rem; height: 2.2rem; color: var(--blue); }
 #setup-dialog { width: min(39rem, calc(100% - 1.5rem)); }
+#overview-setup { margin-bottom: 1rem; }
 .extension-dialog .snippet-box { overflow-wrap: anywhere; min-width: 0; }
 .extension-hash { display: block; max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; font-size: .775rem; }
 .extension-dialog .skill-text { font: .85rem/1.6 var(--sans, system-ui); white-space: pre-wrap; overflow: auto; max-height: 32dvh; padding: .5rem; }

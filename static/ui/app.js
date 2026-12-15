@@ -1,3 +1,5 @@
+import { openEvents } from './events.js';
+import { openBuilder } from './api-builder.js';
 import { openDirectory } from './directories.js';
 import { openPortable } from './portable.js';
 import { openExtension } from './extensions.js';
@@ -526,7 +528,8 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       JSON.stringify(snapshot.hitch?.[key]) !== JSON.stringify(state.hitch?.[key]));
     const accessChanged = catalogueChanged || ['accounts', 'grants', 'profiles', 'status'].some(changed);
     const tasksChanged = JSON.stringify(snapshot.hitch?.tasks) !== JSON.stringify(state.hitch?.tasks);
-    const activityChanged = changed('pending') || changed('audit') || tasksChanged;
+    const activityChanged = changed('pending') || changed('audit') || tasksChanged ||
+      JSON.stringify(snapshot.hitch?.events) !== JSON.stringify(state.hitch?.events);
     const newRequest = snapshot.hitch?.tasks.some(task =>
       task.state === 'awaiting_approval' && !pendingTasks().some(old => old.id === task.id));
     const newProposal = pending.some(p => !state.pending.some(old => old.id === p.id));
@@ -770,7 +773,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
             const ok = await askConfirm({
               title: 'Disconnect ' + acct.label + '?',
               bodyNodes: [
-                el('p', 'Disconnecting ' + acct.identity + ' deletes its stored credentials and any pending write proposals, and updates or revokes affected AI grants.')
+                el('p', acct.provider === 'webhook_inbox'
+                  ? 'Disconnecting this inbox deletes every saved message, invalidates its signing key and updates or revokes affected AI grants.'
+                  : 'Disconnecting ' + acct.identity + ' deletes its stored credentials and any pending write proposals, and updates or revokes affected AI grants.')
               ],
               confirmText: 'Confirm disconnect',
               danger: true
@@ -786,7 +791,11 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
               done();
             }
           }));
-          if (acct.can_reconnect && state.hitch?.enabled) {
+          if (acct.provider === 'webhook_inbox' && state.hitch?.configurable) {
+            const actions = el('div', undefined, 'gmail-actions');
+            actions.append(actionButton('View events', () => openEvents(ui,acct.id)), discBtn);
+            li.append(actions);
+          } else if (acct.can_reconnect && state.hitch?.enabled) {
             const actions = el('div', undefined, 'gmail-actions');
             const signIn = actionButton('Reconnect', async button => {
               const ok = await askConfirm({
@@ -1772,6 +1781,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
           cb.disabled = Boolean(state.status?.team && !state.status.team.providers.includes(a.provider));
           const text = el('span', undefined, 'check-tile-text');
           text.append(el('strong', a.label), el('small', a.identity + ' · ' + a.mode));
+          if (a.provider === 'tool_mapping') text.append(el('small','Also choose Allow for each mapped tool below. This app can then call that tool directly.'));
           label.append(cb, text);
           box.append(label);
           const rule = state.status?.limits?.[a.provider];
@@ -2634,9 +2644,13 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
     }
   }
 
+  byId('event-inboxes').addEventListener('click', () => openEvents(ui));
+  byId('api-builder').addEventListener('click', () => openBuilder(ui));
   byId('transfer-setup').addEventListener('click', () => openPortable(ui));
   function renderOverview() {
-    byId('transfer-setup').hidden = isPreview || !state.ownerToken || !state.hitch?.configurable;
+    const flagged = state.hitch?.events?.pending || 0;
+    byId('event-inboxes').textContent = 'Event inboxes' + (flagged ? ' · ' + flagged + ' flagged' : '');
+    byId('overview-setup').hidden = byId('transfer-setup').hidden = isPreview || !state.ownerToken || !state.hitch?.configurable;
     overview(ui, providerMeta, state.pending.length + pendingTasks().length);
   }
 

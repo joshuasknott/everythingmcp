@@ -2,12 +2,12 @@
 import hmac
 import json
 
-from . import agents, api_tools, clients, directories, extensions, oauth_apps, registry, samples, tool_login, tool_oauth, tool_sources
+from . import agents, api_tools, clients, directories, events, extensions, mappings, oauth_apps, registry, samples, tool_login, tool_oauth, tool_sources
 
 
 OPERATIONS = {
     *tool_login.OPERATIONS, *oauth_apps.OPERATIONS, *extensions.OPERATIONS, *directories.OPERATIONS,
-    *api_tools.OPERATIONS,
+    *api_tools.OPERATIONS, *mappings.OPERATIONS, 'events',
     'add_agent', 'probe_agent', 'remove_agent', 'add_source', 'probe_source', 'remove_source',
     'set_access', 'demo_setup', 'task_decision', 'discover_agent',
     'agent_budget', 'set_agent_budget', 'connect_source_account', 'client_transfer', 'portable',
@@ -25,7 +25,8 @@ def local_accounts(store):
     if not store.local_extensions:
         return []
     from .office import SERVICES
-    return source_accounts(store) + [dict(id=key, name=service.name) for key, service in SERVICES.items()]
+    return (source_accounts(store) + [dict(id=key, name=service.name) for key, service in SERVICES.items()]
+            + [events.definition(), dict(id=mappings.PROVIDER,name='Tool mapping')])
 
 
 def snapshot(runtime):
@@ -51,6 +52,7 @@ def snapshot(runtime):
     if not hasattr(runtime, 'installed'):
         runtime.installed = {} if runtime.store.demo else clients.installed_agents()
     return dict(enabled=True, configurable=not runtime.store.demo, installed=runtime.installed,
+                events=events.summary(runtime.store) if runtime.store.local_extensions else None,
                 agents=list(profiles.values()),
                 tools=list(tools.values()), tool_signins=signins, tasks=runtime.owner_tasks(), providers=agents.CATALOG)
 
@@ -63,7 +65,7 @@ def _credentials(value, admin):
         for v in value:
             _credentials(v, admin)
     elif isinstance(value, str) and (hmac.compare_digest(value.encode(), admin.encode())
-            or value.startswith(('emcp_', 'hbridge_'))):
+            or value.startswith(('emcp_', 'hbridge_', 'hevt_'))):
         raise ValueError('Do not give a Hitch credential to a provider or command')
 
 
@@ -115,6 +117,10 @@ def manage(runtime, operation, data, admin):
     if store.demo:
         raise ValueError('External connections are disabled in demo mode')
     _credentials(data, admin)
+    if operation in mappings.OPERATIONS:
+        return mappings.manage(runtime, operation, data, admin)
+    if operation == 'events':
+        return events.manage(runtime, data, admin)
     if operation in api_tools.OPERATIONS:
         return api_tools.manage(runtime, operation, data, admin)
     if operation in directories.OPERATIONS:

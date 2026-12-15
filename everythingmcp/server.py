@@ -2,7 +2,7 @@ import asyncio, os,json,hmac, pathlib, argparse, getpass, re, sys
 from cryptography.fernet import Fernet, InvalidToken
 from .store import Store,Denied
 from .access import LIMITS
-from . import __version__, clients, registry, management, mcp_tools, oauth_apps
+from . import __version__, clients, events, registry, management, mcp_tools, oauth_apps
 from .tasks import Runtime, service_lease
 from contextlib import asynccontextmanager, nullcontext
 from .upstream import load_catalog
@@ -434,6 +434,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
     register_limiter=RateLimiter(20,60)
     oauth_limiter=RateLimiter(120,60)
     api_limiter=RateLimiter(240,60)
+    event_limiter=RateLimiter(120,60)
     class TooManyRequests(Exception):
         def __init__(self,retry): self.retry=retry
     def client_key(request):
@@ -823,6 +824,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
         Route('/consent',consent,methods=['GET','POST']),
         Route('/mcp',mcp_endpoint,methods=['GET','POST','DELETE']),
         Route('/bridge',bridge_endpoint,methods=['POST']),
+        *([Route('/events/{inbox}',events.receiver(runtime,admin),methods=['POST'])] if store.local_extensions else []),
         Route('/api/owner/{op}',owner_api,methods=['POST']),
         Route('/api/{op}',api,methods=['POST']),
         Route('/oauth/callback/{provider}',callback),
@@ -854,6 +856,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                 limiter=None
                 if path=='/register' and request.method=='POST': limiter=register_limiter
                 elif path in ('/authorize','/token','/revoke','/consent','/tools/oauth/callback'): limiter=oauth_limiter
+                elif path.startswith('/events/'): limiter=event_limiter
                 elif path in ('/mcp','/bridge') or path.startswith('/api/'): limiter=api_limiter
                 allowed,retry=limiter.allow(key) if limiter else (True,0)
                 if not allowed:

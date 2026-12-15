@@ -143,6 +143,8 @@ class Runtime:
                         db.execute("""UPDATE hitch_tasks SET state='expired',updated_at=unixepoch()
                                       WHERE state='awaiting_approval' AND review_until<=unixepoch()""")
                     if cycles % 240 == 0:
+                        from . import events
+                        events.purge(db)
                         db.execute("DELETE FROM hitch_usage WHERE started < unixepoch('now','start of month','-5 months')")
                         for table in ('hitch_tasks','hitch_previews','hitch_receipts','hitch_retired'):
                             db.execute(f"""DELETE FROM {table} WHERE expires<=unixepoch()

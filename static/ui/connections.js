@@ -1,5 +1,6 @@
 import { byId, el, glyph, makeIcon, setBusy, asObject } from './dom.js';
 import { connectionForm, localEndpoint } from './connection-forms.js';
+import { openMapping } from './mappings.js';
 import { budgetButton } from './budgets.js';
 
 const types = {
@@ -197,6 +198,12 @@ function renderSource(ui, source) {
   const caption = (types[source.kind] || source.kind) + ' · ' + count + (count === 1 ? ' tool' : ' tools');
   head.append(titleBlock(source.label, caption, glyph(source.kind === 'local' ? 'laptop' : 'server')), actionsFor(ui, source, 'source'));
   card.append(head);
+  if (ui.state.hitch?.configurable && ['http','stdio','openapi'].includes(source.kind) && source.tools.some(t => t.read_only)) {
+    const mapping = el('div',undefined,'row-wrap');
+    mapping.append(ui.actionButton('Map to account', () => openMapping(ui,source)),
+      el('span', 'Use selected read-only tools in account search.', 'field-hint'));
+    card.append(mapping);
+  }
   const login = ui.state.hitch.tool_signins?.[source.id];
   if (login) {
     const summary = el('details', undefined, 'accordion-details');
