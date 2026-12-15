@@ -60,7 +60,7 @@ For a local client that accepts a bearer credential, create a **New local grant*
 | Connect once | Decide what each app can do |
 | --- | --- |
 | [Accounts](CONNECTORS.md) | Connect multiple identities for each of 12 built-in services. Choose accounts, operations, restrictions and a duration. Results carry their source and native ID. |
-| [Agents and models](docs/agents.md) | Register Codex, Claude Code, Antigravity, Devin CLI or another ACP v1 program. Direct OpenAI Responses and Claude Messages profiles support text requests. Choose an allowed model, a per-app default or several independent tasks. |
+| [Agents and models](docs/agents.md) | Register Codex, Claude Code, Antigravity, Devin CLI or another ACP v1 program. Send text to a [local model](docs/agents.md#local-models), OpenAI Responses or Claude Messages. Choose an allowed model, a per-app default or several independent tasks. |
 | [Tools and plugins](docs/tools.md) | Review a Streamable HTTP or stdio MCP server, a fixed local command or a JSON plugin manifest. Share individual tools with selected apps and compatible agents. |
 
 Hitch delegates through tools. The host app still controls its own model selector, conversation and approval prompts. A handoff starts a fresh task with the selected prior results. Agent logins, supported models and native tools depend on the installed provider. A program running on your computer can have permissions beyond Hitch. Use only trusted software and separate profiles. See [Codex asking Antigravity to reproduce a checkout failure](docs/antigravity.md) for a browser example with independent approvals.
@@ -100,7 +100,14 @@ python scripts/check_hitch.py --codex
 python scripts/check_conversation.py --interactive
 ```
 
-The first workflow uses the official Python MCP client. The last two require a compatible installed Codex CLI. The interactive run uses a local scripted Responses gateway. It exercises the transport and review sequence without testing autonomous model planning. For a second real client, [ask Claude Code from Codex and Codex from Claude Code](docs/cross-apps.md) through one Hitch installation. `python scripts/check_public.py --codex` separately contacts the public GitHub API and Microsoft Learn MCP server with fixed read-only queries. See the [evidence and remaining checks](TEST-RESULTS.md).
+The first workflow uses the official Python MCP client. The last two require a compatible installed Codex CLI. The interactive run uses a scripted Responses gateway. It exercises the transport and review sequence without testing autonomous model planning.
+
+- [Run the same conversation with Antigravity and Claude ACP](docs/installed-agents.md). The local model gateways and Devin are scripted.
+- [Ask Claude Code from Codex and Codex from Claude Code](docs/cross-apps.md) through one Hitch installation.
+- [Run a local language model](docs/agents.md#local-models) on two actual browser results.
+- Run `python scripts/check_public.py --codex` to query the public GitHub API and Microsoft Learn MCP server with fixed read-only requests.
+
+See the [evidence and remaining checks](TEST-RESULTS.md).
 
 ## Project and licence
 

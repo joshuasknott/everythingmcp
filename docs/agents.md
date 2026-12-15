@@ -30,6 +30,24 @@ Leave both model fields blank to use only the agent's default. To pin a choice, 
 
 Hitch passes the chosen tools as one temporary MCP server named `hitch`. Each call is checked against the task's current permissions. The agent can still apply its own restrictions. Hitch declines extra ACP permission requests and provides no ACP filesystem or terminal operations. For example, a trusted isolated Claude Code profile can authorize just `mcp__hitch__check_checkout` under its [permission rules](https://code.claude.com/docs/en/permissions). Review the exact tool and its inputs before doing so. Keep Hitch's own review requirement for sensitive actions. A reported tool call can fail. Check the completed child task and its result before relying on it.
 
+## Local models
+
+For text generation on this computer, run a trusted [llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) with your own compatible model. Keep the server running. The following example assumes you have a local GGUF instruction model and a private text file containing a dedicated server key. Replace both paths. A short alias avoids exposing a model file path.
+
+```sh
+llama-server --model /path/to/model.gguf --alias reviewer --host 127.0.0.1 --port 8080 --offline --no-webui --api-key-file /path/to/local-key.txt
+```
+
+1. Choose **Agents → Add agent → Local model**. Enter a label, the server port and the local key. Do not reuse a Hitch credential or a cloud API key.
+2. Select **Check models**. Review the exact address. The check reads `GET /v1/models` without a prompt. Select **reviewer → Set default**. Use **Also allow** to share any other suitable IDs. Choose an output limit and review the private profile before saving.
+3. Share it with one app. Ask that app to send the local reviewer a completed tool result using `from_tasks`. To inspect the entire prompt before release, require **Ask every time**. Poll the same task after approval.
+
+Only HTTP on `127.0.0.1` and ports 1024–65535 is accepted for this profile. The server must list the model, accept one non-streaming `POST /v1/chat/completions` with `max_tokens` and return a complete assistant text answer with the selected model ID. IDs start with a letter or digit and use ASCII letters, digits, periods, hyphens, underscores or colons. Hitch checks the ID again on each request. A different model, truncated answer or tool call fails the task. There is no automatic cloud fallback.
+
+Verify the program listening on that port before trusting it with a prompt or bearer key. A local service can log or forward data. Your host app can still use its own cloud model. Hitch neither downloads weights nor starts a model server when you save a profile.
+
+The opt-in [inference check](../scripts/check_local_model.py) starts its own temporary server and Chromium shop. It uses a fresh local key, approves a comparison of the two checkout results and checks the answer returned through MCP. Use `python scripts/check_local_model.py --binary /path/to/llama-server --model /path/to/model.gguf --codex` with the dependencies from the [test guide](../README.md#repeat-the-checks). Omit `--codex` to use the Python MCP SDK. The [isolated Linux workflow](../.github/workflows/local-model.yml) pins the server and [Qwen2.5 0.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) by SHA-256. The model and runtime are separate downloads.
+
 ## Direct model APIs
 
 | Profile | Selection and request |

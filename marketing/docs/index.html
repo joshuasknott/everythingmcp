@@ -220,6 +220,9 @@ cd everythingmcp</code></pre>
     </ul>
     <p>On Windows, use an executable or an interpreter with the script path as an argument. Select <strong>Check agent</strong> and confirm the command to see the available sign-in methods and models. Choose the models to allow or leave both fields blank for the agent’s own default.</p>
     <p>Keep delegated profiles separate from clients with broader permissions. See the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/agents.md">per-agent setup instructions</a> for logins, selection and tool limits.</p>
+    <h3>Local models</h3>
+    <p>Already running a model on this computer? Choose <strong>Local model</strong> and enter the port of a trusted llama.cpp-compatible server. Use a dedicated local key if required. Choose <strong>Check models</strong> to review the address and list models without sending a prompt. Set a default, save and choose which apps can ask it for help.</p>
+    <p>Local servers can log or forward data. Check the server before sharing anything private. See <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/agents.md#local-models">local setup and the browser example</a>.</p>
     <h3>Model APIs</h3>
     <p>OpenAI Responses and Claude Messages profiles need a provider API key, a model ID available to that key and an output token limit. For Claude, use an Anthropic key scoped to a single workspace. These profiles handle text tasks. Use a compatible ACP agent when a task needs delegated tools.</p>
     <p>API billing is separate from client subscriptions. Keep spending limits at your provider. A token limit controls the length of a response. It does not cap your total spend.</p>
@@ -333,7 +336,7 @@ print(json.dumps({"words": len(request["text"].split())}))</code></pre>
     <h2>Compatibility and test coverage</h2>
     <p>Hitch accepts MCP over Streamable HTTP. Use OAuth with a supported local client or a separate local bearer grant. Agent delegation and tool management are intended for the local, single-owner service.</p>
     <p>The homepage is an interactive simulation. The local checkout example uses scripted agents and a sample browser result. Neither connects to customer accounts, a real store or a commercial model. Connecting an AI app still uses that app’s own model and policy.</p>
-    <p>Follow two checks with installed clients and scripted local model responses. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/cross-apps.md">Codex and Claude Code delegate to one another</a> using the same browser tool. <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/antigravity.md">Codex asks Antigravity to test checkout</a> and receives the browser result after approval.</p>
+    <p><a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/installed-agents.md">Run the checkout conversation with installed agents</a> and scripted replies. See how <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/cross-apps.md">Codex and Claude Code delegate to one another</a> using the same browser tool, or how <a href="https://github.com/joshuasknott/everythingmcp/blob/main/docs/antigravity.md">Codex asks Antigravity to test checkout</a> and receives the browser result after approval.</p>
     <p>See the <a href="https://github.com/joshuasknott/everythingmcp/blob/main/TEST-RESULTS.md">verification record</a> for exact client versions, local tests and outstanding live checks. Provider and CLI support depends on your accounts, installed versions and organisation settings.</p>
     <p><a href="#guide">Back to the start</a></p>
   </section>
