@@ -238,6 +238,10 @@ class PortableSetup(unittest.TestCase):
         self.assertEqual(len(transfer(self.second, 'inventory')['available']), 1)
 
     def test_confirmation_and_service_restrictions(self):
+        for kind in ('tool_mapping', 'webhook_inbox'):
+            self.first.store._save_account(kind, 'Local only', 'test-identity', ['search','read'],
+                                           {'access_token':'installation-specific'})
+        self.assertEqual([row['id'] for row in transfer(self.first, 'inventory')['available']], [self.target])
         with self.assertRaises(ValueError):
             management.manage(self.first, 'portable', dict(action='inventory'), OWNER)
         with patch.object(self.second, 'enabled', False), self.assertRaises(ValueError):

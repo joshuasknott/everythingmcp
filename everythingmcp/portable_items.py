@@ -138,11 +138,13 @@ def collect(store, db):
     """Only explicitly typed secret fields ever become eligible for export."""
     for row in db.execute('SELECT * FROM hitch_oauth_apps ORDER BY label'):
         saved = registry.open_data(store, 'oauth:' + row['id'], row['credentials'])
+        if _repeated(registry.encode(row['label']), saved):
+            continue
         private = {k:saved[k] for k in ('client_id', 'client_secret')}
         yield row['id'], _entry('application', row['family'], row['label'], {}, private)
     for row in db.execute("""SELECT a.*,o.label AS application FROM accounts a
             LEFT JOIN hitch_oauth_links l ON l.account=a.id LEFT JOIN hitch_oauth_apps o ON o.id=l.application
-            WHERE a.mode='live' ORDER BY a.label"""):
+            WHERE a.mode='live' AND a.provider NOT IN ('webhook_inbox','tool_mapping') ORDER BY a.label"""):
         entry = _account(store, row)
         if entry:
             yield row['id'], entry
