@@ -251,6 +251,7 @@ def smoke(*, native=False):
 
 
 def check_native(root, broker, db, key):
+    import logging
     if not getattr(sys,'frozen',False):
         raise RuntimeError('Use a packaged build for the native check')
     # A random service prevents any interaction with the real keyring entry.
@@ -286,7 +287,24 @@ def check_native(root, broker, db, key):
     set_startup(False,destination=shortcut)
     if shortcut.exists():
         raise RuntimeError('Startup entry was not removed')
-    run_tray(broker,root,db,key,check_only=True)
+    class NativeErrors(logging.Handler):
+        failed = False
+
+        def emit(self, record):
+            self.failed = True
+
+    # Some pystray backends catch an exception in the native run loop, log
+    # it and return normally. Treat that as a failed packaged application.
+    errors = NativeErrors(logging.ERROR)
+    logger = logging.getLogger('pystray')
+    logger.addHandler(errors)
+    try:
+        run_tray(broker,root,db,key,check_only=True)
+        if errors.failed:
+            raise RuntimeError('An error occurred in the native tray event loop')
+    finally:
+        logger.removeHandler(errors)
+        errors.close()
 
 
 def run_tray(broker, root, db, key, *, check_only=False):
@@ -350,6 +368,16 @@ def run_tray(broker, root, db, key, *, check_only=False):
     )
     icon = pystray.Icon('Hitch',tray_image(),'Hitch',menu)
 
+    def on_ui_thread(action, *args):
+        if sys.platform == 'darwin':
+            # pystray signals readiness on a worker before NSApplication.run.
+            # AppKit must have entered its main loop before we show or stop
+            # the status item. Defer later menu mutations there as well.
+            from PyObjCTools import AppHelper
+            AppHelper.callAfter(action, *args)
+        else:
+            action(*args)
+
     def approvals():
         previous = set()
         revision = None
@@ -378,11 +406,11 @@ def run_tray(broker, root, db, key, *, check_only=False):
             try:
                 automatic_backup(db,key,root/'backups')
                 broker.store.purge_expired(vacuum=False)
-                icon.title = 'Hitch'
+                on_ui_thread(setattr, icon, 'title', 'Hitch')
             except Exception:
-                icon.title = 'Hitch · Backup or cleanup failed'
+                on_ui_thread(setattr, icon, 'title', 'Hitch · Backup or cleanup failed')
             if not broker.thread.is_alive():
-                icon.title = 'Hitch · Service stopped'
+                on_ui_thread(setattr, icon, 'title', 'Hitch · Service stopped')
                 break
             if not broker.store.demo and feed.is_file() and time.monotonic()>=next_update:
                 try:
@@ -391,13 +419,14 @@ def run_tray(broker, root, db, key, *, check_only=False):
                     next_update = time.monotonic()+86400
                 except Exception:
                     update_status[0] = 'Update check failed · Will retry'
-                icon.update_menu()
+                on_ui_thread(icon.update_menu)
             stop.wait(3600)
 
-    def ready(icon):
+    def show_or_test(icon):
         if check_only:
             # Exercise the native message loop and menu while keeping the
             # icon hidden. No startup, updates or other user actions run.
+            icon.update_menu()
             quit_app(icon)
             return
         icon.visible=True
@@ -405,6 +434,9 @@ def run_tray(broker, root, db, key, *, check_only=False):
         threading.Thread(target=approvals,daemon=True).start()
         if '--background' not in sys.argv:
             open_dashboard()
+
+    def ready(icon):
+        on_ui_thread(show_or_test, icon)
 
     try:
         icon.run(setup=ready)

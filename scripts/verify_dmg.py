@@ -44,14 +44,15 @@ def verify(image, native=False):
         if native:
             command.append('--native-test')
         env = dict(os.environ, TMPDIR=tmp, TEMP=tmp, TMP=tmp)
-        try:
-            subprocess.run(command, env=env, cwd=root, check=True, timeout=90)
-        except subprocess.CalledProcessError:
-            log = root / 'hitch-self-test.log'
-            if log.is_file():
-                print(log.read_text(errors='replace')[-2000:], flush=True)
-            raise
-        print('Application self-test passed. Native checks enabled:', native, flush=True)
+        for attempt in range(3 if native else 1):
+            result = subprocess.run(command, env=env, cwd=root, capture_output=True, timeout=90)
+            if result.returncode or b'Traceback (most recent call last)' in result.stderr:
+                print(result.stderr.decode(errors='replace')[-2000:], flush=True)
+                log = root / 'hitch-self-test.log'
+                if log.is_file():
+                    print(log.read_text(errors='replace')[-2000:], flush=True)
+                raise RuntimeError('The application reported a native startup or shutdown error')
+            print('Application self-test passed.', attempt + 1, 'Native checks enabled:', native, flush=True)
         subprocess.run([sys.executable, str(Path(__file__).with_name('check_package.py').resolve()),
                         str(programs / 'HitchCLI')], check=True, timeout=240)
     with image.open('rb') as stream:

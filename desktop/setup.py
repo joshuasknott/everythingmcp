@@ -25,7 +25,7 @@ options = {
         'packages': ['everythingmcp','uvicorn','mcp','pystray','keyring.backends',
                      'httpx','jsonschema_specifications','anyio','starlette','multipart',
                      'python_multipart','pydantic','cryptography','certifi','httpcore'],
-        'includes': ['win32com.client','pythoncom','win32api','pywintypes','win32timezone'] if windows else ['AppKit','Foundation'],
+        'includes': ['win32com.client','pythoncom','win32api','pywintypes','win32timezone'] if windows else ['AppKit','Foundation','PyObjCTools.AppHelper'],
         'excludes': ['playwright', 'test', 'pytest', 'numpy', 'tkinter.test'],
         'include_files': [
             (root/'LICENSE','LICENSE.txt'),
