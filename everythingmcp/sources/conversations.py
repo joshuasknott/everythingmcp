@@ -89,13 +89,19 @@ class Matrix(_Conversation):
     def identity(self,s):
         room = identifier(s['room'],r'![A-Za-z0-9_:+.=-]{1,254}')
         user = self._get(s,self.base+'/account/whoami')
+        self._check_room(s)
+        return f'{user["user_id"]} · Room {fingerprint(s["site"], room)}'
+
+    def _check_room(self,s):
+        # A room may enable encryption or the user may leave after initial
+        # authorization. Older plaintext events can remain readable upstream.
         joined = self._get(s,self.base+'/joined_rooms')
-        if room not in joined['joined_rooms']:
+        if s['room'] not in joined['joined_rooms']:
             raise ProviderError('Choose a Matrix room this account has joined.')
         raw,_ = fetch(s['site']+self._room(s)+'/state/m.room.encryption/',headers=bearer(s['token']),statuses=(200,404))
-        if json.loads(raw).get('errcode') != 'M_NOT_FOUND':
+        data = json.loads(raw)
+        if data.get('errcode') != 'M_NOT_FOUND' or 'algorithm' in data:
             raise ProviderError('Choose an unencrypted Matrix room.')
-        return f'{user["user_id"]} · Room {fingerprint(s["site"], room)}'
 
     @staticmethod
     def _row(s,event):
@@ -110,6 +116,7 @@ class Matrix(_Conversation):
                       'chat',sender=event['sender'],url=url)
 
     def search(self,s,q,cursor):
+        self._check_room(s)
         params = dict(dir='b',limit=15)
         if cursor:
             params['from'] = cursor
@@ -129,4 +136,5 @@ class Matrix(_Conversation):
 
     def read(self,s,native):
         key = quote(identifier(native,_EVENT), safe='')
+        self._check_room(s)
         return self._row(s,self._get(s,self._room(s)+'/event/'+key))

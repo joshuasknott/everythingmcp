@@ -131,13 +131,28 @@ class WorkAccounts(AccountsFixture):
                 adapter, profile = self.connect('matrix',site='https://matrix.example.org',room=room,token='fixture-key')
         message = dict(type='m.room.message',sender='@user:example.org',room_id=room,event_id='$abc',
                        content={'msgtype':'m.text','body':'Report'},origin_server_ts=10000)
+        def accessible():
+            self.reply({'joined_rooms':[room]})
+            self.reply({'errcode':'M_NOT_FOUND'},404)
+
+        accessible()
         self.reply(dict(chunk=[message,dict(message,content={'msgtype':'m.image'})],end='page'))
+        accessible()
         self.reply(message)
         rows,more = adapter.search(profile,'report',None)
         self.assertEqual(more,'page')
         item = adapter.read(profile,rows[0]['native_id'])
         self.assertEqual(item['summary'],'Report')
+        accessible()
         self.reply(dict(message,room_id='!private:example.org'))
         with self.assertRaises(ProviderError):
             adapter.read(profile,'$abc')
+        self.reply({'joined_rooms':[room]})
+        self.reply({'algorithm':'m.megolm.v1.aes-sha2'})
+        with self.assertRaisesRegex(ProviderError,'unencrypted'):
+            adapter.read(profile,'$abc')
+        self.reply({'joined_rooms':[]})
+        with self.assertRaisesRegex(ProviderError,'joined'):
+            adapter.search(profile,'report',None)
+        self.assertTrue(self.requests[-1].url.path.endswith('/joined_rooms'))
         self.assertTrue(all(r.method=='GET' and '/keys/' not in r.url.path for r in self.requests))
