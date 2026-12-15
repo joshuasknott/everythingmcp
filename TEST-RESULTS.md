@@ -1,4 +1,35 @@
-# Hitch 2.1 verification
+# Hitch 3.0 verification
+
+## Scope of the December 15 development checks
+
+A real client or program in these checks can still be talking to a local fixture. The [connection guide](docs/connection-library.md) lists setup options. It does not certify every provider or account type. For a specific checkout, match the build's `BUILD.txt` to a [CI run](https://github.com/joshuasknott/everythingmcp/actions/workflows/ci.yml) and [packaging run](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml). The reports below identify what the checks actually reached.
+
+### Public services
+
+- [GitHub and Microsoft Learn](scripts/check_public.py) returned a public issue, documentation and source links to Codex. The GitHub identity in that check was synthetic and the HTTP reads were anonymous. The [API builder example](scripts/check_public_api.py) rejected a caller-supplied repository, requested a decision on one fixed GET, returned the real repository link and reused the task on a repeated request ID.
+- [OpenAlex, Crossref and arXiv](scripts/check_research_accounts.py) returned live search and exact read results. The [multi-source workflow](scripts/check_source_story.py) also combined public Crossref with local fixture files and a fixture SQLite collection. The second MCP client had a smaller grant.
+- [Public discovery](scripts/check_public_catalogues.py) found Codex in the ACP registry and filesystem entries in the MCP registry. Shopify's Shop endpoint exposed five permitted public read tools. No shopping operation was called.
+- [OAuth metadata checks](scripts/check_preset_metadata.py) validated 18 of 19 preset discovery chains. The [Pipedream address](https://mcp.pipedream.com/configuration) returned resource metadata, but its authorization server returned HTTP 503. Zoom and HubSpot were checked in registered-client mode with a placeholder ID. Discovery made no registration, login, token exchange or authenticated tool call. A working sign-in and each provider's billing and administrative requirements remain separate checks.
+
+### Clients, agents and recovery
+
+| Check | Observed result and boundary |
+| --- | --- |
+| [One Codex conversation](scripts/check_conversation.py) | One app-server thread, three turns, 24 MCP tool events and eight individual client approvals. Installed Antigravity and Claude adapters used local model fixtures. Devin, the inboxes, GitHub reports and deliveries were simulated. |
+| [Closed-window run](scripts/check_hitch.py) | Codex read three scoped inboxes and one issue. Separate ACP processes used reviewed context and a real Chromium test site. One run stopped while another completed. A second SDK client used the shared browser, saw no accounts or other tasks, and received HTTP 401 after revocation. The first client retained its results and received an approved task. Restart reported an interrupted task and required explicit retry. |
+| [Two-way handoff](docs/cross-apps.md) and [browser sessions](scripts/check_browser_session.py) | Real Claude Code and Codex programs exchanged work through independent permissions with local model responses. Two actual Chromium sessions received 409 and 201 on a disposable checkout. Cancellation and restart during approval closed the corresponding session without replay. |
+| [Local inference](https://github.com/joshuasknott/everythingmcp/actions/runs/49480226883) | Qwen2.5 0.5B generated a response from two Chromium results and returned it to Codex. No hosted model charge. |
+| [Devin CLI](https://github.com/joshuasknott/everythingmcp/actions/runs/49480235093) and [offline ACP](https://github.com/joshuasknott/everythingmcp/actions/runs/49480231002) | Signed Windows CLI discovery and ACP setup without a prompt. A separate Docker test ran a non-root offline fixture and cancelled an unresponsive process. |
+| [Database services](https://github.com/joshuasknott/everythingmcp/actions/runs/49480239130) | Disposable PostgreSQL, MySQL, MongoDB and Redis instances each returned 19 scoped results. Exact reads and revocation passed with restricted users. |
+| [Installer checks](https://github.com/joshuasknott/everythingmcp/actions/runs/49481892997) | The 3.0.0 candidate at `e43c911` passed Python, macOS and Windows packaging. Separate clean Windows runners installed the original EverythingMCP and Hitch 2.1.1 MSIs, upgraded in place and verified the original grant, recovery copy and uninstall. All account and vault data was synthetic. |
+
+The [upgrade suite](tests/test_upgrade_v8.py) checks schema 8 to 11, old account restrictions, task history, client OAuth, profile limits and refusal to migrate without a verified desktop backup. Packaged tests exercise an interrupted ACP turn, a fresh review on retry and both HTTP and stdio MCP delegation. The UI suite covers narrow and desktop layouts, sign-in failures, API review, selected grants, dropped directory requests, event key rotation and recovery.
+
+### Remaining verification
+
+Most account readers and paid model adapters have protocol tests with controlled responses. IMAP, SMTP and DAV checks use local fixtures. A2A uses simulated services. Provider-specific logins, write scopes, quotas, version changes and end-to-end delivery need dedicated real accounts. No additional live paid generation, message delivery or production checkout was part of these 3.0 checks. Development packages are unsigned. Device trust, physical hardware, reboot startup, macOS replacement and signed updates remain separate checks. A device can block an unsigned helper. An ACP agent that only accepts stdio then cannot use delegated tools through that helper.
+
+# Historical Hitch 2.1 verification
 
 ## Live checks from Codex on Windows
 
@@ -15,7 +46,7 @@ The full multi-inbox checkout, agent-run browser reproduction, Claude handoff an
 
 ---
 
-# Hitch 2.0 verification
+# Historical Hitch 2.0 verification
 
 The checkout workflow ran with the setup window closed. A real MCP client searched three isolated inboxes, linked them to a work issue, sent reviewed excerpts to separate ACP processes, obtained a browser result and received the findings and draft receipts in the original conversation. Account data, checkout and delivery were isolated. The full conversation used scripted model gateways. **A separate run used real local model inference.**
 
