@@ -45,7 +45,7 @@ def run_agent(profile, prompt, *, emit, cancel, mcp_servers=()):
 
 def probe_profile(profile):
     """Check a configured profile on explicit request, without a generation."""
-    profile = validate_profile(profile)
+    profile = validate_profile(profile, discovering=True)
     profile['timeout'] = min(profile['timeout'], 30)
     args = (profile, None, lambda kind, detail: None, threading.Event())
     try:

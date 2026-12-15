@@ -129,3 +129,77 @@ class ModelTests(unittest.TestCase):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
                 validate_profile({**self.profile, **overrides})
         self.assertEqual(self.calls, [])
+
+    def local(self):
+        self.profile = dict(kind='local_chat', port=8181, model='qwen:0.5b',
+                            timeout=5, max_output_tokens=128)
+        self.lookup = dict(data=[{'id': 'qwen:0.5b'}, {'id': 'other'}, {'id': 'other'},
+                                 {'id': '/home/user/private.gguf'}, {'id': 'full path'}, {}])
+        self.reply = {'model': 'qwen:0.5b', 'choices': [{
+            'message': {'role': 'assistant', 'content': 'Saved cards failed.', 'reasoning_content': 'private'},
+            'finish_reason': 'stop'}], 'usage': {'prompt_tokens': 74, 'completion_tokens': 5, 'total_tokens': 79}}
+
+    def test_local_discovery_without_a_default_is_read_only(self):
+        self.local()
+        offered = probe_profile({'kind': 'local_chat', 'port': 8181})
+        self.assertTrue(offered['ok'])
+        self.assertEqual(offered['models'], ['qwen:0.5b', 'other'])
+        self.assertFalse(offered['model'])
+        self.assertFalse(probe_profile(dict(self.profile, models=['qwen:0.5b', 'missing']))['ok'])
+        self.assertEqual([str(r.url) for r in self.calls], ['http://127.0.0.1:8181/v1/models'] * 2)
+        for r in self.calls:
+            self.assertEqual(r.method, 'GET')
+            self.assertNotIn('Authorization', r.headers)
+        self.assertNotIn('port', public_profile(validate_profile(self.profile)))
+        self.assertFalse(public_profile(self.profile)['supports_tools'])
+
+    def test_local_server_exact_model_no_tools_or_cookies(self):
+        self.local()
+        self.profile['api_key'] = 'local-bearer-key'
+        result = self.call()
+        lookup, generation = self.calls
+        self.assertEqual(lookup.headers.get('authorization'), 'Bearer local-bearer-key')
+        self.assertEqual(generation.headers.get('authorization'), 'Bearer local-bearer-key')
+        self.assertNotIn('cookie', generation.headers)
+        self.assertEqual(str(generation.url), 'http://127.0.0.1:8181/v1/chat/completions')
+        self.assertEqual(json.loads(generation.content), {'model':'qwen:0.5b', 'stream':False,
+            'messages':[{'role':'user', 'content':'Match checkout issues'}], 'max_tokens':128})
+        self.assertEqual(result, {'text': 'Saved cards failed.', 'model':'qwen:0.5b',
+                                  'metadata':{'usage':{'input_tokens':74, 'output_tokens':5}}})
+        self.assertNotIn(self.profile['api_key'], str([result, public_profile(self.profile), self.events]))
+        with self.assertRaisesRegex(AgentError, 'does not accept'):
+            self.call([{'name':'browser'}])
+        self.assertEqual(len(self.calls), 2)
+
+    def test_local_checks_model_before_and_after_generation_without_fallback(self):
+        self.local()
+        self.profile['model'] = 'missing'
+        with self.assertRaisesRegex(AgentError, 'unavailable'):
+            self.call()
+        self.assertEqual(len(self.calls), 1)
+        self.profile['model'] = 'other'
+        with self.assertRaisesRegex(AgentError, 'selected model'):
+            self.call()
+        self.reply['model'] = 'other'
+        self.reply['choices'][0]['finish_reason'] = 'length'
+        with self.assertRaisesRegex(AgentError, 'finish'):
+            self.call()
+        self.reply['choices'][0]['finish_reason'] = 'stop'
+        self.reply['choices'][0]['message']['tool_calls'] = ['unexpected']
+        with self.assertRaisesRegex(AgentError, 'finish'):
+            self.call()
+        self.assertEqual([r.method for r in self.calls], ['GET'] + ['GET', 'POST'] * 3)
+
+    def test_local_requires_explicit_model_and_port_only(self):
+        self.local()
+        for change in [dict(port=80), dict(port=70000), dict(port='3000'), dict(port=True),
+                       dict(model=''), dict(model='/private/model'), dict(url='https://example.test'),
+                       dict(host='example.test'), dict(api_key='hitch_client'), dict(api_key='key\nvalue')]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate_profile(dict(self.profile, **change))
+        self.assertEqual(self.calls, [])
+        self.profile['api_key'] = 'short'
+        self.lookup['data'].append({'id':'short'})
+        offered = probe_profile(self.profile)
+        self.assertFalse(offered['ok'])
+        self.assertNotIn('short', str(offered))

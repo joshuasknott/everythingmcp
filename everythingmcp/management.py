@@ -16,6 +16,11 @@ def snapshot(runtime):
         return dict(enabled=False, configurable=False, agents=[], tools=[], tasks=[])
     with runtime.store.db() as db:
         profiles, tools = registry.catalog(db)
+        # Only the owner needs the local endpoint for a probe confirmation.
+        # This must not become part of the shared model catalogue.
+        for identity, agent in profiles.items():
+            if agent['kind'] == 'local_chat':
+                agent['port'] = registry.profile(runtime.store, db, identity)['port']
     if not hasattr(runtime, 'installed'):
         runtime.installed = {} if runtime.store.demo else clients.installed_agents()
     return dict(enabled=True, configurable=not runtime.store.demo, installed=runtime.installed,
@@ -80,14 +85,14 @@ def manage(runtime, operation, data, admin):
         # Probe the proposed launch settings without applying any model choice.
         # In particular, an obsolete typed ID must not block rediscovery.
         profile = data.get('profile')
-        if not isinstance(profile, dict) or profile.get('kind') != 'acp':
-            raise ValueError('Choose an ACP agent to check its available models')
-        config = agents.validate_profile({**profile, 'model': '', 'models': []})
+        if not isinstance(profile, dict) or profile.get('kind') not in ('acp', 'local_chat'):
+            raise ValueError('Choose an ACP agent or a local server to check its available models')
+        config = agents.validate_profile({**profile, 'model': '', 'models': []}, discovering=True)
         result = agents.probe_profile(config)
         # The adapter catches reflected secrets in replies. Also withhold a
         # short variable (such as a PIN) returned verbatim as a selectable ID.
         offered = {result.get('model'), *result.get('models', []), *result.get('auth_methods', [])}
-        if any(value and value in offered for value in config['env'].values()):
+        if any(value and value in offered for value in [config.get('api_key'), *config.get('env', {}).values()]):
             return dict(ok=False, message='The agent reflected a private value. Options withheld.')
         return result
     label = registry.check_label(data['label'])

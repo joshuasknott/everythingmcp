@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .profiles import AgentCancelled, AgentError, valid_id
+from .profiles import AgentCancelled, AgentError, api_model_id, valid_id
 
 
 async def _json(client, method, path, body=None):
@@ -51,7 +51,65 @@ def _result(reply, openai):
     return {'text': text, 'model': reply['model'], 'metadata': {'usage': counts}}
 
 
+async def _local_chat(profile, prompt, emit, cancel):
+    # The only variable part of this origin is the validated integer port.
+    # Loopback servers are independent providers, never alternate destinations
+    # for a hosted provider's key or a request that failed elsewhere.
+    base = f"http://127.0.0.1:{profile['port']}/v1/"
+    headers = {'Accept-Encoding': 'identity', 'Accept': 'application/json'}
+    if profile['api_key']:
+        headers['Authorization'] = 'Bearer ' + profile['api_key']
+    model = profile['model']
+    async with httpx.AsyncClient(base_url=base, headers=headers, trust_env=False,
+                                 follow_redirects=False, timeout=profile['timeout']) as client:
+        emit('progress', 'Checking local models')
+        if cancel.is_set():
+            raise AgentCancelled('Cancelled before local model lookup')
+        entries = (await _json(client, 'GET', 'models')).get('data')
+        if not isinstance(entries, list):
+            raise AgentError('This server did not return a model list at /v1/models.')
+        offered = list(dict.fromkeys(item['id'] for item in entries
+                                    if isinstance(item, dict) and api_model_id(item.get('id'))))
+        if not offered:
+            raise AgentError('No usable local model IDs. Load a model with a short alias such as --alias local.')
+        if profile['api_key'] in offered:
+            raise AgentError('The server reflected a private value. Options withheld.')
+        if model and model not in offered:
+            raise AgentError('The selected model is unavailable on this local server. Check the model ID.')
+        if prompt is None:
+            if any(choice not in offered for choice in profile['models']):
+                raise AgentError('Some allowed models are unavailable on this local server. Check the model IDs.')
+            message = 'Local server listed models. No prompt was sent.'
+            if len(offered) > 100:
+                message = 'Showing the first 100 local models. No prompt was sent.'
+            return dict(ok=True, message=message, models=offered[:100], model='', auth_methods=[])
+        client.cookies.clear()
+        emit('progress', 'Requesting a local model response')
+        if cancel.is_set():
+            raise AgentCancelled('Cancelled before local model request')
+        payload = dict(model=model, messages=[{'role': 'user', 'content': prompt}],
+                       max_tokens=profile['max_output_tokens'], stream=False)
+        reply = await _json(client, 'POST', 'chat/completions', payload)
+        if reply.get('error') or reply.get('model') != model:
+            raise AgentError('The local server did not confirm the selected model in its reply.')
+        choice, = reply['choices']
+        answer = choice['message']
+        if (choice.get('finish_reason') != 'stop' or answer.get('role') != 'assistant'
+                or answer.get('tool_calls') or answer.get('function_call')):
+            raise AgentError('The local model did not finish a text answer. Check the model and output limit.')
+        text = answer.get('content')
+        if not isinstance(text, str) or not text.strip() or len(text) > 256_000:
+            raise AgentError('The local model did not return a usable text response.')
+        usage = reply.get('usage') or {}
+        counts = {key: usage[name] for name, key in (('prompt_tokens', 'input_tokens'),
+                                                     ('completion_tokens', 'output_tokens'))
+                  if type(usage.get(name)) is int and usage[name] >= 0}
+        return dict(text=text, model=model, metadata={'usage': counts})
+
+
 async def _call(profile, prompt, emit, cancel):
+    if profile['kind'] == 'local_chat':
+        return await _local_chat(profile, prompt, emit, cancel)
     openai = profile['kind'] == 'openai'
     model, limit = profile['model'], profile['max_output_tokens']
     headers = {'Authorization': 'Bearer ' + profile['api_key'], 'Accept-Encoding': 'identity',

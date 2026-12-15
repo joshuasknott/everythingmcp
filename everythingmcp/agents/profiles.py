@@ -11,6 +11,8 @@ CATALOG = [
      'guide': 'Use an API project key with model access. This bills the API project separately from Codex.'},
     {'kind': 'anthropic', 'name': 'Claude Messages', 'supports_tools': False,
      'guide': 'Use a Claude Developer API key scoped to one workspace and a model available there.'},
+    {'kind': 'local_chat', 'name': 'Local model', 'supports_tools': False,
+     'guide': 'Use a trusted llama.cpp-compatible server on this computer. The server controls how it handles your prompts.'},
 ]
 
 
@@ -33,18 +35,26 @@ def valid_id(value):
             and value.strip() == value)
 
 
-def validate_profile(profile):
-    if not isinstance(profile, dict) or profile.get('kind') not in ('acp', 'openai', 'anthropic'):
+def api_model_id(value):
+    return isinstance(value, str) and bool(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}', value))
+
+
+def validate_profile(profile, *, discovering=False):
+    if not isinstance(profile, dict) or profile.get('kind') not in ('acp', 'openai', 'anthropic', 'local_chat'):
         raise ValueError('Choose a supported agent or model provider')
     kind = profile['kind']
     acp = kind == 'acp'
+    local = kind == 'local_chat'
     fields = {'command', 'args', 'env', 'cwd', 'home', 'auth_method'} if acp else {'api_key', 'max_output_tokens'}
+    if local:
+        fields.add('port')
     if set(profile) - fields - {'kind', 'model', 'models', 'timeout'}:
         raise ValueError('Unexpected fields for this agent profile')
     model = profile.get('model', '')
     models = profile.get('models', [])
+    can_omit_model = acp or (local and discovering)
     if (not isinstance(models, list) or len(models) > 100 or any(not valid_id(m) for m in models)
-            or not (valid_id(model) or acp and model == '' and not models)):
+            or not (valid_id(model) or can_omit_model and model == '' and not models)):
         raise ValueError('Choose a default model and up to 100 allowed model IDs')
     if models and model not in models:
         raise ValueError('Include the default model in the allowed models')
@@ -65,10 +75,12 @@ def validate_profile(profile):
             raise ValueError('Use an advertised authentication method ID')
         result.update(command=command, args=args.copy(), env=env.copy(), cwd=cwd, home=home, auth_method=method)
     else:
-        if any(not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}', m) for m in result['models']):
+        if any(not api_model_id(m) for m in result['models']):
             raise ValueError('Use exact API model IDs')
-        key = profile.get('api_key')
-        if (not isinstance(key, str) or not re.fullmatch(r'[!-~]{1,4096}', key)
+        if local:
+            result['port'] = _integer(profile.get('port', 8080), 1024, 65535, 'local server port')
+        key = profile.get('api_key', '')
+        if (not isinstance(key, str) or (not local and not key) or not re.fullmatch(r'[!-~]{0,4096}', key)
                 or key.startswith(('emcp_', 'hitch_', 'hbridge_'))):
             raise ValueError('Use a separate provider API key')
         cap = _integer(profile.get('max_output_tokens', 2048), 16, 64000, 'maximum output tokens')
