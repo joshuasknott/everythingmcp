@@ -191,7 +191,12 @@ class SQLite(Source):
         path = _bound(settings, False)
         if any(Path(str(path) + suffix).exists() for suffix in ('-wal', '-journal', '-shm')):
             raise ProviderError('Choose a closed SQLite snapshot without an active journal.')
-        data = _bytes(path, _inspect(path, False), _DATABASE_LIMIT)
+        # Compare the binding against the same stat result that the open
+        # descriptor is checked against, including during file replacements.
+        before = _inspect(path, False)
+        if _file_id(before) != settings['binding']:
+            raise ProviderError(_CHANGED)
+        data = _bytes(path, before, _DATABASE_LIMIT)
         _bound(settings, False)
         if not data.startswith(b'SQLite format 3\x00') or data[18:20] != b'\x01\x01':
             raise ProviderError('Use a SQLite snapshot in rollback journal mode.')

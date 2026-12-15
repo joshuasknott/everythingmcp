@@ -110,10 +110,14 @@ class Account:
     def __init__(self, source):
         self.source = source
 
-    def authorize(self, settings, admin, store):
+    def authorize(self, settings, admin, store, *, label=''):
         if not isinstance(settings, dict) or set(settings) - {f.key for f in self.source.fields}:
             raise ValueError('Unexpected account settings. Check the selected connector.')
         values = {f.key: f.parse(settings.get(f.key, f.default), admin) for f in self.source.fields}
+        for field in self.source.fields:
+            if field.type == 'password' and (secret := values[field.key].strip()):
+                if label.strip() == secret or len(secret) >= 8 and secret in label:
+                    raise ValueError('Keep credentials out of the account label.')
         settings = self.source.prepare(values, store)
         credential = dict(source=self.source.id, settings=settings)
         return self.identity(credential), credential

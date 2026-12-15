@@ -285,7 +285,7 @@ class MailAccounts(unittest.TestCase):
 
     def test_original_mcp_client_gets_the_smtp_receipt(self):
         account, _ = self.writable()
-        folder = Path(self.store.path).parent / 'Help'
+        folder = Path(self.store.path).resolve().parent / 'Help'
         folder.mkdir()
         (folder/'notes.md').write_text('Checkout investigation')
         second = sources.connect(self.store, dict(provider='local_files', label='Help',

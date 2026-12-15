@@ -1,11 +1,65 @@
 """Projection, authentication and scope tests over mocked provider HTTP responses."""
 from base64 import b64decode
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from cryptography.fernet import Fernet
+import httpx
+
+from everythingmcp import sources
 from everythingmcp.provider import ProviderError
+from everythingmcp.sources import net
+from everythingmcp.store import Denied, Store
 from source_fixture import AccountsFixture
 
 
 class ServiceAccounts(AccountsFixture):
+    def test_same_service_two_accounts_do_not_share_tokens_results_or_outages(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        store = Store(root/'hitch.sqlite',Fernet.generate_key())
+        expired = set()
+
+        def serve(request):
+            account = request.url.host.split('.')[0]
+            auth = b64decode(request.headers['authorization'].split()[1]).decode()
+            if account in expired or auth != f'{account}@example.test/token:{account}-private-credential':
+                return httpx.Response(401)
+            item = dict(id=12,subject='Checkout',description=account,assignee_id=99)
+            if request.url.path.endswith('/me.json'):
+                data = dict(user=dict(id=99,role='agent'))
+            elif request.url.path.endswith('/assigned.json'):
+                data = dict(tickets=[item])
+            else:
+                data = dict(ticket=item)
+            raw = httpx.Response(200,json=data).content
+            return httpx.Response(200, stream=httpx.ByteStream(raw))
+
+        self.enterContext(patch.object(net,'_transport',httpx.MockTransport(serve)))
+        work, school = [sources.connect(store,dict(provider='zendesk',label=account,confirm=True,
+                           settings=dict(email=f'{account}@example.test',subdomain=account,
+                                         token=f'{account}-private-credential')), 'owner-secret')['id']
+                        for account in ('work','school')]
+        both = store.auth(store.create_grant('Main',[work,school],['search','read'])['token'])
+        limited = store.auth(store.create_grant('Second',[school],['search','read'])['token'])
+        results = store.search(both, 'checkout')
+        self.assertEqual({item['account_id'] for item in results['items']},{work,school})
+        self.assertEqual({item['native_id'] for item in results['items']},{'12'})
+        self.assertNotIn('private-credential',str([results,store.accounts()]))
+        self.assertEqual(store.read(both,work,'12')['summary'],'work')
+        self.assertEqual(store.read(limited,school,'12')['summary'],'school')
+        with self.assertRaises(Denied):
+            store.read(limited,work,'12')
+        expired.add('school')
+        results = store.search(both, 'checkout')
+        self.assertEqual([item['account_id'] for item in results['items']],[work])
+        self.assertEqual({a['account_id']:a['status'] for a in results['accounts']},
+                         {work:'ok',school:'unavailable'})
+        self.assertEqual(store.search(limited, 'checkout')['items'],[])
+        expired.clear()
+        store.revoke(limited['id'])
+        self.assertEqual(store.read(both,school,'12')['summary'],'school')
+
     def test_discord_bot_text_and_channel_only(self):
         token = 'fixture-bot-token.123456'
         self.reply(dict(id='9',bot=True,username='BookBot'))

@@ -87,6 +87,13 @@ class LocalAccounts(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.add()
 
+    def test_sensitive_settings_are_refused_in_public_labels(self):
+        for name in ('  test-owner-secret  ', 'hitch_credentials', 'Work fixture-password'):
+            with self.assertRaises(ValueError):
+                self.add('imap',label=name,host='mail.example.test',
+                         username='user@example.test',password='fixture-password')
+        self.assertEqual(self.store.accounts(), [])
+
     def test_files_deny_links_traversal_binary_and_hidden(self):
         private = self.root/'private.txt'
         private.write_text('protected')
@@ -151,6 +158,34 @@ class LocalAccountBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         test_browser.Browser.setUpClass.__func__(cls)
+
+    def test_prefill_ignores_secrets_and_requires_fresh_input_and_confirmation(self):
+        expect = test_browser.expect
+        store, server = test_browser.Browser._start_server(self, demo=False, seed=False)
+        page = test_browser.Browser._new_page(self, width=390, height=844)
+        page.goto(server.base)
+        test_browser.Browser._unlock_owner(self, page)
+        page.locator('#connect-account').click()
+        page.evaluate("""async provider => {
+            const {sourceAccountForm} = await import('/ui/source-accounts.js');
+            const ui = {ownerCall:()=>{throw Error('unexpected connection')},
+                        askConfirm:()=>{throw Error('unexpected approval')}};
+            const form = sourceAccountForm(provider, ui, {label:'University',settings:{
+                host:'notes.example.test', database:'research', table:'reading',
+                user:'reader', password:'must-never-import', port:'1234567', transport:'invalid'}});
+            document.querySelector('#connect-dialog').replaceChildren(form);
+        }""", sources.ADAPTERS['mysql'].source.definition())
+        form = page.locator('.source-account-form')
+        expect(form.get_by_label('Account label')).to_have_value('University')
+        expect(form.get_by_label('Database host')).to_have_value('notes.example.test')
+        expect(form.get_by_label('Database password')).to_have_value('')
+        expect(form.get_by_label('Connection security')).to_have_value('Verified TLS')
+        expect(form.get_by_label('Port',exact=True)).to_have_value('3306')
+        form.get_by_label('Database host').fill('revised.example.test')
+        form.get_by_role('button',name='Review account').click()
+        self.assertFalse(form.evaluate('f => f.checkValidity()'))
+        self.assertFalse(store.accounts())
+        test_browser.Browser._assert_no_browser_storage(self,page)
 
     def test_all_scopes_available_and_password_fields_stay_private(self):
         expect = test_browser.expect
