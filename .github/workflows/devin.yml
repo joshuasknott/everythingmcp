@@ -1,0 +1,31 @@
+name: Devin CLI compatibility
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  discovery:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
+      - name: Verify the vendor archive and check MCP configuration and ACP sign-in
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Join-Path $env:RUNNER_TEMP 'devin-windows.zip'
+          $folder = Join-Path $env:RUNNER_TEMP 'devin-windows'
+          Invoke-WebRequest -Uri 'https://static.devin.ai/cli/3000.17.16/devin-3000.17.16-x86_64-pc-windows.zip' -OutFile $package
+          if ((Get-FileHash $package -Algorithm SHA256).Hash -ne '4916696DC8989435C90A2D2693647EC6AB5AAD34830756D796414D60AD5ED74A') {throw 'Archive changed'}
+          Expand-Archive -LiteralPath $package -DestinationPath $folder
+          $exe = Join-Path $folder 'bin/devin.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $exe).Status -ne 'Valid') {throw 'Signature validation failed'}
+          python scripts/check_devin.py --binary $exe

@@ -1241,6 +1241,12 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
         code: JSON.stringify({ mcpServers: { hitch: { serverUrl: endpointUrl } } }, null, 2),
         note: 'Add to ~/.gemini/config/mcp_config.json (or Manage MCP Servers -> View raw config) and sign in via browser consent.'
       },
+      devin: {
+        name: 'Devin CLI',
+        icon: '/ui/assets/devin.svg',
+        code: 'devin mcp add -s user hitch ' + endpointUrl + '\ndevin mcp login hitch',
+        note: 'Use a current Devin CLI. The first command adds Hitch for your user. Skip it if already configured. Review the browser consent before sharing.'
+      },
       generic: {
         name: 'Generic OAuth / HTTP',
         icon: '/ui/assets/brand.svg',

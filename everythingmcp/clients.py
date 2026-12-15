@@ -15,6 +15,7 @@ CLIENTS = {
     "claude": ("Claude Code", ".claude.json", "claude"),
     "cursor": ("Cursor", ".cursor/mcp.json", "cursor"),
     "antigravity": ("Antigravity", ".gemini/config/mcp_config.json", "agy"),
+    "devin": ("Devin CLI", ".config/devin/mcp_config.json", "devin"),
 }
 _write_lock = threading.Lock()
 
@@ -24,6 +25,12 @@ def _path(client, home):
         raise ValueError("Unsupported AI client")
     if home is None and client == "codex" and os.getenv("CODEX_HOME"):
         return Path(os.environ["CODEX_HOME"]).resolve() / "config.toml"
+    if home is None and client == "devin":
+        key = "APPDATA" if os.name == "nt" else "XDG_CONFIG_HOME"
+        if os.getenv(key) and Path(os.environ[key]).is_absolute():
+            return Path(os.environ[key]) / "devin" / "mcp_config.json"
+        if os.name == "nt":
+            return Path.home() / "AppData/Roaming/devin/mcp_config.json"
     return (home or Path.home()) / CLIENTS[client][1]
 
 
@@ -34,6 +41,15 @@ def discover(home=None):
         installed = path.is_file() or shutil.which(command) is not None
         if key == "antigravity" and home is None and os.getenv("LOCALAPPDATA"):
             installed |= (Path(os.environ["LOCALAPPDATA"])/"agy/bin/agy.exe").is_file()
+        if key == "devin" and home is None:
+            if os.name == "nt":
+                relative = r"%APPDATA%\devin\mcp_config.json"
+                if os.getenv("LOCALAPPDATA"):
+                    installed |= (Path(os.environ["LOCALAPPDATA"])/"devin/cli/bin/devin.exe").is_file()
+            elif os.getenv("XDG_CONFIG_HOME"):
+                relative = "$XDG_CONFIG_HOME/devin/mcp_config.json"
+        if key == "codex" and home is None and os.getenv("CODEX_HOME"):
+            relative = ("%CODEX_HOME%" if os.name == "nt" else "$CODEX_HOME") + "/config.toml"
         if key in ("cursor", "antigravity"):
             installed |= any(p.is_file() for p in (
                 Path(os.getenv("LOCALAPPDATA") or Path.home())/"Programs"/key/(title + ".exe"),
@@ -55,6 +71,8 @@ def installed_agents(*, home=None, find=shutil.which):
         paths = [root/'.local'/'bin'/(command+suffix)]
         if key == 'antigravity' and windows and home is None and os.getenv('LOCALAPPDATA'):
             paths.append(Path(os.environ['LOCALAPPDATA'])/'agy/bin/agy.exe')
+        if key == 'devin' and windows and home is None and os.getenv('LOCALAPPDATA'):
+            paths.append(Path(os.environ['LOCALAPPDATA'])/'devin/cli/bin/devin.exe')
         found = find(command + suffix)
         if found:
             paths.insert(0, Path(found))
@@ -125,6 +143,14 @@ def configure(client, endpoint, *, home=None):
     with _write_lock:
         if path.is_symlink() or any(p.is_symlink() or p.is_junction() for p in path.parents):
             raise ValueError("Use manual setup for a linked configuration")
+        if client == "devin":
+            # Older versions keep MCP entries in config.json. Let the CLI
+            # migrate those first so the dedicated file cannot shadow them.
+            previous = path.with_name("config.json")
+            if previous.is_symlink() or (previous.exists() and (not previous.is_file()
+                    or previous.stat().st_size > 4_000_000
+                    or '"mcpServers"' in previous.read_text(encoding="utf-8-sig"))):
+                raise ValueError("Open Devin CLI to migrate its existing MCP entries, then retry or use manual setup.")
         if path.exists() and (not stat.S_ISREG(path.stat().st_mode) or path.stat().st_size > 4_000_000):
             raise ValueError("Unexpected client configuration. Use manual setup.")
         original = path.read_bytes() if path.exists() else None

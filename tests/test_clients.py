@@ -1,6 +1,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+import os
 import json
 import tomllib
 
@@ -78,3 +80,20 @@ class LocalClients(unittest.TestCase):
             with self.assertRaises(ValueError):
                 clients.configure('cursor',self.url,home=self.root)
             self.assertEqual(path.read_text(),original)
+
+    def test_devin_uses_user_scope_and_keeps_older_entries(self):
+        root = self.root.resolve()
+        with patch.dict(os.environ, {'APPDATA':str(root),'XDG_CONFIG_HOME':str(root)}):
+            path = clients._path('devin', None)
+            self.assertEqual(path, root/'devin/mcp_config.json')
+        path = clients._path('devin', root)
+        path.parent.mkdir(parents=True)
+        legacy = path.with_name('config.json')
+        legacy.write_text('{"mcpServers":{"everythingmcp":{"disabled":true}}}')
+        with self.assertRaisesRegex(ValueError, 'migrate'):
+            clients.configure('devin', self.url, home=root)
+        self.assertFalse(path.exists())
+        legacy.write_text('{"model":"custom"}')
+        clients.configure('devin', self.url, home=root)
+        self.assertEqual(json.loads(path.read_text()), {'mcpServers':{'hitch':{'url':self.url}}})
+        self.assertEqual(legacy.read_text(), '{"model":"custom"}')

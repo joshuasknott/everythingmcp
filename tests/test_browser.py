@@ -202,7 +202,7 @@ class Browser(unittest.TestCase):
         expect(page.locator("#copy-endpoint")).to_contain_text("Copied")
         self.assertEqual(page.evaluate("navigator.clipboard.readText()"), demo_srv.base + "/mcp")
 
-        # Connect an AI modal across all 5 client tabs
+        # Connect app instructions for each client
         page.locator("#open-connect-ai").click()
         ai_dialog = page.locator("#connect-ai-dialog")
         expect(ai_dialog).to_have_attribute("open", "")
@@ -211,6 +211,7 @@ class Browser(unittest.TestCase):
             ("Codex CLI", "codex mcp add hitch --url " + demo_srv.base + "/mcp"),
             ("Cursor", ".cursor/mcp.json"),
             ("Antigravity", "mcp_config.json"),
+            ("Devin CLI", "devin mcp add -s user hitch " + demo_srv.base + "/mcp"),
             ("Generic OAuth / HTTP", "oauth-authorization-server"),
         ]
         for label, expected_snippet in expected_tabs:
@@ -218,6 +219,11 @@ class Browser(unittest.TestCase):
             expect(ai_dialog).to_contain_text(expected_snippet)
             if label == "Antigravity":
                 expect(ai_dialog).to_contain_text('"serverUrl"')
+            if label == "Devin CLI":
+                expect(ai_dialog).to_contain_text('devin mcp login hitch')
+                self._assert_no_mobile_overflow(page)
+                self.assertLessEqual(ai_dialog.evaluate("el => el.scrollWidth - el.clientWidth"), 0)
+                page.set_viewport_size({"width":1440,"height":900})
         page.locator("#connect-ai-close").click()
         expect(ai_dialog).not_to_have_attribute("open", "")
 
