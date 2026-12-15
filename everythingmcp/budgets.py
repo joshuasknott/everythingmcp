@@ -4,6 +4,7 @@ Use one SQLite write transaction for the final limit check and reservation.
 Book dispatched work independently of expiring tasks. Never release an
 estimate just because a client cancelled or a transport failed.
 """
+import hashlib
 import json
 import re
 
@@ -58,6 +59,105 @@ def _provider_total(db, provider, now):
                        WHERE provider=? AND started>={MONTH}""", (provider,now)).fetchone()[0]
 
 
+def _settings(provider, policy):
+    settings = dict(monthly_tasks=policy.get('monthly_tasks'), route=policy.get('route', ''),
+                    tier=policy.get('tier', 'preferred'))
+    if provider in APIS:
+        settings.update(input_rate=_usd(policy.get('input_rate')), output_rate=_usd(policy.get('output_rate')),
+                        monthly_usd=_usd(policy.get('monthly_usd')), provider_usd=_usd(policy['shared']))
+    return settings
+
+
+def validate_settings(provider, update):
+    """One owner edit and portable restore validation path."""
+    required = {'monthly_tasks', 'route', 'tier'}
+    if provider in APIS:
+        required |= {'input_rate', 'output_rate', 'monthly_usd', 'provider_usd'}
+    if not isinstance(update, dict) or update.keys() != required:
+        raise ValueError('Review all the limit and routing settings before saving')
+    count = update['monthly_tasks']
+    if count is not None and (type(count) is not int or not 0 <= count <= 1_000_000):
+        raise ValueError('Use a whole number from 0 to 1,000,000 for monthly tasks')
+    if update['route'] not in ('', *ROUTES) or update['tier'] not in ('preferred','backup'):
+        raise ValueError('Choose a supported task and priority')
+    new = dict(update)
+    shared = None
+    if provider in APIS:
+        shared = _amount(new.pop('provider_usd'))
+        for field in ('input_rate','output_rate','monthly_usd'):
+            new[field] = _amount(update[field])
+        if (new['input_rate'] is None) != (new['output_rate'] is None) or 0 in (
+                new['input_rate'],new['output_rate']):
+            raise ValueError('Enter both positive rates or leave both blank')
+        if new['monthly_usd'] is not None and not new['input_rate']:
+            raise ValueError('Enter input and output rates to enable a spending limit')
+    return new, shared
+
+
+def _usage(db, target, now, policy):
+    count, spent = db.execute(f"""SELECT count(*),COALESCE(SUM(estimate),0) FROM hitch_usage
+                                 WHERE connection=? AND started>={MONTH}""", (target,now)).fetchone()
+    carry = policy.get('carry')
+    if carry and carry['month'] == db.execute("SELECT strftime('%Y-%m',?,'unixepoch')", (now,)).fetchone()[0]:
+        count += carry['tasks']
+        spent += carry['estimate']
+    return count, spent
+
+
+def _installation(db):
+    # Stable one-way tag for deduplicating aggregate holds from one source.
+    # The randomly encrypted verifier itself never leaves this database.
+    verifier = db.execute('SELECT verifier FROM hitch_key WHERE id=1').fetchone()[0]
+    return hashlib.sha256(b'hitch portable accounting v1' + verifier).hexdigest()
+
+
+def portable_snapshot(db, target, provider):
+    policy = _policy(db, target, provider)
+    now, month = db.execute("SELECT unixepoch(),strftime('%Y-%m','now')").fetchone()
+    tasks, estimate = _usage(db, target, now, policy)
+    return dict(policy=_settings(provider, policy), month=month, tasks=tasks, estimate=estimate,
+                total=_provider_total(db, provider, now), source=_installation(db))
+
+
+def validate_snapshot(provider, snapshot):
+    if (not isinstance(snapshot, dict) or set(snapshot) != {'policy','month','tasks','estimate','total','source'}
+            or not isinstance(snapshot['source'], str) or not re.fullmatch('[a-f0-9]{64}', snapshot['source'])
+            or not isinstance(snapshot['month'], str) or not re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])', snapshot['month'])
+            or any(type(snapshot[k]) is not int or not 0 <= snapshot[k] <= 10**15
+                   for k in ('tasks', 'estimate', 'total')) or snapshot['total'] < snapshot['estimate']):
+        raise ValueError('Invalid imported usage settings')
+    return validate_settings(provider, snapshot['policy'])
+
+
+def restore_private(db, target, provider, snapshot):
+    """Called in the same write transaction as installing a new private profile."""
+    policy, shared = validate_snapshot(provider, snapshot)
+    group = db.execute('SELECT ceiling FROM hitch_provider_limits WHERE provider=?', (provider,)).fetchone()
+    if shared is not None and (not group or group[0] is None or group[0] > shared):
+        existing = db.execute("""SELECT 1 FROM hitch_connections WHERE id<>? AND role='agent'
+                                 AND json_extract(public, '$.kind')=? LIMIT 1""", (target, provider)).fetchone()
+        if existing:
+            raise ValueError('First set this provider’s existing monthly limit to $' + _usd(shared) +
+                             ' or less in Usage and limits. Import will not change another profile’s settings.')
+        db.execute('INSERT OR REPLACE INTO hitch_provider_limits VALUES(?,?,?)', (provider, key(), shared))
+    now, month = db.execute("SELECT unixepoch(),strftime('%Y-%m','now')").fetchone()
+    if snapshot['month'] > month:
+        raise ValueError('The package usage period is in the future. Check the computer clock.')
+    if snapshot['month'] == month:
+        if snapshot['tasks'] or snapshot['estimate']:
+            policy['carry'] = {k:snapshot[k] for k in ('month', 'tasks', 'estimate')}
+        if provider in APIS and snapshot['total'] and snapshot['source'] != _installation(db):
+            # A single, non-task debit survives grant and connection removal,
+            # just like reservations. Several profiles from the same source
+            # must neither duplicate this spend nor roll it back on reimport.
+            tag = 'transfer:' + provider + ':' + month + ':' + snapshot['source']
+            db.execute("""INSERT INTO hitch_usage(task,connection,provider,started,estimate,settled)
+                          VALUES(?, 'transfer', ?, ?, ?, 1)
+                          ON CONFLICT(task) DO UPDATE SET estimate=MAX(estimate,excluded.estimate)""",
+                       (tag, provider, now, snapshot['total']))
+    db.execute('INSERT INTO hitch_limits VALUES(?,?,?)', (target, key(), encode(policy)))
+
+
 def manage(store, data, *, save):
     """Owner view. App-facing discovery never contains spend or other app activity."""
     target = data['id']
@@ -71,30 +171,12 @@ def manage(store, data, *, save):
         if save:
             if data.get('confirm') is not True or policy['revision'] != data.get('revision'):
                 raise ValueError('Reopen Usage and limits to confirm the current settings')
-            update = data.get('policy')
-            required = {'monthly_tasks', 'route', 'tier'}
-            if provider in APIS:
-                required |= {'input_rate', 'output_rate', 'monthly_usd', 'provider_usd'}
-            if not isinstance(update, dict) or update.keys() != required:
-                raise ValueError('Review all the limit and routing settings before saving')
-            count = update['monthly_tasks']
-            if count is not None and (type(count) is not int or not 0 <= count <= 1_000_000):
-                raise ValueError('Use a whole number from 0 to 1,000,000 for monthly tasks')
-            if update['route'] not in ('', *ROUTES) or update['tier'] not in ('preferred','backup'):
-                raise ValueError('Choose a supported task and priority')
-            new = dict(update)
-            if provider in APIS:
-                shared = _amount(new.pop('provider_usd'))
-                for field in ('input_rate','output_rate','monthly_usd'):
-                    new[field] = _amount(update[field])
-                if (new['input_rate'] is None) != (new['output_rate'] is None) or 0 in (
-                        new['input_rate'],new['output_rate']):
-                    raise ValueError('Enter both positive rates or leave both blank')
-                if new['monthly_usd'] is not None and not new['input_rate']:
-                    raise ValueError('Enter input and output rates to enable a spending limit')
-                if shared != policy['shared']:
-                    db.execute('INSERT OR REPLACE INTO hitch_provider_limits VALUES(?,?,?)',
-                               (provider,key(),shared))
+            new, shared = validate_settings(provider, data.get('policy'))
+            if provider in APIS and shared != policy['shared']:
+                db.execute('INSERT OR REPLACE INTO hitch_provider_limits VALUES(?,?,?)',
+                           (provider,key(),shared))
+            if 'carry' in policy:
+                new['carry'] = policy['carry']
             db.execute('INSERT OR REPLACE INTO hitch_limits VALUES(?,?,?)', (target,key(),encode(new)))
             db.execute("INSERT INTO audit(grant_id,event,outcome) VALUES('owner','agent_limits','changed')")
             policy = _policy(db, target, provider)
@@ -108,14 +190,19 @@ def manage(store, data, *, save):
             months.append(dict(month=entry['mo'], tasks=entry['calls'], input_tokens=entry['inputs'],
                                output_tokens=entry['outputs'], usd=_usd(entry['cost']),
                                held=entry['held'], unpriced=entry['unpriced']))
-        settings = dict(monthly_tasks=policy.get('monthly_tasks'), route=policy.get('route',''),
-                        tier=policy.get('tier','preferred'))
-        group_total = None
-        if provider in APIS:
-            settings.update(input_rate=_usd(policy.get('input_rate')),output_rate=_usd(policy.get('output_rate')),
-                            monthly_usd=_usd(policy.get('monthly_usd')), provider_usd=_usd(policy['shared']))
-            group_total = _usd(_provider_total(db, provider, now))
+        settings = _settings(provider, policy)
+        group_total = _usd(_provider_total(db, provider, now)) if provider in APIS else None
         month = db.execute("SELECT strftime('%Y-%m','now')").fetchone()[0]
+        carry = policy.get('carry')
+        if carry and carry['month'] == month:
+            if not months or months[0]['month'] != month:
+                months.insert(0, dict(month=month, tasks=0, input_tokens=None, output_tokens=None,
+                                      usd=None, held=0, unpriced=0))
+                months = months[:6]
+            current = months[0]
+            current['tasks'] += carry['tasks']
+            if carry['estimate']:
+                current['usd'] = _usd(_usage(db, target, now, policy)[1])
         return dict(policy=settings, revision=policy['revision'], routes=ROUTES, months=months, month=month,
                     provider_total=group_total)
 
@@ -130,8 +217,7 @@ def quote(db, agent, prompt, *, now=None):
     target, provider = agent['id'], agent['kind']
     now = now or db.execute('SELECT unixepoch()').fetchone()[0]
     policy = _policy(db, target, provider)
-    count, spent = db.execute(f"""SELECT count(*),COALESCE(SUM(estimate),0) FROM hitch_usage
-                                 WHERE connection=? AND started>={MONTH}""", (target,now)).fetchone()
+    count, spent = _usage(db, target, now, policy)
     if policy.get('monthly_tasks') is not None and count >= policy['monthly_tasks']:
         raise Limit('Monthly task limit reached for this profile. Check Usage and limits.')
     amount = None
