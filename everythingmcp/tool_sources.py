@@ -66,6 +66,11 @@ def validate_config(config):
     if type(timeout) is not int or not 1 <= timeout <= 600:
         raise ValueError('Choose a timeout between 1 and 600 seconds')
     permitted = {'kind', 'timeout'}
+    if kind in ('stdio', 'http'):
+        for flag in ('import_resources', 'import_prompts'):
+            permitted.add(flag)
+            if flag in config and type(config[flag]) is not bool:
+                raise ValueError('Choose whether to list resources and prompts explicitly.')
     if kind == 'http':
         permitted.update(['url', 'token', 'public_only'])
         if 'public_only' in config:
@@ -173,7 +178,7 @@ async def _transport(config):
                 yield streams
 
 
-async def _describe(client):
+async def _describe(client, *, allow_empty=False):
     definitions = {}
     cursor = None
     for _ in range(32):
@@ -188,20 +193,27 @@ async def _describe(client):
         cursor = page.nextCursor
         if not cursor:
             break
-    if cursor or not definitions:
+    if cursor or not definitions and not allow_empty:
         raise ToolError('No complete tool list. Check server access and pagination.')
     return definitions
 
 
 async def _session(config, tool, arguments, emit, cancel):
     async with _transport(config) as (reader, writer), ClientSession(reader, writer) as client:
-        await client.initialize()
+        hello = await client.initialize()
         if tool is None:
+            if config.get('import_resources') or config.get('import_prompts'):
+                from .content_sources import discover
+                tools = await _describe(client, allow_empty=True) if hello.capabilities.tools is not None else {}
+                return await discover(client, config, hello.capabilities, tools)
             return list((await _describe(client)).values())
-        return await _perform(client,tool,arguments,emit,cancel.is_set)
+        return await _perform(client,tool,arguments,emit,cancel.is_set,config,hello.capabilities)
 
 
-async def _perform(client, tool, arguments, emit, cancelled):
+async def _perform(client, tool, arguments, emit, cancelled, config, capabilities):
+    if tool.get('entry_type') in ('resource', 'prompt'):
+        from .content_sources import retrieve
+        return await retrieve(client, config, capabilities, tool, arguments, emit, cancelled)
     tools = await _describe(client)
     if tools.get(tool['name'], {}).get('signature') != tool['signature']:
         raise ToolError('The tool definition changed. Ask the owner to review and reconnect the source.')
@@ -266,7 +278,7 @@ class _TurnSession:
         # Serializing the calls also preserves ordering for stateful browsers.
         async with _transport(config) as (reader,writer), ClientSession(reader,writer) as client:
             try:
-                await client.initialize()
+                hello = await client.initialize()
                 while not self.is_set():
                     try:
                         tool,arguments,emit,cancel,reply=self.queue.get_nowait()
@@ -276,7 +288,8 @@ class _TurnSession:
                     if cancel.is_set():
                         continue
                     try:
-                        result=await _perform(client,tool,arguments,emit,lambda: self.is_set() or cancel.is_set())
+                        result=await _perform(client,tool,arguments,emit,lambda: self.is_set() or cancel.is_set(),
+                                              config,hello.capabilities)
                         _check_secrets(config,result)
                     except ToolError as exc:
                         # Hand over the safe message, never a traceback into
@@ -395,6 +408,9 @@ def discover(config):
 
 def invoke(config, tool, arguments, *, emit, cancel, turn=None):
     validate_arguments(tool, arguments)
+    if tool.get('entry_type') in ('resource', 'prompt') and (
+            config['kind'] not in ('http', 'stdio') or config.get('import_' + tool['entry_type'] + 's') is not True):
+        raise ToolError('The owner has not enabled this MCP capability on this connection.')
     if cancel.is_set():
         raise ToolError('Tool cancelled before dispatch')
     if config['kind'] in ('openapi','webhook'):
