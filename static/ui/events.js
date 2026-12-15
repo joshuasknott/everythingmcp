@@ -207,7 +207,7 @@ export function openEvents(ui, accountId = '') {
 
   async function page(info, host, flagged, before = null) {
     const result = await call('recent', {id:info.id, before, flagged});
-    if (!host.isConnected) return;
+    if (!root.isConnected) return;
     host.replaceChildren();
     for (const entry of result.entries) {
       const card = el('details', undefined, 'event-row');
@@ -285,11 +285,13 @@ export function openEvents(ui, accountId = '') {
       filter.append(toggle);
     }
     const messages = el('div', undefined, 'event-rows');
-    messages.append(el('p', 'Loading…', 'field-hint'));
+    // Publish rows and controls together. A refresh offered during the initial
+    // recent request would be silently dropped by run's busy guard.
+    await page(info, messages, flagged);
+    if (!root.isConnected) return;
     panel.replaceChildren(formField('Event inbox', choice), header, connectionDetails(info),
       controls(info), filter, messages);
     focusTop();
-    await page(info, messages, flagged);
   }
 
   const retry = action('Retry', () => load(accountId));

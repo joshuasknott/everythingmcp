@@ -149,7 +149,22 @@ class EventInboxBrowser(unittest.TestCase):
         new = password.input_value()
         self.assertNotEqual(new,key)
         self.check('mobile-event-issued')
-        self.click('Finish setup')
+        # Hold the initial read while testing a slow inbox. If Refresh is
+        # available now, a user can click it while the busy guard ignores it.
+        pending = []
+        def delay_recent(route):
+            if (route.request.post_data_json or {}).get('action') == 'recent':
+                pending.append(route)
+            else:
+                route.continue_()
+        page.route('**/api/owner/events', delay_recent)
+        with page.expect_request(lambda req: req.url.endswith('/api/owner/events') and
+                                 req.post_data_json.get('action') == 'recent'):
+            self.click('Finish setup')
+        expect(modal.get_by_role('button',name='Refresh',exact=True)).not_to_be_visible()
+        self.assertEqual(len(pending), 1)
+        page.unroute('**/api/owner/events', delay_recent)
+        pending[0].continue_()
         expect(modal).to_contain_text('Receiving')
         self.assertEqual(self.http.post(path,**wire(path,new,dict(SAMPLE,id='report3'))).status_code,202)
         self.click('Refresh')
