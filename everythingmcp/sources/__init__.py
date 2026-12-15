@@ -7,13 +7,15 @@ from .learning import Brightspace, Canvas, Moodle
 from .local import LocalFiles, SQLite
 from .mail import IMAP, IMAPReply
 from .research import ArXiv, Crossref, OpenAlex, Zotero
+from .services import Airtable, Bitbucket, Discord, WhatsApp, Zendesk, Zoom
 from .storage import Box, Dropbox, S3
 from .work import Asana, Confluence, Jira, Todoist, Trello
 
 _SOURCES = (IMAP(), IMAPReply(), CalDAV(), CardDAV(),
             LocalFiles(), Dropbox(), Box(), S3(), SQLite(), Postgres(), MySQL(), MongoDB(), Redis(),
             ArXiv(), Crossref(), OpenAlex(), Zotero(), Brightspace(), Canvas(), Moodle(),
-            Todoist(), Asana(), Trello(), Jira(), Confluence(), Mattermost(), Matrix())
+            Todoist(), Asana(), Trello(), Jira(), Confluence(), Mattermost(), Matrix(),
+            Airtable(), Bitbucket(), Discord(), WhatsApp(), Zendesk(), Zoom())
 ADAPTERS = {source.id: Account(source) for source in _SOURCES}
 
 

@@ -67,7 +67,20 @@ Use a dedicated credential with the narrowest available read permissions. Each c
 | [Mattermost](https://docs.mattermost.com/api) | One regular team channel by 26-character ID. Public and private channels are supported. Direct messages and system posts are excluded. |
 | [Matrix](https://spec.matrix.org/latest/client-server-api/) | One joined, unencrypted room. Enter the homeserver URL, the room ID beginning with `!` and an access token. Text, notice and emote events are supported. Hitch never requests device or encryption keys. |
 
-For [Atlassian API tokens](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/), enter the site’s own HTTPS address ending in `.atlassian.net` and your Atlassian account email. Select **Scoped** for a token with scopes. Hitch discovers the site ID without your token and uses the official Atlassian gateway. Select **Classic** for a token authorized directly against the site.
+For Jira and Confluence [Atlassian API tokens](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/), enter the site’s own HTTPS address ending in `.atlassian.net` and your Atlassian account email. Select **Scoped** for a token with scopes. Hitch discovers the site ID without your token and uses the official Atlassian gateway. Select **Classic** for a token authorized directly against the site.
+
+## Business and development
+
+Each account below is read-only. Searches filter the selected fields locally, one provider page at a time. Hitch follows continuation IDs on the same API host and ignores pagination links supplied by the provider.
+
+| Connector | What to authorize |
+| --- | --- |
+| [Airtable](https://airtable.com/developers/web/api/list-records) | Grant a personal access token `data.records:read` for one base. Enter the base, table and two text field IDs. Hitch requests those two columns on search and exact read. Linked records, attachments and other structured values are unsupported. |
+| [Bitbucket Cloud](https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/) | Use an [Atlassian email and API token](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/) with account, repository and pull request read access. Enter the workspace and repository slugs. Results include open pull requests, descriptions, authors and links for that destination repository. |
+| [Discord](https://docs.discord.com/developers/resources/message) | Use a dedicated bot with View Channel and Read Message History in one server text or announcement channel. Enable the Message Content intent and obtain approval if required. Empty content and system posts are skipped, so missing intent can leave search results empty. No direct messages, attachments or user tokens. |
+| [WhatsApp Business](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account/message_templates/) | Give a Meta access token `whatsapp_business_management` for one business account. Only template IDs, names, languages, categories and review states are available. No chat history, template bodies, phone numbers or sending. |
+| [Zendesk](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/) | Enter only the subdomain, your agent email and an API token. Search and read your own assigned ticket subjects, descriptions, status and update time. Reassignment prevents a later read. Comments and attachments are excluded. |
+| [Zoom](https://developers.zoom.us/docs/api/meetings/) | Use a user-level OAuth token with profile, meeting list and meeting read permissions. Results include scheduled meetings you host, with topics, dates and durations. Join and start URL fields, meeting passwords, attendees and recordings are excluded. Reconnect when the token expires. |
 
 ## University
 
