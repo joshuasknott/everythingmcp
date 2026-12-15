@@ -4,9 +4,11 @@ const permissions = {ask:'Ask every time', allow:'Allow'};
 export function toolTitle(tool) {
   if (tool.entry_type === 'resource') return 'Resource · ' + tool.metadata.name + ' · ' + tool.name.slice(-6);
   if (tool.entry_type === 'prompt') return 'Prompt · ' + tool.metadata.name;
+  if (tool.upstream_name) return tool.upstream_name + ' · ' + tool.name.slice(-6);
   return tool.name;
 }
 export function toolHint(tool) {
+  if (tool.adapted_schema) return 'Object arguments only. ' + tool.description;
   if (!tool.entry_type) return tool.description;
   const description = tool.description?.split('\nServer description: ').slice(1).join(' ');
   return [tool.metadata.mimeType, description].filter(Boolean).join(' · ');
@@ -94,7 +96,7 @@ export function sharingEditor(hitch, initial = {}) {
 
   function update(policy = null) {
     const selectedAgents = agents.filter(a => choices.agents.get(a.id).value);
-    const selectedTools = tools.filter(t => choices.tools.get(t.id).value);
+    const selectedTools = tools.filter(t => !t.direct_only && choices.tools.get(t.id).value);
     const compatible = selectedAgents.filter(a => a.supports_tools);
     const selectedAgent = policy ? policy.default_agent : defaultAgent.value;
     const selectedModel = policy ? policy.default_model : defaultModel.value;

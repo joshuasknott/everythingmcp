@@ -102,17 +102,15 @@ async def _items(client, capabilities, kind):
     raise ToolError('Incomplete MCP item list. Review pagination on the server.')
 
 
-async def discover(client, config, capabilities, tools):
+async def discover(client, config, capabilities, catalog):
+    tools = catalog.definitions
     for kind in ('resource', 'prompt'):
         if config.get('import_' + kind + 's') is not True:
             continue
         for name, (spec, _) in (await _items(client, capabilities, kind)).items():
-            if name in tools or len(tools) >= _LIMIT:
+            if name in tools or len(tools) + catalog.omitted.total() >= _LIMIT:
                 raise ToolError('Use at most 256 uniquely named MCP items per connection.')
             tools[name] = spec
-    if not tools:
-        raise ToolError('No tools or selected MCP items found. Check the server and your access.')
-    return list(tools.values())
 
 
 def _binary(config, value):

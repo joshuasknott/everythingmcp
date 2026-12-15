@@ -7,11 +7,14 @@ import unittest
 from unittest.mock import patch
 
 from cryptography.fernet import Fernet
+import httpx
 
+from everythingmcp import registry
 from everythingmcp.store import Store
 from http_fixture import LiveServer
 from test_browser import OWNER, _resolve_chromium, expect, sync_playwright
 from test_native_content import FIXTURE
+from test_tool_catalog import Fixture, NAME, PRIVATE, URL
 
 
 @unittest.skipUnless(sync_playwright, 'Playwright required')
@@ -150,4 +153,41 @@ class ContentSetup(unittest.TestCase):
         form.get_by_role('button', name='Review connection').click()
         expect(form.get_by_role('alert')).to_contain_text('choose an advertised task endpoint')
         self.inspect(form, 'modern-a2a')
+        self.assertFalse(self.store.grants())
+
+    def test_review_exclusions_and_direct_only_sharing(self):
+        page, form = self.page, self.form
+        registry.install(self.store, 'agent', 'Reviewer', dict(kind='acp'), dict(kind='acp', models=[],
+                         model='', timeout=60, supports_tools=True))
+        fixture = Fixture()
+        self.enterContext(patch('everythingmcp.agents.network.PublicTransport',
+                                side_effect=lambda url:httpx.MockTransport(fixture)))
+        form.get_by_label('Connection name').fill('Projects')
+        form.get_by_label('Server URL').fill(URL)
+        form.get_by_label('MCP protocol').select_option('modern')
+        form.get_by_role('button', name='Review connection').click()
+        self.confirm.get_by_role('button', name='Connect source').click()
+        listing = page.locator('#source-list')
+        listing.get_by_text('7 tools excluded').click()
+        expect(listing).to_contain_text('Unsupported names (3)')
+        expect(listing).not_to_contain_text(PRIVATE)
+        expect(listing).to_contain_text('Agents cannot use this tool')
+        entry = listing.locator('.tool-entry', has_text=NAME)
+        entry.get_by_text('Input schema').click()
+        expect(entry).to_contain_text('op_Service_Query_Projects_')
+        self.inspect(listing, 'catalog-exclusions')
+        page.set_viewport_size(dict(width=390, height=844))
+        self.inspect(listing, 'catalog-phone')
+        page.locator('#tab-access').click()
+        panel = page.locator('#grant-builder-card .sharing-editor')
+        operation = panel.get_by_label('Projects / ' + NAME)
+        expect(operation).to_have_value('')
+        self.assertEqual(operation.locator('option').all_text_contents(), ['No access', 'Ask every time'])
+        operation.select_option('ask')
+        panel.get_by_label('Reviewer access').select_option('allow')
+        panel.get_by_label('Projects / projects access').select_option('allow')
+        expect(panel.get_by_label('Share Projects / projects with Reviewer')).to_be_visible()
+        expect(panel.get_by_label('Share Projects / ' + NAME)).to_have_count(0)
+        self.inspect(panel, 'catalog-sharing')
+        self.assertFalse(fixture.calls)
         self.assertFalse(self.store.grants())

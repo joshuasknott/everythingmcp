@@ -21,7 +21,6 @@ from jsonschema import Draft202012Validator
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
-from mcp.types import PaginatedRequestParams
 from referencing import Registry
 
 from .agents.process import local_env, local_process, private_folders, validate_command
@@ -201,40 +200,19 @@ async def _client(config):
             yield client
 
 
-async def _describe(client, *, allow_empty=False):
-    definitions = {}
-    cursor = None
-    for _ in range(32):
-        page = await client.list_tools(params=PaginatedRequestParams(cursor=cursor) if cursor else None)
-        for entry in page.tools:
-            if entry.name in definitions or len(definitions) >= 256:
-                raise ToolError('Use a server with at most 256 uniquely named tools')
-            extra = entry.model_dump(mode='json', include={'outputSchema', 'annotations'})
-            definitions[entry.name] = descriptor(entry.name, entry.description or '', entry.inputSchema, extra=extra)
-            if entry.name in getattr(client, 'review_required', set()):
-                definitions[entry.name]['requires_review'] = True
-                definitions[entry.name]['description'] = ('Owner review required. ' +
-                    ('Some arguments also appear in HTTP headers. ' if entry.name in client.mirrored else '') +
-                    (entry.description or ''))
-            elif entry.annotations and entry.annotations.readOnlyHint is True and entry.annotations.destructiveHint is not True:
-                definitions[entry.name]['read_only'] = True
-        cursor = page.nextCursor
-        if not cursor:
-            break
-    if cursor or not definitions and not allow_empty:
-        raise ToolError('No complete tool list. Check server access and pagination.')
-    return definitions
-
-
 async def _session(config, tool, arguments, emit, cancel):
     async with _client(config) as client:
         hello = await client.initialize()
         if tool is None:
-            if config.get('import_resources') or config.get('import_prompts'):
+            from .tool_catalog import Catalog
+            catalog = Catalog()
+            content = config.get('import_resources') or config.get('import_prompts')
+            if not content or hello.capabilities.tools is not None:
+                await catalog.read(client)
+            if content:
                 from .content_sources import discover
-                tools = await _describe(client, allow_empty=True) if hello.capabilities.tools is not None else {}
-                return await discover(client, config, hello.capabilities, tools)
-            return list((await _describe(client)).values())
+                await discover(client, config, hello.capabilities, catalog)
+            return catalog.public(config['kind'])
         return await _perform(client,tool,arguments,emit,cancel.is_set,config,hello.capabilities)
 
 
@@ -242,9 +220,15 @@ async def _perform(client, tool, arguments, emit, cancelled, config, capabilitie
     if tool.get('entry_type') in ('resource', 'prompt'):
         from .content_sources import retrieve
         return await retrieve(client, config, capabilities, tool, arguments, emit, cancelled)
-    tools = await _describe(client)
-    if tools.get(tool['name'], {}).get('signature') != tool['signature']:
+    from .tool_catalog import Catalog
+    catalog = Catalog()
+    await catalog.read(client)
+    verified = catalog.definitions.get(tool['name'])
+    if (not verified or verified['signature'] != tool['signature']
+            or verified.get('upstream_name') != tool.get('upstream_name')
+            or verified.get('direct_only') and not (tool.get('direct_only') and tool.get('requires_review'))):
         raise ToolError('The tool definition changed. Ask the owner to review and reconnect the source.')
+    validate_arguments(verified, arguments)
     # Progress is recorded only for an active, still-authorized task. Recheck
     # after discovery, which may have taken the entire lifetime of a grant.
     emit('progress','Tool definition verified')
@@ -254,7 +238,7 @@ async def _perform(client, tool, arguments, emit, cancelled, config, capabilitie
     async def progress(current, total, message):
         emit('progress', f'{current:g}' + (f' of {total:g}' if total is not None else ''))
 
-    result = await client.call_tool(tool['name'], arguments, progress_callback=progress)
+    result = await catalog.call(client, tool['name'], arguments, progress)
     if result.isError:
         raise ToolError('The MCP tool returned an error. Check its inputs, credentials and service health.')
     text = '\n'.join(block.text for block in result.content if block.type == 'text')
@@ -434,12 +418,14 @@ def discover(config):
             raise ToolError('Check the executable and working directory')
         tools = [descriptor(config['name'], config.get('description', ''), config['input_schema'])]
     else:
-        tools = _mcp(config)
+        return _check_secrets(config, _mcp(config))
     return _check_secrets(config, dict(kind=config['kind'], tools=tools))
 
 
 def invoke(config, tool, arguments, *, emit, cancel, turn=None):
     validate_arguments(tool, arguments)
+    if turn is not None and tool.get('direct_only'):
+        raise ToolError('This tool requires a direct app request with owner review.')
     if tool.get('entry_type') in ('resource', 'prompt') and (
             config['kind'] not in ('http', 'stdio') or config.get('import_' + tool['entry_type'] + 's') is not True):
         raise ToolError('The owner has not enabled this MCP capability on this connection.')

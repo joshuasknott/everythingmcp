@@ -188,9 +188,6 @@ class ModernSession:
         self.http = http
         self.url = url
         self.shop = urlsplit(url).hostname == 'mcp.shop.com'
-        self.tools = {}
-        self.mirrored = set()
-        self.review_required = set()
         self.capabilities = None
 
     async def _rpc(self, method, params, *, callback=None, headers=None):
@@ -228,30 +225,8 @@ class ModernSession:
         return model.model_validate(data, strict=True)
 
     async def list_tools(self, *, params=None):
-        if params is None:
-            self.tools.clear()
-            self.mirrored.clear()
-            self.review_required.clear()
-        page = await self._list('tools', params, types.ListToolsResult)
-        accepted = []
-        for item in page.tools:
-            if self.shop and (item.name not in SHOP_READS or not item.annotations
-                              or item.annotations.readOnlyHint is not True
-                              or item.annotations.destructiveHint is not False):
-                continue
-            try:
-                bindings = _bindings(item.inputSchema)
-            except ValueError:
-                continue  # The transport spec excludes invalid header annotations.
-            if item.outputSchema is not None:
-                Draft202012Validator.check_schema(item.outputSchema)
-            if bindings:
-                self.mirrored.add(item.name)
-            if bindings or item.annotations and item.annotations.destructiveHint is True:
-                self.review_required.add(item.name)
-            accepted.append(item)
-            self.tools[item.name] = (item, bindings)
-        return page.model_copy(update={'tools':accepted})
+        from .tool_catalog import ToolPage
+        return await self._list('tools', params, ToolPage)
 
     async def list_prompts(self, *, params=None):
         return await self._list('prompts', params, types.ListPromptsResult)
@@ -267,9 +242,8 @@ class ModernSession:
         data = await self._rpc('resources/read', dict(uri=str(uri)))
         return types.ReadResourceResult.model_validate(data, strict=True)
 
-    async def call_tool(self, name, arguments, *, progress_callback):
-        item, bindings = self.tools[name]
-        data = await self._rpc('tools/call', dict(name=name, arguments=arguments),
+    async def call_tool(self, item, bindings, arguments, *, progress_callback):
+        data = await self._rpc('tools/call', dict(name=item.name, arguments=arguments),
                                headers=_mirrored(bindings, arguments), callback=progress_callback)
         # The older SDK requires structuredContent to be an object. Modern
         # MCP permits every JSON value, including arrays and explicit nulls.

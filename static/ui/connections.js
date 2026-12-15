@@ -202,6 +202,17 @@ function renderSource(ui, source) {
   const caption = (types[source.kind] || source.kind) + ' · ' + counts.join(', ');
   head.append(titleBlock(source.label, caption, glyph(source.kind === 'local' ? 'laptop' : 'server')), actionsFor(ui, source, 'source'));
   card.append(head);
+  const skipped = ui.state.hitch?.skipped_tools?.[source.id];
+  if (skipped?.count) {
+    const reasons = {name:'Unsupported names', schema:'Incompatible schemas', definition:'Invalid definitions',
+      header:'Invalid headers', policy:'Outside the supported read operations'};
+    const report = Object.entries(reasons).filter(([key]) => skipped.reasons?.[key])
+      .map(([key, title]) => title + ' (' + skipped.reasons[key] + ')').join(' · ');
+    const summary = el('details', undefined, 'accordion-details');
+    summary.append(el('summary', skipped.count + (skipped.count === 1 ? ' tool excluded' : ' tools excluded')),
+      el('p', report + '. Only listed items can be shared.', 'field-hint'));
+    card.append(summary);
+  }
   if (source.tools.some(tool => tool.entry_type)) {
     card.append(el('p', 'Review server content before using it. Share resources and prompts individually in App access.', 'field-hint'));
   }
@@ -229,6 +240,7 @@ function renderSource(ui, source) {
     info.append(el('h3', toolTitle(tool)), sharingState(ui, 'tools', tool.id));
     const schema = el('details', undefined, 'tool-schema');
     schema.append(el('summary', 'Input schema'));
+    if (tool.upstream_name) schema.append(el('p', 'Hitch alias', 'field-hint'), el('code', tool.name));
     if (tool.entry_type) schema.append(el('code', tool.name));
     schema.append(el('pre', JSON.stringify(tool.input_schema, null, 2)));
     row.append(info);

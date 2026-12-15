@@ -18,6 +18,14 @@ For a remote server choose **MCP over HTTP** and supply the Streamable HTTP endp
 
 For a modern public server select **MCP 2026-07-28**. To import individual resources or prompts, expand **Resources and prompts** on a new stdio or HTTP connection. Existing connections remain tool-only. See [native MCP resources, prompts and modern HTTP](mcp-content.md) for direct client methods, access rules and the Shop example.
 
+## When a server lists unsupported operations
+
+Hitch checks each [MCP tool definition](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) separately. Expand **Tools excluded** on a saved source to see counts by reason. This owner-only summary omits rejected names, descriptions and arguments. Malformed pages, duplicate names, alias collisions, incomplete pagination and oversized catalogues prevent installation. All listed operations count toward the limit, including exclusions.
+
+Some services use a name such as `Service:Query/Projects`. Hitch shows the original name and a short identifier. Expand **Input schema** to see its client-safe alias. The upstream request always uses the exact verified service name. Control characters, bidirectional formatting and unsupported names are excluded.
+
+For a compatible JSON Schema that omits its root type, Hitch requires an object while preserving the original properties, required fields and other constraints. These adapted operations use JSON Schema 2020-12. Every adapted name or schema requires a direct app request and owner approval. Agents cannot receive these operations, and they cannot serve as mapped accounts. A change to the original name or schema invalidates the installed definition, even if its alias or visible input shape would be unchanged.
+
 ## Sign in to a protected MCP service
 
 1. In a local live installation open **Tools → Add tool → MCP over HTTP**. Give each login a distinct name, enter the service’s MCP endpoint and choose **Server access → Sign in with OAuth**. Your app’s grant to use Hitch remains separate.
@@ -79,6 +87,6 @@ Hitch compares the selected MCP definition at call time with the reviewed name, 
 
 - Within an ACP task, Hitch opens a session per source after the first tool approval, checks each subsequent tool and preserves call order in that session. A browser can navigate, fill and click on the same page. Other agents, follow-ups and independent direct calls open separate sessions. A remote server may share state internally. Check its own account and session boundaries.
 - If a tool session fails, Hitch never silently reconnects to repeat work. Check the upstream state before starting another task. Local JSON commands are one process per call.
-- One server can expose up to 256 uniquely named tools in 32 pages. The combined catalogue must fit the response limit. Arguments and schemas are limited to 65,536 characters each. Results are limited to 512,000 encoded bytes, including attachments and structured data.
+- A server can expose up to 256 items across all types, with up to 32 pages per list. The combined catalogue must fit the response limit. Arguments and schemas are limited to 65,536 characters each. Results are limited to 512,000 encoded bytes, including attachments and structured data.
 - A server that needs sampling, client-side approvals or a proprietary transport may require its own local adapter. Check the connection before sharing it. If it changes, review a replacement, choose its permissions and remove the old registration.
 - Non-text results are returned as JSON to the caller. A handoff forwards the selected text or structured data. The receiving agent does not automatically get the original files, browser or service credentials.
