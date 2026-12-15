@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from .access import decode_grant
 from . import budgets
-from .registry import catalog, selected, key, open_data, seal, encode
+from .registry import catalog, selected, key, open_data, seal, encode, profile as source_profile
 from .store import Denied
 from .tool_sources import validate_arguments
 
@@ -133,7 +133,11 @@ def prepare(store, db, grant, kind, args):
         arguments = args.get('arguments', {})
         validate_arguments(spec, arguments)
         payload = dict(arguments=arguments, name=spec['name'], source_id=spec['source_id'])
-        return target, spec['label'] + ' / ' + spec['name'], '', payload, access['tools'][target]
+        permission='ask' if spec.get('requires_review') else access['tools'][target]
+        if spec['kind'] in ('openapi','webhook'):
+            payload.update(operation=spec['description'],destination=urlsplit(
+                source_profile(store,db,spec['source_id'])['base']).netloc)
+        return target, spec['label'] + ' / ' + spec['name'], '', payload, permission
     target = args.get('agent_id') or access.get('default_agent')
     if not target:
         raise ValueError('Ask which agent profile to use. Choose an agent_id from discover.')

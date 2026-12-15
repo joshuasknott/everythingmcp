@@ -37,7 +37,7 @@ export function openExtension(ui, initial = {}) {
   function render(file, info) {
     const skill = file.kind === 'skill';
     const form = el('form', undefined, 'stack');
-    const label = entry(info.name.slice(0,80));
+    const label = entry((initial.label || info.name).slice(0,80));
     label.maxLength = 80;
     const digest = el('code', info.digest, 'extension-hash');
     const summary = el('div', undefined, 'snippet-box');
@@ -107,6 +107,7 @@ export function openExtension(ui, initial = {}) {
     const file = {kind:kind.value, path:path.value.trim(),confirm:true};
     try {
       const info = await ui.ownerCall('extension_inspect',file);
+      if (initial.digest && initial.digest !== info.digest) throw new Error('The contents differ from the transferred file. Choose the original, or add this as a new connection separately.');
       if (pick.isConnected && file.kind===kind.value && file.path===path.value.trim()) render(file,info);
     } catch (err) {
       if (pick.isConnected) error(err);

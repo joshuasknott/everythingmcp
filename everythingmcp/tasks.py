@@ -172,6 +172,8 @@ class Runtime:
                     result.update(prompt=requests.message(data), sources=data.get('sources', []))
                 else:
                     result.update(arguments=data['arguments'])
+                    if data.get('destination'):
+                        result.update(destination=data['destination'],operation=data['operation'])
             else:
                 result['next'] = ('Show approval_url and wait in this conversation using task_status with this id, '
                                   'through_review=true and wait_seconds=20. Never resubmit the request.')

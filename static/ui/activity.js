@@ -16,6 +16,8 @@ function requestMeta(task, tasks) {
   const parent = tasks.find(t => t.id === task.parent);
   add('App', task.grant_name);
   add('Grant ID', task.grant_id);
+  add('Destination', task.destination);
+  add('Operation', task.operation);
   add('Agent', parent?.label);
   if (task.kind === 'agent') {
     add('Provider', task.provider);

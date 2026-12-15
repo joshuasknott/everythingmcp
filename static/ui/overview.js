@@ -16,7 +16,7 @@ function setupGuide(ui, hasConnections) {
       const button = actionButton(title, () => {
         setTab(key);
         if (key === 'accounts') byId('connect-account').click();
-        else byId(key + '-actions').querySelector('button')?.click();
+        else byId(key + '-actions').querySelector('button.btn-primary')?.click();
       });
       button.prepend(glyph(key));
       routes.append(button);

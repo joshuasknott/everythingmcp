@@ -183,6 +183,8 @@ async def _describe(client):
                 raise ToolError('Use a server with at most 256 uniquely named tools')
             extra = entry.model_dump(mode='json', include={'outputSchema', 'annotations'})
             definitions[entry.name] = descriptor(entry.name, entry.description or '', entry.inputSchema, extra=extra)
+            if entry.annotations and entry.annotations.readOnlyHint is True and entry.annotations.destructiveHint is not True:
+                definitions[entry.name]['read_only'] = True
         cursor = page.nextCursor
         if not cursor:
             break
@@ -376,7 +378,10 @@ def _mcp(config, tool=None, arguments=None, emit=None, cancel=None):
 
 
 def discover(config):
-    if config['kind'] == 'skill':
+    if config['kind'] in ('openapi','webhook'):
+        from .api_tools import describe
+        tools = describe(config)
+    elif config['kind'] == 'skill':
         from .extensions import skill_definition
         tools = [skill_definition(config)]
     elif config['kind'] == 'local':
@@ -392,7 +397,10 @@ def invoke(config, tool, arguments, *, emit, cancel, turn=None):
     validate_arguments(tool, arguments)
     if cancel.is_set():
         raise ToolError('Tool cancelled before dispatch')
-    if config['kind'] == 'skill':
+    if config['kind'] in ('openapi','webhook'):
+        from .api_tools import invoke as invoke_api
+        result = invoke_api(config, tool, arguments, emit, cancel)
+    elif config['kind'] == 'skill':
         from .extensions import skill_definition
         if skill_definition(config)['signature'] != tool['signature']:
             raise ToolError('This skill changed. Ask the owner to review it.')

@@ -6,7 +6,7 @@ const types = {
   docker_acp: 'Offline ACP in Docker',
   acp: 'ACP agent', anthropic: 'Claude Messages', openai: 'OpenAI Responses', local_chat: 'Local model',
   http: 'MCP over HTTP', stdio: 'MCP over stdio', local: 'Local command', demo: 'Simulation',
-  skill: 'Agent Skill', bundle: 'MCP desktop extension'
+  skill: 'Agent Skill', bundle: 'MCP desktop extension', openapi: 'API', webhook: 'Outgoing webhook'
 };
 const demoProfiles = [
   {id:'preview-code', label:'Code review', kind:'acp', model:'', models:[], supports_tools:true},
@@ -274,6 +274,7 @@ export function renderConnections(ui) {
         showSetup(agents ? 'Add agent or provider' : 'Add tool or plugin', connectionForm(ui, role));
       }, 'btn btn-primary');
       button.prepend(glyph('add'));
+      actions.append(actionButton(agents ? 'ACP registry' : 'MCP registry', () => ui.openDirectory(agents ? 'acp' : 'mcp')));
       if (!agents) actions.append(actionButton('Add from file', () => ui.openLibrary()));
       actions.append(button);
     } else if (hitch?.enabled && state.status?.demo) {

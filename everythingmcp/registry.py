@@ -75,6 +75,8 @@ def validate_access(db, access):
     available, installed = catalog(db)
     if not agents.keys() <= available.keys() or not tools.keys() <= installed.keys():
         raise ValueError('Unknown or removed agent or tool')
+    if any(policy=='allow' and installed[identity].get('requires_review') for identity,policy in tools.items()):
+        raise ValueError('Changing API operations and outgoing webhooks require review every time.')
     if model and model not in available[default].get('models', []):
         raise ValueError('Choose an allowed model for the selected agent')
     pairs = {}

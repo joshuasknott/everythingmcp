@@ -56,7 +56,10 @@
     <section id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" hidden>
       <div class="panel-head">
         <div><h1>Overview</h1><p>Check connections and see what each app can use.</p></div>
-        <button id="revoke-all" type="button" class="btn btn-danger-outline" hidden>Revoke all access</button>
+        <div class="panel-actions">
+          <button id="transfer-setup" type="button" class="btn btn-secondary" hidden>Transfer setup</button>
+          <button id="revoke-all" type="button" class="btn btn-danger-outline" hidden>Revoke all access</button>
+        </div>
       </div>
       <div id="overview-unlock-slot"></div>
       <div id="overview-content" class="stack"></div>

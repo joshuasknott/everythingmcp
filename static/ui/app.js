@@ -1,3 +1,5 @@
+import { openDirectory } from './directories.js';
+import { openPortable } from './portable.js';
 import { openExtension } from './extensions.js';
 import { chooseApplication } from './oauth-apps.js';
 import { sourceAccountForm } from './source-accounts.js';
@@ -2632,7 +2634,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
     }
   }
 
+  byId('transfer-setup').addEventListener('click', () => openPortable(ui));
   function renderOverview() {
+    byId('transfer-setup').hidden = isPreview || !state.ownerToken || !state.hitch?.configurable;
     overview(ui, providerMeta, state.pending.length + pendingTasks().length);
   }
 
@@ -2763,7 +2767,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
   const ui = {
     state, isPreview, actionButton, ownerCall, refreshOwnerData, askConfirm, showNotice,
     revealEntry, setTab, openAccount:openConnectAccountDialog, openClientImport:() => openClientImport(ui),
-    openLibrary:(initial) => openExtension(ui, initial), ...setupDialog()
+    openLibrary:(initial) => openExtension(ui, initial), openDirectory:(kind, query) => openDirectory(ui, kind, query), ...setupDialog()
   };
 
   function renderAll() {

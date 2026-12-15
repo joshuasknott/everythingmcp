@@ -44,7 +44,10 @@ export function sharingEditor(hitch, initial = {}) {
       const option = el('select');
       option.setAttribute('aria-label', profileName(item) + ' access');
       option.add(new Option('No access', ''));
-      for (const [value, text] of Object.entries(permissions)) option.add(new Option(text, value));
+      for (const [value, text] of Object.entries(permissions)) {
+        if (value === 'allow' && item.requires_review) continue;
+        option.add(new Option(text, value));
+      }
       const title = el('span');
       title.append(el('strong', profileName(item)));
       const hint = key === 'tools' ? item.description : (item.models.join(', ') || 'Agent default');
