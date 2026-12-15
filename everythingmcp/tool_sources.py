@@ -210,6 +210,7 @@ class _TurnSession:
     """One MCP transport per agent task and source. No implicit reconnect."""
     def __init__(self,config,parent_cancel):
         self.stop, self.ended = Event(), Event()
+        self.releasing = False
         self.parent_cancel = parent_cancel
         self.queue = SimpleQueue()
         self.thread = Thread(target=self._run,args=(config,),daemon=True,name='Hitch tool session')
@@ -233,7 +234,7 @@ class _TurnSession:
             # Give an idle server a chance to shut down cleanly before
             # cancelling blocked discovery, network I/O or an in-flight call.
             await asyncio.wait([task],timeout=.25)
-            if not task.done():
+            if not task.done() and not self.releasing:
                 task.cancel()
         await task
 
@@ -241,21 +242,28 @@ class _TurnSession:
         # Enter and exit the SDK's cancel scopes on this same asyncio task.
         # Serializing the calls also preserves ordering for stateful browsers.
         async with _transport(config) as (reader,writer), ClientSession(reader,writer) as client:
-            await client.initialize()
-            while not self.is_set():
-                try:
-                    tool,arguments,emit,cancel,reply=self.queue.get_nowait()
-                except Empty:
-                    await asyncio.sleep(.04)
-                    continue
-                if cancel.is_set():
-                    continue
-                try:
-                    result=await _perform(client,tool,arguments,emit,lambda: self.is_set() or cancel.is_set())
-                except ToolError as exc:
-                    reply.set_exception(exc)
-                else:
-                    reply.set_result(result)
+            try:
+                await client.initialize()
+                while not self.is_set():
+                    try:
+                        tool,arguments,emit,cancel,reply=self.queue.get_nowait()
+                    except Empty:
+                        await asyncio.sleep(.04)
+                        continue
+                    if cancel.is_set():
+                        continue
+                    try:
+                        result=await _perform(client,tool,arguments,emit,lambda: self.is_set() or cancel.is_set())
+                    except ToolError as exc:
+                        # Hand over the safe message, never a traceback into
+                        # this live coroutine. Callers can clear traceback frames.
+                        reply.set_exception(ToolError(str(exc)))
+                    else:
+                        reply.set_result(result)
+            finally:
+                # Never interrupt SDK cleanup. It closes stdin, waits for
+                # descendant browsers and escalates to terminating the tree.
+                self.releasing = True
 
     def is_set(self):
         return self.stop.is_set() or self.parent_cancel.is_set() or self.ended.is_set()

@@ -96,15 +96,21 @@ class Runtime:
         self.guard = threading.Thread(target=self._monitor, daemon=True, name='Hitch access monitor')
         self.guard.start()
 
-    def close(self):
+    def begin_shutdown(self):
+        # A delegated tool request may be waiting for an owner decision in a
+        # live /bridge HTTP handler. Signal workers *before* draining requests.
         self.closed.set()
+        with self.lock:
+            for event, _ in self.active.values():
+                event.set()
+
+    def close(self):
+        self.begin_shutdown()
         if self.guard:
             self.guard.join(timeout=2)
         with self.lock:
             outstanding = list(self.active.items())
             self.tickets.clear()
-            for _, (event, _) in outstanding:
-                event.set()
         if outstanding:
             with self.store.db() as db:
                 db.execute('BEGIN IMMEDIATE')
@@ -460,7 +466,7 @@ class Runtime:
         child = self.submit(grant, 'tool', dict(tool_id=tool_id, arguments=arguments), parent=parent)
         self._progress(parent, 'tool', child['label']+' · '+child['state'])
         while child['state'] in BUSY:
-            if cancel.wait(.15):
+            if self.closed.is_set() or cancel.wait(.15):
                 raise Denied('Parent cancelled')
             child = self.status(grant, child['id'])
         self._progress(parent, 'tool', child['label']+' · '+child['state'])

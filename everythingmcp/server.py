@@ -397,7 +397,7 @@ class HitchServer(uvicorn.Server):
     async def shutdown(self, sockets=None):
         # Uvicorn drains HTTP requests *before* ASGI lifespan shutdown. Release
         # watches and task polls now so Quit never waits out an open browser tab.
-        self.config.app.state.runtime.closed.set()
+        self.config.app.state.runtime.begin_shutdown()
         await super().shutdown(sockets=sockets)
 
 

@@ -51,6 +51,9 @@ jobs:
       - name: Run the closed-window checkout acceptance test
         if: matrix.python-version == '3.13'
         run: python scripts/check_hitch.py
+      - name: Verify two browser sessions, cancellation and restart during review
+        if: matrix.python-version == '3.13'
+        run: python scripts/check_browser_session.py
       - name: Check frontend syntax
         uses: actions/setup-node@v4
         with:

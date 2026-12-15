@@ -50,8 +50,11 @@ class MarketingBrowser(unittest.TestCase):
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.page.on("response", lambda res: self.errors.append(res.url) if res.status >= 400 else None)
+        # WebKit exposes local video/blob reads as browser requests. Keep
+        # rejecting external URLs (including foreign blobs) and all writes.
+        origins = (self.url + "/", "blob:" + self.url + "/")
         self.page.on("request", lambda req: self.errors.append(req.url)
-                     if not req.url.startswith(self.url + "/") or req.method != "GET" else None)
+                     if not req.url.startswith(origins) or req.method != "GET" else None)
 
     def tearDown(self):
         self.assertEqual(self.errors, [], "The marketing demo should work entirely on this origin")
