@@ -16,6 +16,9 @@ icon = Path('build') / ('hitch.ico' if windows else 'hitch.icns')
 icon.parent.mkdir(exist_ok=True)
 with Image.open(root/'marketing/assets/brand.png') as mark:
     mark.save(icon)
+from scripts.license_inventory import desktop_notices
+notices = icon.parent / 'THIRD-PARTY-NOTICES.txt'
+desktop_notices(notices)
 
 options = {
     'build_exe': {
@@ -26,6 +29,7 @@ options = {
         'excludes': ['playwright', 'test', 'pytest', 'numpy', 'tkinter.test'],
         'include_files': [
             (root/'LICENSE','LICENSE.txt'),
+            (notices,'THIRD-PARTY-NOTICES.txt'),
             (root/'static','lib/everythingmcp/static'),
             (root/'everythingmcp/schema.sql','lib/everythingmcp/schema.sql'),
             (root/'everythingmcp/migrations','lib/everythingmcp/migrations'),

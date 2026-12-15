@@ -32,6 +32,8 @@ def verify(package, build, native=False):
             raise RuntimeError(f'{len(expected-actual)} files missing and {len(actual-expected)} extra files')
         if digest(target/'LICENSE.txt') != digest(Path(__file__).resolve().parents[1]/'LICENSE'):
             raise RuntimeError('Packaged project licence differs from LICENSE')
+        if 'pystray' not in (target/'THIRD-PARTY-NOTICES.txt').read_text(encoding='utf-8'):
+            raise RuntimeError('Third-party notices are missing')
         for path in expected:
             if path.suffix.lower() in ('.sqlite','.key','.emcp-backup','.env') or path.name=='.env':
                 raise RuntimeError('Unexpected local data in package')

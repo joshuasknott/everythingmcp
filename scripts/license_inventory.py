@@ -4,6 +4,8 @@ import argparse
 import hashlib
 from pathlib import Path
 import re
+import sys
+import sysconfig
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -34,6 +36,31 @@ def inventory():
         files = [f for f in dist.files or () if '.dist-info/' in str(f)
                  and re.match(r'^(?:licen[cs]e|notice|copying|copyright)(?:$|[-._])',f.name,re.I)]
         yield name,dist.version,description,files
+
+
+def desktop_notices(destination):
+    """Bundle available notices without including build paths or environment details."""
+    sections = [
+        'Hitch | Third-party notices',
+        'This file collects available notices for the Python runtime, packages used to build '
+        'this distribution and interface assets. Some packages are used only at build time. '
+        'Each component retains its own terms.',
+    ]
+    for path in (ROOT/'static/ui/assets/NOTICES.txt', ROOT/'static/ui/assets/inter-license.txt'):
+        sections.append(path.read_text(encoding='utf-8'))
+    for folder in (Path(sys.base_prefix), Path(sysconfig.get_path('stdlib'))):
+        notice = folder/'LICENSE.txt'
+        if notice.is_file():
+            sections.append('Python ' + sys.version.split()[0] + '\n\n' + notice.read_text(encoding='utf-8'))
+            break
+    for name, version, terms, files in sorted(inventory()):
+        distribution = metadata.metadata(name)
+        header = f'{name} {version} | {terms}\nhttps://pypi.org/project/{name}/{version}/'
+        texts = [f.locate().read_bytes().decode('utf-8-sig', errors='replace') for f in files]
+        if not texts and len(distribution.get('License', '')) > 80:
+            texts = [distribution['License']]
+        sections.append('\n\n'.join([header, *dict.fromkeys(texts)]))
+    destination.write_text(('\n\n'+'-'*72+'\n\n').join(sections), encoding='utf-8', newline='\n')
 
 
 def main():
