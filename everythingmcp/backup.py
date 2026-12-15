@@ -82,6 +82,9 @@ def _verify_db_and_key(db_path, key_bytes):
                 drafts.reveal(fernet,row)
         for (secret,) in conn.execute('SELECT secret FROM accounts WHERE secret IS NOT NULL').fetchall():
             fernet.decrypt(secret)
+        if 'hitch_portable' in tables:
+            for (payload,) in conn.execute('SELECT payload FROM hitch_portable'):
+                fernet.decrypt(payload)
         if 'hitch_oauth_apps' in tables:
             for (secret,) in conn.execute('SELECT credentials FROM hitch_oauth_apps'):
                 fernet.decrypt(secret)

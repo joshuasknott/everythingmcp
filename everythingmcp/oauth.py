@@ -3,6 +3,7 @@ import os,time,secrets,hashlib,base64,json,threading
 from urllib.parse import urlencode
 from urllib.request import Request,build_opener,HTTPRedirectHandler
 from .adapters import ProviderError
+from .office import SERVICES
 CONFIG={
  'gmail':('GOOGLE','https://accounts.google.com/o/oauth2/v2/auth','https://oauth2.googleapis.com/token',['openid','email','https://www.googleapis.com/auth/gmail.readonly'],'https://www.googleapis.com/auth/gmail.send'),
  'gdrive':('GOOGLE','https://accounts.google.com/o/oauth2/v2/auth','https://oauth2.googleapis.com/token',['openid','email','https://www.googleapis.com/auth/drive.readonly'],None),
@@ -37,22 +38,30 @@ GUIDES={
 }
 PROVIDER_BY_ID={pid:(name,icon,stripes) for pid,name,icon,stripes in PROVIDER_META}
 
-def readiness(origin):
+def _policy(provider):
+    if provider in CONFIG: return CONFIG[provider]
+    if provider in SERVICES: return SERVICES[provider].config(CONFIG)
+    raise ProviderError('Unknown provider')
+
+
+def readiness(origin,*,extended=False):
     """Return non-secret OAuth readiness metadata for all supported beta providers."""
     base=origin.rstrip('/')
     items=[]
-    for pid,name,_icon,_stripes in PROVIDER_META:
-        if pid not in CONFIG:
+    providers=[(pid,name) for pid,name,_,_ in PROVIDER_META]
+    if extended: providers.extend((pid,service.name) for pid,service in SERVICES.items())
+    for pid,name in providers:
+        if pid not in CONFIG and pid not in SERVICES:
             items.append({'id':pid,'name':name,'manual_only':True,'configured':False,
                           'guide':GUIDES[pid],'supports_write':False})
             continue
-        prefix,_,_,read_scopes,write_scope=CONFIG[pid]
+        prefix,_,_,read_scopes,write_scope=_policy(pid)
         env_vars=[f'EMCP_{prefix}_CLIENT_ID',f'EMCP_{prefix}_CLIENT_SECRET']
         configured=bool(os.environ.get(env_vars[0]) and os.environ.get(env_vars[1]))
         items.append({
             'id':pid,
             'name':name,
-            'guide':GUIDES.get(pid),
+            **({'category':SERVICES[pid].category,'guide':SERVICES[pid].guide} if pid in SERVICES else {'guide':GUIDES.get(pid)}),
             'prefix':prefix,
             'configured':configured,
             'env_vars':env_vars,
@@ -63,7 +72,7 @@ def readiness(origin):
         })
     return items
 def config(provider,*,store=None,app=None):
-    prefix,auth,token,scopes,write=CONFIG[provider]
+    prefix,auth,token,scopes,write=_policy(provider)
     if app is not None:
         from . import oauth_apps
         cid,secret=oauth_apps.lookup(store,app,prefix)
@@ -84,6 +93,16 @@ def exchange(provider,params,**options):
 def scopes(provider,d,requested):
     raw=d.get('scope')
     actual=set(raw.replace(',',' ').split()) if isinstance(raw,str) else set(requested)
+    if provider in SERVICES:
+        service=SERVICES[provider]
+        required=set(service.scopes)
+        if service.adapter.family=='GOOGLE':
+            required={'https://www.googleapis.com/auth/'+s for s in required}
+        else:
+            required={s.lower() for s in required}
+            actual={s.split('/')[-1].lower() for s in actual}
+        if not required<=actual: raise ProviderError('Read consent not granted')
+        return ['search','read']
     if provider=='github':
         if 'read:user' not in actual: raise ProviderError('Read consent not granted')
         return ['search','read']+(['comment'] if 'public_repo' in actual and 'public_repo' in requested and 'comment' in requested else [])
@@ -126,7 +145,8 @@ class OAuth:
         if not self.store.enabled(provider): raise ProviderError('Connector disabled by team policy')
         if self.store.demo: raise ProviderError('Live account connections are disabled in demo mode')
         if write and not self.store.live_writes: raise ProviderError('Live writes are disabled in read-only mode')
-        if provider not in CONFIG: raise ProviderError('Unknown provider')
+        if provider not in CONFIG and (provider not in SERVICES or not self.store.local_extensions): raise ProviderError('Unknown provider')
+        if provider in SERVICES and write: raise ProviderError('This connector is read-only')
         if not isinstance(label,str) or not label.strip() or len(label)>100: raise ValueError('Invalid account label')
         cid,_,auth,_,base,extra=config(provider,store=self.store,app=app)
         requested=base+([extra] if write and extra else [])
@@ -138,9 +158,9 @@ class OAuth:
             if len(self.states)>=100: raise ProviderError('Too many pending connections')
             self.states[state]=(time.time()+600,provider,label,write,verifier,requested,callback,target,app)
         args={'client_id':cid,'redirect_uri':callback,'response_type':'code','state':state,'code_challenge':challenge,'code_challenge_method':'S256','scope':' '.join(requested)}
-        if provider in ('gmail','gdrive','gcalendar'): args.update(access_type='offline',prompt='consent select_account')
+        if _policy(provider)[0]=='GOOGLE': args.update(access_type='offline',prompt='consent select_account')
         if target: args.update(include_granted_scopes='false')
-        if provider in ('outlook','onedrive','teams'): args.update(prompt='select_account')
+        if _policy(provider)[0]=='MICROSOFT': args.update(prompt='select_account')
         if provider=='github': args.update(prompt='select_account')
         return auth+'?'+urlencode(args)
     def consume_error(self,provider,state):

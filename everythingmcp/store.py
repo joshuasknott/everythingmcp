@@ -1,13 +1,14 @@
 import sqlite3, os, secrets, hashlib, json, pathlib, contextlib, time, threading
 from cryptography.fernet import Fernet, InvalidToken
 from . import drafts
+from .office import SERVICES
 from .adapters import ADAPTERS,CAPABILITIES,FIXTURES,ProviderError
 from .access import validate_policy, new_grant, decode_grant, allowed_item, search_result, sort_key
 
 class Denied(Exception): pass
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def uid(): return secrets.token_urlsafe(18)
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 class Store:
     def __init__(self,path,key,demo=False,live_writes=False,*,catalog=None,team_policy=None):
@@ -47,6 +48,8 @@ class Store:
                 c.executescript((pathlib.Path(__file__).parent/'migrations'/'008_budget.sql').read_text(encoding='utf-8'))
             if version<9:
                 c.executescript((pathlib.Path(__file__).parent/'migrations'/'009_oauth_apps.sql').read_text(encoding='utf-8'))
+            if version<10:
+                c.executescript((pathlib.Path(__file__).parent/'migrations'/'010_portable.sql').read_text(encoding='utf-8'))
             if team_policy is not None:
                 c.execute('BEGIN IMMEDIATE')
                 for row in c.execute("SELECT * FROM active_grants").fetchall():
@@ -125,12 +128,15 @@ class Store:
         if provider in ADAPTERS: return ADAPTERS[provider]
         if provider in self.catalog: return self.catalog[provider]
         if self.local_extensions:
+            if provider in SERVICES: return SERVICES[provider].adapter
             from . import sources
             if provider in sources.ADAPTERS: return sources.ADAPTERS[provider]
         raise ProviderError('Connector unavailable. Check the installed catalog.')
     def connect(self,provider,label,token,write=False,oauth=None,caps=None):
         if self.demo: raise Denied('Live account connections are disabled in demo mode')
-        if provider not in ADAPTERS and provider not in self.catalog: raise ValueError('Unsupported connector')
+        if provider not in ADAPTERS and provider not in self.catalog and not (self.local_extensions and provider in SERVICES):
+            raise ValueError('Unsupported connector')
+        if provider in SERVICES and (write or caps and not set(caps)<={'search','read'}): raise Denied('Read-only connector')
         if not isinstance(token,str) or not token.strip() or token.startswith('emcp_'):
             raise ValueError('Use a separate provider credential')
         if write and not set(CAPABILITIES.get(provider,())) & {'reply','comment'}: raise Denied('Read-only connector')
@@ -320,6 +326,9 @@ class Store:
                 if not d.get('refresh_token'): raise ProviderError('Reconnect required')
                 options={'store':self, 'app':d['oauth_app']} if d.get('oauth_app') else {}
                 reply=exchange(a['provider'],{'grant_type':'refresh_token','refresh_token':d['refresh_token']},**options)
+                if a['provider'] in SERVICES and 'scope' in reply:
+                    from .oauth import scopes
+                    scopes(a['provider'],reply,[])
                 new=credential(reply,d)
                 if a['provider']=='gmail' and set(json.loads(current['capabilities']))=={'search','read'}:
                     from .google_mcp import google_identity

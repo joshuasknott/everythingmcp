@@ -59,6 +59,7 @@ from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOption
 from mcp.server.auth.routes import build_metadata, create_protected_resource_routes
 from .mcp_auth import BrokerAuth, SCOPE, is_cimd_client_id
 from .oauth import OAuth, PROVIDER_META, PROVIDER_BY_ID, readiness as provider_readiness
+from .office import SERVICES
 from .backup import backup_installation, restore_installation, verify_backup
 
 MODERN='2026-07-28'
@@ -305,7 +306,8 @@ def _consent_unlocked_form(store,error_message=None,*,delegation=False):
         )
     for pid in sorted(grouped):
         entries=grouped[pid]
-        title=store.catalog[pid].meta['name'] if pid in store.catalog else pid
+        title=store.catalog[pid].meta['name'] if pid in store.catalog else next(
+            (p['name'] for p in management.local_accounts(store) if p['id']==pid),pid)
         choices_html=''.join(_consent_account_choice(a) for a in entries)
         groups_html.append(
             f'<section class="consent-provider-group">'
@@ -648,7 +650,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                     'origin':base_origin,
                     'mcp_endpoint':f'{base_origin}/mcp',
                     'google_mcp_mode':(os.environ.get('EMCP_GOOGLE_MCP_MODE') or '').strip() or 'default',
-                    'providers':[v for v in provider_readiness(base_origin)+[s.meta for s in store.catalog.values()]+management.local_accounts(store) if store.enabled(v['id'])],
+                    'providers':[v for v in provider_readiness(base_origin,extended=store.local_extensions)+[s.meta for s in store.catalog.values()]+management.source_accounts(store) if store.enabled(v['id'])],
                 }
             elif op=='accounts': data=store.accounts()
             elif op in ('clients','configure_client','check_client','login_client','agent_paths'):
@@ -771,7 +773,8 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
         if store.demo:
             return JSONResponse({'error':'Live account connections are disabled in demo mode'},403)
         provider=request.path_params['provider']
-        provider_name=PROVIDER_BY_ID[provider][0] if provider in PROVIDER_BY_ID else 'Provider'
+        provider_name=PROVIDER_BY_ID[provider][0] if provider in PROVIDER_BY_ID else (
+            SERVICES[provider].name if provider in SERVICES else 'Provider')
         actions=[('/accounts','Back to accounts','btn btn-primary'),('/console','Open Unified inbox','btn btn-secondary')]
         upstream_error=request.query_params.get('error','')
         if upstream_error:

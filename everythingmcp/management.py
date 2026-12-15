@@ -9,15 +9,22 @@ OPERATIONS = {
     *tool_login.OPERATIONS, *oauth_apps.OPERATIONS,
     'add_agent', 'probe_agent', 'remove_agent', 'add_source', 'probe_source', 'remove_source',
     'set_access', 'demo_setup', 'task_decision', 'discover_agent',
-    'agent_budget', 'set_agent_budget', 'connect_source_account',
+    'agent_budget', 'set_agent_budget', 'connect_source_account', 'client_transfer',
 }
+
+
+def source_accounts(store):
+    if not store.local_extensions:
+        return []
+    from . import sources
+    return [v for v in sources.catalogue() if not v['supports_write'] or store.live_writes]
 
 
 def local_accounts(store):
     if not store.local_extensions:
         return []
-    from . import sources
-    return [v for v in sources.catalogue() if not v['supports_write'] or store.live_writes]
+    from .office import SERVICES
+    return source_accounts(store) + [dict(id=key, name=service.name) for key, service in SERVICES.items()]
 
 
 def snapshot(runtime):
@@ -103,6 +110,9 @@ def manage(runtime, operation, data, admin):
     if store.demo:
         raise ValueError('External connections are disabled in demo mode')
     _credentials(data, admin)
+    if operation == 'client_transfer':
+        from . import client_transfer
+        return client_transfer.manage(runtime, data, admin)
     if operation in oauth_apps.OPERATIONS:
         return oauth_apps.manage(store, operation, data)
     if operation == 'connect_source_account':
