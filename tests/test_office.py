@@ -109,7 +109,7 @@ class OfficeAccounts(unittest.TestCase):
             self.assertEqual(host,'sheets.googleapis.com')
             if path.endswith('/values:batchGet'):
                 self.assertEqual(args.get_list('ranges'),["'O''Brien'!A1:Z200","'Two'!A1:Z200"])
-                return dict(valueRanges=[dict(values=[['Delivery evidence', 12]])])
+                return dict(spreadsheetId='file1',valueRanges=[dict(values=[['Delivery evidence', 12]]),dict(values=[])])
             return dict(spreadsheetId='file1',properties={'title':'Delivery'},
                         sheets=[dict(properties=dict(title=t)) for t in ("O'Brien","Two")])
         if key == 'gslides':

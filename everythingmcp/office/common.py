@@ -7,6 +7,18 @@ from ..provider import item, ProviderError
 TEXT_LIMIT = 100_000
 
 
+class ExactRead:
+    """Require the provider's returned resource to match the requested ID."""
+    def read(self, token, native):
+        try:
+            row = self._read(token, native)
+        except (KeyError, AttributeError, IndexError, TypeError, ValueError):
+            raise ProviderError('The provider returned an incomplete item. Search again.') from None
+        if row.get('native_id') != native:
+            raise ProviderError('The selected item changed or no longer belongs to this account. Search again.')
+        return row
+
+
 def checked(value, pattern=r'[a-zA-Z0-9_=-]+'):
     if not isinstance(value, str) or len(value) > 1024 or not re.fullmatch(pattern, value):
         raise ProviderError('Invalid item for this service')
