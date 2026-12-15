@@ -13,7 +13,7 @@ function button(title, primary, callback) {
 
 // Only a chosen entry can open a form. Form submission goes through the usual
 // connection review and owner checks. Neither scan nor selection installs it.
-export function openClientImport(ui) {
+export function openClientImport(ui, text = '') {
   const root = el('div', undefined, 'stack client-import');
   const status = el('p', undefined, 'field-hint');
   status.setAttribute('role', 'status');
@@ -157,6 +157,10 @@ export function openClientImport(ui) {
     el('p', 'Hitch leaves your originals alone. This check runs no programs and makes no requests to providers. Sign-ins, permissions and environment values stay behind.', 'field-hint'),
     controls);
   feedback('');
+  if (typeof text === 'string' && text) {
+    input.value = text;
+    manual.open = true;
+  }
   root.append(local, manual, status, results);
   ui.showSetup(title, root);
 }

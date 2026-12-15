@@ -1,7 +1,11 @@
 .api-wizard { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; }
 .dialog-body .api-wizard form.stack, .dialog-body form.api-wizard { gap: .68rem; }
-.dialog-body:has(.api-submit) { scroll-padding: 1rem 0 5rem; }
-.api-submit { position: sticky; bottom: -.5rem; z-index: 1; box-shadow: 0 1rem 0 var(--surface); padding: .6rem 0 .3rem; background: var(--surface); border-top: 1px solid var(--line); }
+.dialog-body:has(.api-scroll) { padding: 0; overflow: hidden; }
+.dialog-body form.api-wizard:has(.api-scroll) { flex-shrink: 1; min-height: 0; gap: 0; --pad: clamp(.95rem,3vw,1.3rem); }
+.dialog-body .api-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem var(--pad); gap: .7rem; }
+.api-scroll > * { flex-shrink: 0; }
+.api-scroll input { scroll-margin-block-end: 1rem; }
+.api-submit { flex: none; padding: .72rem var(--pad); border-top: 1px solid var(--line); }
 .api-wizard :is(input,textarea,select) { scroll-margin-block-end: 5rem; }
 .api-wizard .field-hint, .api-wizard .check-tile-text { overflow-wrap: anywhere; }
 .api-switch, .api-route, .api-parameter { display: grid; min-width: 0; align-items: end; gap: .5rem; }

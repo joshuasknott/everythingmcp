@@ -60,10 +60,10 @@ function buildFields(ui, container, method) {
   return {addField, getFields:() => [...container.children].map(row => row.spec())};
 }
 
-function operationForm(ui, root, analyze) {
+function operationForm(ui, root, analyze, initial) {
   const form = el('form',undefined,'stack');
   const method = select(['GET','POST','PATCH','PUT','DELETE'].map(v => [v,v]));
-  const service = input('','https://api.example.com/v1');
+  const service = input(initial.base || '','https://api.example.com/v1');
   const path = input('','/issues/{issue_id}');
   const name = input('','lookup_issue');
   const title = input('','Look up an issue',false);
@@ -241,7 +241,9 @@ function review(ui, report, text, options, back) {
   const install = submit(webhook?'Review webhook':'Review connection');
   if (back) actions.append(ui.actionButton('Back',back));
   actions.append(install);
-  form.append(auth.box,el('p','This starts private. No test request will run. Share individual operations in App access.','field-hint'),error.node,actions);
+  const scroll=el('div',undefined,'stack api-scroll');
+  scroll.append(...form.childNodes,auth.box,el('p','This starts private. No test request will run. Share individual operations in App access.','field-hint'),error.node);
+  form.append(scroll,actions);
 
   form.addEventListener('submit',async event => {
     event.preventDefault();
@@ -308,7 +310,7 @@ export function openBuilder(ui, initial = {}) {
     for (const button of chooser.children) button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
     mount.replaceChildren();
     if (mode==='spec') specForm(ui,mount,analyze,initial);
-    else operationForm(ui,mount,analyze);
+    else operationForm(ui,mount,analyze,initial);
   }
   for (const [mode,label] of tabs) {
     const button = ui.actionButton(label,()=>show(mode),'btn btn-sm');

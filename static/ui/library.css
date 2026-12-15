@@ -1,0 +1,74 @@
+/* The Quick Add sheet is searchable independently of the active tab. */
+.toolbar-actions { margin-inline-start: auto; display: flex; align-items: center; gap: .56rem; }
+#setup-dialog:has(.connection-library) { width: min(48rem, calc(100% - 1.5rem)); }
+#setup-body:has(.connection-library) { padding: 0; overflow: hidden; }
+#setup-body .connection-library {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+  height: min(42.5rem, 89dvh - 4.4rem); --lib-edge: 1.35rem;
+}
+.library-search { display: flex; gap: .64rem; margin: 1.05rem var(--lib-edge) .88rem; align-items: center; }
+.library-search .btn { flex-shrink: 0; min-height: 2.65rem; }
+.library-input { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; }
+.library-input .glyph { position: absolute; left: .82rem; color: var(--muted); pointer-events: none; }
+.library-input input[type=search] { padding: .63rem .7rem .63rem 2.36rem; width: 100%; background: var(--subtle); }
+.library-input input[type=search]:focus { background: var(--surface); }
+.library-filters { display: flex; align-items: stretch; gap: 1.33rem; border-bottom: 1px solid var(--line); padding: 0 var(--lib-edge); }
+.library-filter { position: relative; color: var(--muted); padding: .3rem .15rem .72rem; font-weight: 535; font-size: .87rem; }
+.library-filter:hover, .library-filter[aria-pressed=true] { color: var(--blue); }
+.library-filter[aria-pressed=true]::after { content: ''; position: absolute; inset: auto 0 -1px; background: currentColor; height: .16rem; border-radius: .15rem; }
+.connection-library .alert-error { margin: .75rem var(--lib-edge) 0; }
+.library-results { overflow-y: auto; overscroll-behavior: contain; min-height: 0; flex: 1; padding: .15rem var(--lib-edge) 1rem; scroll-padding-block: .75rem; }
+.library-results h3 { margin: 1rem 0 .46rem; font-weight: 615; font-size: .84rem; line-height: 1.46; }
+.library-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 1.14rem; row-gap: .1rem; margin-inline: -.44rem; }
+.library-result { display: flex; align-items: center; gap: .78rem; min-width: 0; padding: .66rem .5rem; border-radius: .64rem; text-align: left; }
+.library-result:hover, .library-result:focus-visible { background: var(--paper); }
+.library-line { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.library-line strong { font-size: .925rem; line-height: 1.36; letter-spacing: -.018em; display: block; font-weight: 605; }
+.library-line small { display: block; font-size: .785rem; line-height: 1.33; color: var(--muted); margin-top: .13rem; }
+.library-symbol {
+  width: 2.46rem; height: 2.46rem; display: grid; place-items: center; flex-shrink: 0;
+  font-size: .84rem; font-weight: 615; letter-spacing: -.025em; border-radius: .66rem;
+  border: 1px solid var(--line); background: var(--subtle); color: var(--blue);
+}
+.library-result[data-kind=tools] .library-symbol { color: var(--success); background: var(--success-bg); border-color: transparent; }
+.library-result[data-kind=agents] .library-symbol { background: var(--wash); border-color: transparent; }
+.library-result .library-symbol:has(img) { background: #fff; border-color: #dee2ea; }
+.dark .library-result .library-symbol:has(img:is([src$="github.svg"],[src$="codex.svg"],[src$="devin.svg"])) { background: var(--subtle); border-color: var(--line); }
+.library-symbol img { width: 1.47rem; height: 1.47rem; object-fit: contain; }
+.library-symbol .glyph { width: 1.22rem; height: 1.22rem; }
+.library-arrow { color: var(--muted); font-size: 1.34rem; margin-inline-end: .18rem; line-height: 1; }
+.library-result:is(:hover,:focus-visible) .library-arrow { color: var(--blue); }
+.library-footer { display: flex; justify-content: space-between; align-items: center; gap: .35rem; flex-wrap: wrap; padding: .77rem var(--lib-edge); border-top: 1px solid var(--line); background: var(--subtle); color: var(--muted); font-size: .79rem; }
+.library-footer span { display: inline-flex; align-items: center; gap: .36rem; }
+.library-footer .glyph { width: .88rem; height: .88rem; }
+.library-guide .inline-action { align-self: flex-start; }
+.library-facts { display: flex; flex-direction: column; gap: .26rem; background: var(--subtle); border-radius: .6rem; padding: .88rem 1rem; font-size: .9rem; }
+.library-facts code { white-space: normal; overflow-wrap: anywhere; }
+.library-empty { font-size: .9rem; color: var(--muted); margin: 1.2rem 0; }
+@media (max-width: 735px) {
+  .toolbar:has(#add-connection:not([hidden])) { row-gap: .5rem; }
+  .toolbar-actions { gap: .46rem; }
+  .toolbar-actions .btn { padding-inline: .62rem; }
+}
+@media (max-width: 550px) {
+  #setup-body .connection-library { --lib-edge: 1rem; }
+  .library-grid { grid-template-columns: minmax(0,1fr); }
+  .library-search { gap: .4rem; margin-block: .75rem; }
+  .library-input input[type=search] { font-size: 1rem; }
+  .library-search .btn { padding-inline: .62rem; font-size: .82rem; }
+  .library-filters { gap: .42rem; justify-content: space-between; }
+  .library-filter { font-size: .83rem; padding: .38rem 0 .65rem; }
+  .library-footer { font-size: .74rem; }
+  .toolbar-actions:has(#add-connection:not([hidden])) { order: 4; width: 100%; padding-top: .16rem; }
+  .toolbar-actions:has(#add-connection:not([hidden])) .btn { flex-grow: 1; }
+}
+@media (max-width: 370px) {
+  #setup-body .connection-library { --lib-edge: .7rem; }
+  .library-filter { font-size: .765rem; }
+  .library-input .glyph, .toolbar-actions .glyph { display: none; }
+  .library-input input[type=search] { padding-inline: .46rem; }
+}
+@media (max-height: 570px) {
+  .library-footer { display: none; }
+  .library-search { margin-block: .4rem; }
+}

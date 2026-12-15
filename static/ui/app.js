@@ -1,5 +1,6 @@
 import { openEvents } from './events.js';
 import { openBuilder } from './api-builder.js';
+import { openGallery } from './library.js';
 import { openDirectory } from './directories.js';
 import { openPortable } from './portable.js';
 import { openExtension } from './extensions.js';
@@ -2644,10 +2645,12 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
     }
   }
 
+  byId('add-connection').addEventListener('click', () => openGallery(ui));
   byId('event-inboxes').addEventListener('click', () => openEvents(ui));
   byId('api-builder').addEventListener('click', () => openBuilder(ui));
   byId('transfer-setup').addEventListener('click', () => openPortable(ui));
   function renderOverview() {
+    byId('add-connection').hidden = isPreview || !state.ownerToken || !state.hitch?.connection_library;
     const flagged = state.hitch?.events?.pending || 0;
     byId('event-inboxes').textContent = 'Event inboxes' + (flagged ? ' · ' + flagged + ' flagged' : '');
     byId('overview-setup').hidden = byId('transfer-setup').hidden = isPreview || !state.ownerToken || !state.hitch?.configurable;
@@ -2677,6 +2680,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
   function updateFind() {
     const query = findInput.value.trim().toLowerCase();
     const choices = Object.entries(TAB_MAP).map(([key, tab]) => [byId(tab.btnId).innerText, () => setTab(key)]);
+    if (!byId('add-connection').hidden) choices.push(['Add connection', () => openGallery(ui)]);
     for (const a of isPreview ? state.previewAccounts : state.accounts) {
       choices.push([a.label + ' · ' + a.identity, () => revealEntry('accounts', 'accountId', a.id)]);
     }
@@ -2780,7 +2784,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
 
   const ui = {
     state, isPreview, actionButton, ownerCall, refreshOwnerData, askConfirm, showNotice,
-    revealEntry, setTab, openAccount:openConnectAccountDialog, openClientImport:() => openClientImport(ui),
+    revealEntry, setTab, openAccount:openConnectAccountDialog, openClientImport:text => openClientImport(ui, text),
     openLibrary:(initial) => openExtension(ui, initial), openDirectory:(kind, query) => openDirectory(ui, kind, query), ...setupDialog()
   };
 

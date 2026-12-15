@@ -45,6 +45,13 @@ const icons = {
   laptop: 'M4 17V5h16v12M2 18h20l-2 2H4z',
   server: 'M4 4h16v6H4zM4 14h16v6H4zM7 7h1m-1 10h1',
   approved: 'M4 12l5 5L20 6',
+  browser: 'M3 4h18v16H3zM3 9h18M6 6.5h.2m2.8 0h.2M9 14l2 2 4-4',
+  cloud: 'M7 18h11a4 4 0 0 0 .2-8 6.5 6.5 0 0 0-12.6-.6A4.45 4.45 0 0 0 7 18Z',
+  import: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  link: 'M9 14a5 5 0 0 1 1-6l4-4a5 5 0 0 1 7 7l-3 3m-3-4a5 5 0 0 1-1 6l-4 4a5 5 0 0 1-7-7l3-3',
+  code: 'M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
+  adjust: 'M3 7h6m4 0h8M3 17h10m4 0h4M13 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+  note: 'M5 3h9l5 5v13H5zM14 3v5h5M9 12h6m-6 4h6',
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 11v5m0-9v.5'
 };
 

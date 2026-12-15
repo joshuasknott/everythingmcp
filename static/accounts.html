@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/ui/app.css">
   <link rel="stylesheet" href="/ui/source-accounts.css">
   <link rel="stylesheet" href="/ui/api-builder.css">
+  <link rel="stylesheet" href="/ui/library.css">
   <script src="/ui/app.js" type="module"></script>
 </head>
 <body class="settings is-locked">
@@ -45,7 +46,10 @@
         <span aria-live="polite">Copy</span>
       </button>
     </div>
-    <button id="open-connect-ai" type="button" class="btn btn-secondary btn-sm" data-icon="plug">Connect app</button>
+    <div class="toolbar-actions">
+      <button id="open-connect-ai" type="button" class="btn btn-secondary btn-sm" data-icon="plug">Connect app</button>
+      <button id="add-connection" type="button" class="btn btn-primary btn-sm" data-icon="add" hidden>Add connection</button>
+    </div>
   </header>
 
   <main id="main-content" class="app-shell" tabindex="-1">
