@@ -1,4 +1,4 @@
-import { el, formField } from './dom.js';
+import { el, formField, setBusy } from './dom.js';
 
 function base(provider, values) {
   if (provider.kind === 'openai') return 'https://api.openai.com/v1';
@@ -82,4 +82,99 @@ export function apiReview(provider, config, checking, add) {
     nodes.push(el('p', 'This profile starts private. Choose apps in App access. Model APIs cannot use shared tools.', 'field-hint'));
   }
   return nodes;
+}
+
+function cardUrl(config) {
+  return new URL(config.rpc_url).origin + '/.well-known/agent-card.json';
+}
+
+export function remoteReview(config, checking, add) {
+  add('Public agent card', cardUrl(config));
+  if (checking) return [el('p', 'Hitch retrieves the public card without credentials. No task is sent.', 'field-hint')];
+  add('Task endpoint', config.rpc_url);
+  add('A2A version', config.protocol);
+  add('Bearer token', config.api_key ? 'Supplied' : 'None');
+  return [
+    el('p', 'The remote agent can use its own permissions, services and paid models. Only share this profile with apps you trust to request that work.', 'alert-warning'),
+    el('p', 'Each task starts a fresh conversation. Hitch checks the public card before sending a prompt or token. Shared tools stay disconnected.', 'field-hint')
+  ];
+}
+
+export function remoteFields(form, ui, submit, key, timeout) {
+  const endpoint = el('input');
+  Object.assign(endpoint, {type:'url', required:true, placeholder:'https://agent.example.com/rpc',
+    autocomplete:'off', spellcheck:false, maxLength:512, pattern:'https://[^@?#%\\\\]+'});
+  const version = el('select');
+  for (const id of ['1.0', '0.3']) version.add(new Option(id, id));
+  key.required = false;
+  const read = () => ({kind:'a2a', rpc_url:endpoint.value.trim(), protocol:version.value,
+    api_key:key.value.trim(), timeout:timeout.valueAsNumber});
+  const check = el('button', 'Check agent card', 'btn btn-secondary btn-sm');
+  check.type = 'button';
+  const bar = el('div', undefined, 'row-wrap');
+  bar.append(check, el('span', 'Find a supported endpoint without sharing your token.', 'field-hint'));
+  const info = el('div', undefined, 'stack agent-discovery');
+  const status = el('p');
+  status.setAttribute('role', 'status');
+  const choices = el('div', undefined, 'stack');
+  info.append(bar, status, choices);
+  let revision = 0;
+  function invalidate() {
+    revision++;
+    choices.replaceChildren();
+    if (status.textContent) {
+      status.className = 'field-hint';
+      status.textContent = 'Settings changed. Check the agent card again.';
+    }
+  }
+  for (const field of [endpoint, version, key, timeout]) field.addEventListener('input', invalidate);
+  check.addEventListener('click', async () => {
+    if (!endpoint.reportValidity() || !timeout.reportValidity()) return;
+    const draft = revision;
+    const profile = read();
+    let done;
+    try {
+      const confirmed = await ui.askConfirm({title:'Check the public agent card?',
+        bodyNodes:[el('p', cardUrl(profile)), el('p', 'Hitch checks the advertised service without sending a task or token.', 'field-hint')],
+        confirmText:'Run check'});
+      if (!confirmed || !check.isConnected || draft !== revision) return;
+      done = setBusy(check, true, 'Checking…');
+      submit.disabled = true;
+      choices.replaceChildren();
+      const result = await ui.ownerCall('discover_agent', {profile, confirm:true});
+      if (draft !== revision || !check.isConnected) return;
+      status.className = result.ok ? 'alert-success' : 'alert-warning';
+      status.textContent = result.message;
+      for (const option of result.interfaces || []) {
+        const row = el('div', undefined, 'row-wrap');
+        const choose = el('button', 'Use A2A ' + option.protocol, 'btn btn-secondary btn-sm');
+        choose.type = 'button';
+        choose.addEventListener('click', () => {
+          endpoint.value = option.rpc_url;
+          version.value = option.protocol;
+          invalidate();
+          check.focus();
+        });
+        row.append(el('code', option.rpc_url), choose);
+        choices.append(row);
+      }
+    } catch (error) {
+      if (draft === revision && check.isConnected) {
+        status.className = 'alert-error';
+        status.textContent = error.message || 'Could not check the card.';
+      }
+    } finally {
+      if (done && check.isConnected) {
+        done();
+        submit.disabled = false;
+        if (draft === revision) info.scrollIntoView({block:'nearest'});
+      }
+    }
+  });
+  form.append(formField('Task endpoint', endpoint, 'Start with the public HTTPS origin or enter the exact JSON-RPC URL.'),
+    formField('A2A version', version), info,
+    formField('Bearer token', key, 'Optional. Use a dedicated token for this agent.'),
+    formField('Timeout in seconds', timeout),
+    el('p', 'Hitch can stop waiting and request cancellation. Work already started on the remote service may still finish.', 'field-hint'));
+  return read;
 }

@@ -85,8 +85,10 @@ function probeMessage(role, {kind, port, endpoint}) {
   if (kind === 'acp') return 'This starts the local agent with its configured permissions and opens a session to check sign-in and advertised models. No prompt is sent.';
   if (kind === 'local_chat') return 'Request ' + localEndpoint(port, '/models') +
     ' with the saved local key if supplied. Confirm you trust the service on this port. No prompt is sent.';
-  if (role === 'agent' && endpoint) return 'Contact ' + endpoint + ' with the configured credential if supplied. Hitch checks ' +
-    (kind === 'a2a' ? 'the agent card.' : 'the model catalogue.') + ' No prompt is sent.';
+  if (kind === 'a2a' && endpoint) return 'Check the public agent card at ' + new URL(endpoint).origin +
+    '/.well-known/agent-card.json against the saved task endpoint. No token or task is sent.';
+  if (role === 'agent' && endpoint) return 'Check the model catalogue for ' + endpoint +
+    ' with the configured credential if supplied. No prompt is sent.';
   if (role === 'agent') return 'Contact the provider with the stored API key and check its model list. No text generation is requested.';
   if (kind === 'local') return 'Check that the executable is available. Hitch will not run it.';
   if (kind === 'http') return 'Contact the server with its configured credential and compare its tool definitions with the saved list.';
@@ -171,6 +173,7 @@ function renderAgent(ui, agent) {
   if (limits?.monthly_tasks != null) add('Monthly tasks', limits.monthly_tasks || 'Paused');
   if (agent.kind === 'local_chat') add('Server', localEndpoint(agent.port) || 'Address unavailable');
   if (agent.endpoint) add('Endpoint', agent.endpoint);
+  if (agent.kind === 'a2a') add('A2A version', agent.protocol);
   if (agent.timeout) add('Timeout', agent.timeout + ' seconds');
   if (agent.max_output_tokens) add('Output limit', agent.max_output_tokens + ' tokens per request');
   if (agent.supports_tools) {

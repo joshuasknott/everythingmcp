@@ -261,7 +261,8 @@ class ProviderFixture(unittest.TestCase):
         self.assertEqual(sum(q.method == 'POST' for q in self.calls), 3)
 
     def test_profile_validation_and_metadata(self):
-        self.assertEqual(set(PROVIDERS) - {'ollama', 'vllm', 'lm_studio'}, set(budgets.APIS) - {'openai', 'anthropic'})
+        self.assertEqual(set(PROVIDERS) - {'ollama', 'vllm', 'lm_studio', 'a2a'},
+                         set(budgets.APIS) - {'openai', 'anthropic'})
         for base in ('http://host.example/v1', 'https://user:pass@host.example', 'https://127.0.0.1',
                      'https://localhost', 'https://0177.1', 'https://[::1]:8000', 'https://localhost.local',
                      'https://example.com:0', 'https://example.com:22', 'https://example.com/%2e',

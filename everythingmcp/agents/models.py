@@ -4,6 +4,7 @@ from urllib.parse import quote
 
 import httpx
 
+from .a2a import delegate
 from .catalogue import check
 from .endpoints import PROVIDERS
 from .inference import inference
@@ -90,6 +91,8 @@ async def _local_chat(profile, prompt, emit, cancel):
 async def _call(profile, prompt, emit, cancel):
     if profile['kind'] == 'local_chat':
         return await _local_chat(profile, prompt, emit, cancel)
+    if profile['kind'] == 'a2a':
+        return await delegate(profile, prompt, emit, cancel)
     if profile['kind'] in PROVIDERS:
         return await inference(profile, prompt, emit, cancel)
     openai = profile['kind'] == 'openai'
@@ -154,4 +157,6 @@ def model_call(profile, prompt, emit, cancel):
             raise AgentError('Provider connection failed. Check service health and usage before retrying.') from None
         raise AgentError('Unexpected provider response') from None
     except TimeoutError:
+        if profile['kind'] == 'a2a':
+            raise AgentError('Timed out waiting for A2A. Check the remote agent before retrying.') from None
         raise AgentError('Model request timed out. Check provider usage before retrying.') from None

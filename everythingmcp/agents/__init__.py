@@ -53,7 +53,7 @@ def run_agent(profile, prompt, *, emit, cancel, mcp_servers=()):
         result = docker_call(profile, prompt, emit, cancel)
     else:
         if mcp_servers:
-            raise AgentError('This model API profile does not accept delegated MCP tools')
+            raise AgentError('This profile does not accept delegated MCP tools')
         result = model_call(profile, prompt, emit, cancel)
     if cancel.is_set():
         raise AgentCancelled('Agent turn cancelled')

@@ -10,6 +10,8 @@ def _entry(kind, name, endpoint, guide, **extras):
 
 # Templates are also shown on the trusted owner screen before sending credentials.
 PROVIDERS = {p['kind']: p for p in (
+    _entry('a2a', 'Remote agent · A2A', '{rpc_url}',
+           'Use an Agent2Agent JSON-RPC service with a public agent card. Enter its HTTPS address, then check the card to confirm the task endpoint.'),
     _entry('compatible', 'OpenAI-compatible API', '{base_url}',
            'Use a trusted public HTTPS API base including its version path. This server receives the key and prompts. It must support listing models and text chat.'),
     _entry('gemini', 'Google Gemini', 'https://generativelanguage.googleapis.com/v1beta',
@@ -46,7 +48,7 @@ PROVIDERS = {p['kind']: p for p in (
     _entry('vllm', 'vLLM', 'http://127.0.0.1:{port}/v1',
            'Use an already running vLLM server on this computer. The served model needs a chat template.', port=8000),
 )}
-PAID_APIS = tuple(k for k, v in PROVIDERS.items() if 'port' not in v)
+PAID_APIS = tuple(k for k, v in PROVIDERS.items() if 'port' not in v and k != 'a2a')
 
 # Do not permit escaped delimiters, user info, private routes, or numeric hosts.
 _LABEL = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'

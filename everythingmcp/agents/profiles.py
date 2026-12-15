@@ -59,11 +59,13 @@ def validate_profile(profile, *, discovering=False):
         fields.add('port')
     if provider:
         fields.update(endpoints.extra_fields(kind))
+    if kind == 'a2a':
+        fields = {'rpc_url', 'protocol', 'api_key'}
     if set(profile) - fields - {'kind', 'model', 'models', 'timeout'}:
         raise ValueError('Unexpected fields for this agent profile')
     model = profile.get('model', '')
     models = profile.get('models', [])
-    can_omit_model = acp or kind == 'docker_acp' or discovering
+    can_omit_model = acp or kind in ('docker_acp', 'a2a') or discovering
     if (not isinstance(models, list) or len(models) > 100 or any(not valid_id(m) for m in models)
             or not (valid_id(model) or can_omit_model and model == '' and not models)):
         raise ValueError('Choose a default model and up to 100 allowed model IDs')
@@ -95,7 +97,14 @@ def validate_profile(profile, *, discovering=False):
             raise ValueError('Use an advertised authentication method ID')
         result.update(command=command, args=args.copy(), env=env.copy(), cwd=cwd, home=home, auth_method=method)
     else:
-        if provider:
+        if kind == 'a2a':
+            if result['models']:
+                raise ValueError('A2A agents choose their own model')
+            protocol = profile.get('protocol', '1.0')
+            if protocol not in ('1.0', '0.3'):
+                raise ValueError('Choose a supported A2A JSON-RPC version')
+            result.update(rpc_url=endpoints.public_url(profile.get('rpc_url')), protocol=protocol)
+        elif provider:
             result.update(endpoints.settings(profile))
             if any(not endpoints.model_id(kind, m) for m in result['models']):
                 raise ValueError('Use exact model IDs supported by this provider')
@@ -104,18 +113,20 @@ def validate_profile(profile, *, discovering=False):
         if kind == 'local_chat':
             result['port'] = _integer(profile.get('port', 8080), 1024, 65535, 'local server port')
         key = profile.get('api_key', '')
-        if (not isinstance(key, str) or (not local and not key) or not re.fullmatch(r'[!-~]{0,4096}', key)
+        if (not isinstance(key, str) or (not local and kind != 'a2a' and not key) or not re.fullmatch(r'[!-~]{0,4096}', key)
                 or key.startswith(('emcp_', 'hitch_', 'hbridge_'))):
             raise ValueError('Use a separate provider API key')
         if key and any(key == m or len(key) >= 8 and key in m for m in result['models']):
             raise ValueError('Do not use a provider credential as a model ID')
-        cap = _integer(profile.get('max_output_tokens', 2048), 16, 64000, 'maximum output tokens')
-        result.update(api_key=key, max_output_tokens=cap)
+        result['api_key'] = key
+        if kind != 'a2a':
+            result['max_output_tokens'] = _integer(profile.get('max_output_tokens', 2048), 16, 64000,
+                                                   'maximum output tokens')
     return result
 
 
 def public_profile(profile):
     """Project only non-sensitive capability fields, never profile paths or arguments."""
-    public = {k: profile[k] for k in ('kind', 'model', 'models', 'timeout', 'max_output_tokens')
+    public = {k: profile[k] for k in ('kind', 'model', 'models', 'timeout', 'max_output_tokens', 'protocol')
               if k in profile}
     return {**public, 'supports_tools': profile['kind'] == 'acp'}

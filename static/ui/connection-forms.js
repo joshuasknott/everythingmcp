@@ -1,5 +1,5 @@
 import { el, makeIcon, formField, setBusy, glyph, sourceLink } from './dom.js';
-import { apiFields, apiReview } from './provider-fields.js';
+import { apiFields, apiReview, remoteFields, remoteReview } from './provider-fields.js';
 
 const agentTypes = {
   codex: {title: 'Codex', kind: 'acp', program: 'codex-acp', icon: 'codex',
@@ -339,6 +339,7 @@ function agentSettings(form, preset, ui, submit, detected, initial = {}) {
   const model = textInput({required: !viaAcp, placeholder: viaAcp ? 'Agent default' : 'Exact model ID', maxLength: 256});
   const extras = textInput({placeholder: 'Separate model IDs with commas', maxLength: 25600});
   const timeout = numeric(initial.timeout ?? 180, 1, 3600);
+  if (preset.kind === 'a2a') return remoteFields(form, ui, submit, key, timeout);
   const launch = el('div', undefined, 'stack');
   if (localModel) {
     const port = numeric(8080, 1024, 65535);
@@ -553,13 +554,14 @@ function review(label, config, isAgent, checking = false, provider) {
     add('URL', config.url);
     add('Credential', config.oauth ? 'Browser sign-in' : config.token ? 'Bearer token supplied' : 'None');
   }
-  if (isAgent && !checking) {
+  if (isAgent && !checking && config.kind !== 'a2a') {
     add('Default model', config.model || 'Agent default');
     add('Models allowed', config.models.map(id => /[",]/.test(id) ? JSON.stringify(id) : id).join(', '));
     add('Output token cap', config.max_output_tokens);
   }
   add('Timeout', (checking ? Math.min(config.timeout, 30) : config.timeout ?? 60) + ' seconds');
   const nodes = [details];
+  if (isAgent && config.kind === 'a2a') return [...nodes, ...remoteReview(config, checking, add)];
   if (provider && !localModel && !['acp', 'docker_acp'].includes(config.kind)) {
     return [...nodes, ...apiReview(provider, config, checking, add)];
   }
