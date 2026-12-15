@@ -6,7 +6,7 @@ Connect an app to one local MCP endpoint. Ask Codex to find reports across three
 
 Hitch runs in the background. Open its small management window to connect accounts, register agents and tools, review permissions or diagnose a failure. Close it afterwards. The existing Unified inbox is still available for inspecting a grant.
 
-[Watch a 45-second walkthrough](marketing/assets/demo.mp4) · [Get a desktop build](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) · [Read the verification report](TEST-RESULTS.md)
+[Try Hitch](https://withhitch.vercel.app/) · [Setup guide](https://withhitch.vercel.app/docs/) · [Watch the 45-second walkthrough](marketing/assets/demo.mp4) · [Get a desktop build](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) · [Verification report](TEST-RESULTS.md)
 
 ## Try it safely
 

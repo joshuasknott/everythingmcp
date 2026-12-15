@@ -59,6 +59,26 @@ class MarketingBrowser(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.errors, [], "The marketing demo should work entirely on this origin")
 
+    def test_hitch_addresses_and_missing_page_recovery(self):
+        site = 'https://withhitch.vercel.app'
+        root = Path(__file__).resolve().parents[1] / 'marketing'
+        config = json.loads((root / 'vercel.json').read_text(encoding='utf-8'))
+        redirect, = config['redirects']
+        self.assertEqual(redirect['has'], [{'type': 'host', 'value': 'everythingmcp.vercel.app'}])
+        self.assertTrue(redirect['permanent'])
+        self.assertEqual(redirect['destination'], site + '/:path*')
+        self.assertIn(site + '/sitemap.xml', (root / 'robots.txt').read_text())
+        for width, route, link in ((320, '/docs/', 'Setup guide'), (1400, '/', 'Go to Hitch')):
+            self.page.set_viewport_size({'width': width, 'height': 800})
+            self.page.goto(self.url + '/404.html')
+            expect(self.page.get_by_role('heading', level=1)).to_contain_text('find that page')
+            self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+            self.page.get_by_role('link', name=link, exact=True).click()
+            expect(self.page).to_have_url(self.url + route)
+            expect(self.page.locator('link[rel="canonical"]')).to_have_attribute('href', site + route)
+            expect(self.page.locator('meta[property="og:url"]')).to_have_attribute('content', site + route)
+            self.assertIn('<loc>' + site + route + '</loc>', (root / 'sitemap.xml').read_text())
+
     def test_switch_apps_and_grants(self):
         page = self.page
         page.goto(self.url)

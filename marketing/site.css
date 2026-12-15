@@ -43,6 +43,11 @@ summary::-webkit-details-marker { display: none; }
 :disabled { opacity: .7; cursor: not-allowed; }
 ::selection { color: #10153e; background: #cbd6ff; }
 .shell { width: min(calc(100% - 2 * var(--inset)), 76rem); margin-inline: auto; }
+.missing-page { padding-block: clamp(3rem, 15vh, 10rem); max-width: 42rem; text-align: center; }
+.missing-page > strong { color: var(--blue); font-variant-numeric: tabular-nums; }
+.missing-page h1 { margin-block: .3em; }
+.missing-page p { max-width: 40ch; margin: 0 auto 1.6rem; color: var(--muted); font-size: 1.1rem; }
+.missing-page .hero-actions { justify-content: center; }
 .sr-only, .skip:not(:focus) {
   position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
