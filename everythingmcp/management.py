@@ -28,11 +28,11 @@ def snapshot(runtime):
             policy = json.loads(row['policy'])
             if row['id'] in profiles:
                 profiles[row['id']]['limits'] = {k:policy[k] for k in ('route','tier','monthly_tasks')}
-        # Only the owner needs the local endpoint for a probe confirmation.
+        # Only the owner needs the endpoint for a probe confirmation.
         # This must not become part of the shared model catalogue.
         for identity, agent in profiles.items():
-            if agent['kind'] == 'local_chat':
-                agent['port'] = registry.profile(runtime.store, db, identity)['port']
+            if agent['kind'] in agents.OWNER_ENDPOINTS:
+                agent.update(agents.owner_endpoint(registry.profile(runtime.store, db, identity)))
     if not hasattr(runtime, 'installed'):
         runtime.installed = {} if runtime.store.demo else clients.installed_agents()
     return dict(enabled=True, configurable=not runtime.store.demo, installed=runtime.installed,
@@ -102,8 +102,8 @@ def manage(runtime, operation, data, admin):
         # Probe the proposed launch settings without applying any model choice.
         # In particular, an obsolete typed ID must not block rediscovery.
         profile = data.get('profile')
-        if not isinstance(profile, dict) or profile.get('kind') not in ('acp', 'docker_acp', 'local_chat'):
-            raise ValueError('Choose an ACP agent or a local server to check its available models')
+        if not isinstance(profile, dict) or profile.get('kind') not in agents.DISCOVERABLE:
+            raise ValueError('Choose a provider that supports discovery')
         config = agents.validate_profile({**profile, 'model': '', 'models': []}, discovering=True)
         result = agents.probe_profile(config)
         # The adapter catches reflected secrets in replies. Also withhold a

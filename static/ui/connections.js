@@ -79,12 +79,14 @@ function sharingState(ui, section, id) {
   return wrap;
 }
 
-function probeMessage(role, {kind, port}) {
+function probeMessage(role, {kind, port, endpoint}) {
   if (kind === 'docker_acp') return 'Start the configured image in a new offline container to check models. Hitch sends no prompt and removes the container afterwards.';
   if (kind === 'demo') return 'Check this example without contacting any services.';
   if (kind === 'acp') return 'This starts the local agent with its configured permissions and opens a session to check sign-in and advertised models. No prompt is sent.';
   if (kind === 'local_chat') return 'Request ' + localEndpoint(port, '/models') +
     ' with the saved local key if supplied. Confirm you trust the service on this port. No prompt is sent.';
+  if (role === 'agent' && endpoint) return 'Contact ' + endpoint + ' with the configured credential if supplied. Hitch checks ' +
+    (kind === 'a2a' ? 'the agent card.' : 'the model catalogue.') + ' No prompt is sent.';
   if (role === 'agent') return 'Contact the provider with the stored API key and check its model list. No text generation is requested.';
   if (kind === 'local') return 'Check that the executable is available. Hitch will not run it.';
   if (kind === 'http') return 'Contact the server with its configured credential and compare its tool definitions with the saved list.';
@@ -154,7 +156,8 @@ function renderAgent(ui, agent) {
   const card = el('article', undefined, 'connection');
   card.dataset.agentId = agent.id;
   const head = el('div', undefined, 'connection-head');
-  head.append(titleBlock(agent.label, types[agent.kind] || agent.kind, agentIcon(agent)), actionsFor(ui, agent, 'agent'));
+  const provider = ui.state.hitch?.providers?.find(p => p.kind === agent.kind);
+  head.append(titleBlock(agent.label, types[agent.kind] || provider?.name || agent.kind, agentIcon(agent)), actionsFor(ui, agent, 'agent'));
   const description = el('dl', undefined, 'agent-spec');
   function add(title, value) {
     const pair = el('div');
@@ -162,11 +165,12 @@ function renderAgent(ui, agent) {
     description.append(pair);
   }
   const defaults = agent.model || (['acp','docker_acp'].includes(agent.kind) ? 'Agent default' : 'Provider default');
-  add('Default model', defaults);
+  if (agent.kind !== 'a2a') add('Default model', defaults);
   const limits = agent.limits;
   if (limits?.route) add('Route', limits.route + ' · ' + limits.tier);
   if (limits?.monthly_tasks != null) add('Monthly tasks', limits.monthly_tasks || 'Paused');
   if (agent.kind === 'local_chat') add('Server', localEndpoint(agent.port) || 'Address unavailable');
+  if (agent.endpoint) add('Endpoint', agent.endpoint);
   if (agent.timeout) add('Timeout', agent.timeout + ' seconds');
   if (agent.max_output_tokens) add('Output limit', agent.max_output_tokens + ' tokens per request');
   if (agent.supports_tools) {

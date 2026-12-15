@@ -582,7 +582,7 @@ function review(label, config, isAgent, checking = false) {
   return nodes;
 }
 
-export function connectionForm(ui, role) {
+export function connectionForm(ui, role, preset = '') {
   const {state, ownerCall, askConfirm, refreshOwnerData, showNotice, closeSetup} = ui;
   const agent = role === 'agent';
   const types = agent ? agentTypes : toolTypes;
@@ -592,6 +592,7 @@ export function connectionForm(ui, role) {
     const title = agent && entry.program ? entry.title + ' via ACP' : entry.title;
     picker.add(new Option(title, name));
   }
+  if (Object.hasOwn(types, preset)) picker.value = preset;
   const label = textInput({required:true, placeholder:agent ? 'e.g. Work reviewer' : 'e.g. Test browser', maxLength:80});
   const nameField = formField('Connection name', label, 'Choose a name that identifies this account or profile in your app.');
   const fields = el('div', undefined, 'stack');

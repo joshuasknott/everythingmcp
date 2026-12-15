@@ -7,8 +7,19 @@ from .docker_acp import docker_call
 from .models import model_call
 from .profiles import AgentCancelled, AgentError, CATALOG, public_profile, validate_profile
 
-__all__ = ['AgentCancelled', 'AgentError', 'CATALOG', 'public_profile', 'validate_profile',
+__all__ = ['AgentCancelled', 'AgentError', 'CATALOG', 'DISCOVERABLE', 'OWNER_ENDPOINTS',
+           'owner_endpoint', 'public_profile', 'validate_profile',
            'run_agent', 'probe_profile']
+
+DISCOVERABLE = ('acp', 'docker_acp', 'local_chat', *(p['kind'] for p in CATALOG if p.get('discovery')))
+OWNER_ENDPOINTS = ('local_chat', *(p['kind'] for p in CATALOG if p.get('endpoint')))
+
+
+def owner_endpoint(profile):
+    """Owner-only probe confirmation details, kept out of grant catalogues."""
+    if profile['kind'] == 'local_chat':
+        return {'port': profile['port']}
+    return {}
 
 
 def _check_output(result, profile, servers):
