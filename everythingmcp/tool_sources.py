@@ -97,7 +97,9 @@ def _check_secrets(config, result):
     raw = encode(result)
     if len(raw.encode()) > 512_000:
         raise ToolError('Tool response too large. Narrow the request.')
-    values = [config.get('token', ''), *config.get('env', {}).values()]
+    values = [config.get('token', ''), *config.get('env', {}).values(),
+              config.get('oauth', {}).get('refresh_token',''), config.get('oauth', {}).get('client_secret',''),
+              *getattr(config.get('auth'),'used',())]
     if any(len(v) >= 8 and encode(v)[1:-1] in raw for v in values):
         raise ToolError('The tool returned a configured credential or private environment value')
     return result
@@ -140,9 +142,15 @@ def _local(config, arguments, cancel):
 @asynccontextmanager
 async def _transport(config):
     if config['kind'] == 'http':
-        headers = {'Authorization': 'Bearer ' + config['token']} if config.get('token') else {}
-        async with httpx.AsyncClient(headers=headers, trust_env=False, follow_redirects=False,
-                                     timeout=config['timeout']) as client:
+        headers = {'Authorization': 'Bearer ' + config['token']} if config.get('token') and not config.get('auth') else {}
+        # The SDK can follow same-origin redirects even with follow_redirects
+        # off. An OAuth bearer belongs only to the reviewed resource.
+        async def reviewed_endpoint(response):
+            if response.has_redirect_location:
+                raise ToolError('Tool endpoint redirected. Review the final URL and sign in there.')
+        hooks = {'response':[reviewed_endpoint]} if config.get('oauth') else {}
+        async with httpx.AsyncClient(headers=headers, auth=config.get('auth'), trust_env=False, follow_redirects=False,
+                                     timeout=config['timeout'], event_hooks=hooks) as client:
             async with streamable_http_client(config['url'], http_client=client) as (reader, writer, _):
                 yield reader, writer
     else:
@@ -209,6 +217,7 @@ async def _perform(client, tool, arguments, emit, cancelled):
 class _TurnSession:
     """One MCP transport per agent task and source. No implicit reconnect."""
     def __init__(self,config,parent_cancel):
+        self.config = config
         self.stop, self.ended = Event(), Event()
         self.releasing = False
         self.parent_cancel = parent_cancel
@@ -254,6 +263,7 @@ class _TurnSession:
                         continue
                     try:
                         result=await _perform(client,tool,arguments,emit,lambda: self.is_set() or cancel.is_set())
+                        _check_secrets(config,result)
                     except ToolError as exc:
                         # Hand over the safe message, never a traceback into
                         # this live coroutine. Callers can clear traceback frames.
@@ -279,6 +289,8 @@ class _TurnSession:
                 self.stop.set()
                 raise ToolError('MCP call cancelled or timed out. Check the tool before retrying.')
             if self.is_set() and not reply.done():
+                if error := getattr(self.config.get('auth'),'error',''):
+                    raise ToolError(error)
                 raise ToolError('The agent’s tool session closed. No call was retried.')
             self.ended.wait(.05)
         if cancel.is_set():
@@ -345,6 +357,8 @@ def _mcp(config, tool=None, arguments=None, emit=None, cancel=None):
     try:
         return asyncio.run(_bounded(config, tool, arguments, emit, cancel or Event()))
     except Exception as exc:
+        if error := getattr(config.get('auth'),'error',''):
+            raise ToolError(error) from None
         raise _safe_error(exc) or ToolError(
             'MCP connection failed. Check the command or endpoint, sign-in and transport.') from None
 

@@ -187,6 +187,17 @@ function renderSource(ui, source) {
   const caption = (types[source.kind] || source.kind) + ' · ' + count + (count === 1 ? ' tool' : ' tools');
   head.append(titleBlock(source.label, caption, glyph(source.kind === 'local' ? 'laptop' : 'server')), actionsFor(ui, source, 'source'));
   card.append(head);
+  const login = ui.state.hitch.tool_signins?.[source.id];
+  if (login) {
+    const summary = el('details', undefined, 'accordion-details');
+    const renewal = login.renewable ? 'Automatic renewal' : 'No refresh token';
+    const body = el('div', undefined, 'stack');
+    body.append(el('p',login.issuer),el('p','Scopes · ' + (login.scope || 'Provider defaults')));
+    if (login.expires) body.append(el('p','Current token expires ' + new Date(login.expires*1000).toLocaleString(), 'field-hint'));
+    body.append(el('p','Use a new source for a different account or more permissions. To disconnect, remove this source and revoke access at the provider.', 'field-hint'));
+    summary.append(el('summary', 'OAuth · ' + renewal),body);
+    card.append(summary);
+  }
   for (const tool of source.tools) {
     const row = el('div', undefined, 'tool-entry');
     row.dataset.toolId = tool.id;

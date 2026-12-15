@@ -2,10 +2,11 @@
 import hmac
 import json
 
-from . import agents, clients, registry, samples, tool_sources
+from . import agents, clients, registry, samples, tool_login, tool_oauth, tool_sources
 
 
 OPERATIONS = {
+    *tool_login.OPERATIONS,
     'add_agent', 'probe_agent', 'remove_agent', 'add_source', 'probe_source', 'remove_source',
     'set_access', 'demo_setup', 'task_decision', 'discover_agent',
     'agent_budget', 'set_agent_budget',
@@ -17,6 +18,12 @@ def snapshot(runtime):
         return dict(enabled=False, configurable=False, agents=[], tools=[], tasks=[])
     with runtime.store.db() as db:
         profiles, tools = registry.catalog(db)
+        signins = {}
+        for source in {tool['source_id'] for tool in tools.values() if tool['kind'] == 'http'}:
+            auth = registry.profile(runtime.store, db, source).get('oauth')
+            if auth:
+                signins[source] = dict(issuer=auth['issuer'], scope=auth['scope'], expires=auth['expires'],
+                                       renewable=bool(auth['refresh_token']))
         for row in db.execute('SELECT id,policy FROM hitch_limits'):
             policy = json.loads(row['policy'])
             if row['id'] in profiles:
@@ -30,7 +37,7 @@ def snapshot(runtime):
         runtime.installed = {} if runtime.store.demo else clients.installed_agents()
     return dict(enabled=True, configurable=not runtime.store.demo, installed=runtime.installed,
                 agents=list(profiles.values()),
-                tools=list(tools.values()), tasks=runtime.owner_tasks(), providers=agents.CATALOG)
+                tools=list(tools.values()), tool_signins=signins, tasks=runtime.owner_tasks(), providers=agents.CATALOG)
 
 
 def _credentials(value, admin):
@@ -78,7 +85,7 @@ def manage(runtime, operation, data, admin):
         if role == 'agent':
             return agents.probe_profile(config)
         try:
-            result = tool_sources.discover(config)
+            result = tool_sources.discover(tool_oauth.prepare(store, data['id'], config))
         except tool_sources.ToolError as exc:
             return dict(ok=False, message=str(exc))
         matches = {t['signature'] for t in result['tools']} == {t['signature'] for t in public['tools']}
@@ -89,6 +96,8 @@ def manage(runtime, operation, data, admin):
     if store.demo:
         raise ValueError('External connections are disabled in demo mode')
     _credentials(data, admin)
+    if operation in tool_login.OPERATIONS:
+        return tool_login.manager(runtime).manage(operation, data)
     if operation == 'discover_agent':
         # Probe the proposed launch settings without applying any model choice.
         # In particular, an obsolete typed ID must not block rediscovery.

@@ -369,6 +369,8 @@ class Runtime:
                         turn = self.turns.get(row['parent'])
                     if row['parent'] and not turn:
                         raise Denied('Agent turn ended')
+                    from .tool_oauth import prepare
+                    config = prepare(self.store, source, config)
                     result = tool_sources.invoke(config, tools[target], data['arguments'], emit=emit, cancel=cancel, turn=turn)
             elif self.store.demo:
                 result = self._demo(grant, task_id, data, config, cancel)

@@ -399,6 +399,10 @@ function parse(text, description) {
 
 function toolSettings(form, kind) {
   const url = textInput({type:'url', required:true, placeholder:'https://example.org/mcp'});
+  const access = el('select');
+  const client = textInput({maxLength:2048, placeholder:'Automatic when supported'});
+  const secret = textInput({type:'password', maxLength:4096});
+  const scopes = textInput({maxLength:2048, placeholder:'Requested by the provider'});
   const token = textInput({type:'password', maxLength:16384});
   const name = textInput({required: true, maxLength:128});
   const description = textInput({maxLength:8192});
@@ -407,8 +411,26 @@ function toolSettings(form, kind) {
   let command;
   form.append(el('p', toolTypes[kind].guide, 'field-hint'));
   if (kind === 'http') {
+    access.add(new Option('No sign-in or bearer token', 'direct'));
+    access.add(new Option('Sign in with OAuth', 'oauth'));
+    const manual = formField('Bearer token', token, 'Optional. Use a dedicated token for this server.');
+    const options = group('OAuth settings');
+    options.fields.append(
+      formField('Scopes', scopes, 'Optional. Separate names with spaces. Review permissions before you sign in.'),
+      formField('Client ID', client, 'If you have a registered app, enter its ID and use this callback.'),
+      el('span',location.origin + '/tools/oauth/callback','field-hint'),
+      formField('Client secret', secret, 'Only if the registered app requires one. Check the token endpoint before continuing.')
+    );
+    options.box.hidden = true;
+    access.addEventListener('change', () => {
+      const oauth = access.value === 'oauth';
+      manual.hidden = token.disabled = oauth;
+      options.box.hidden = !oauth;
+      if (oauth) token.value = '';
+      else secret.value = '';
+    });
     form.append(formField('Server URL', url, 'HTTPS or local loopback HTTP. Leave credentials, query strings and fragments out of the URL.'),
-      formField('Bearer token', token, 'Optional. Use a dedicated token for this server.'));
+      formField('Server access', access), manual, options.box);
   } else {
     command = executable(form);
     if (kind === 'local') {
@@ -424,7 +446,15 @@ function toolSettings(form, kind) {
   form.append(formField('Timeout in seconds', timeout));
   return () => {
     const settings = {kind, timeout: timeout.valueAsNumber};
-    if (kind === 'http') return {...settings, url:url.value.trim(), token:token.value.trim()};
+    if (kind === 'http') {
+      if (access.value === 'oauth' && secret.value.trim() && !client.value.trim()) {
+        throw new Error('Enter the registered client ID for this secret.');
+      }
+      const auth = access.value === 'oauth'
+        ? {oauth:{client_id:client.value.trim(), secret:secret.value.trim(), scopes:scopes.value.trim()}}
+        : {token:token.value.trim()};
+      return {...settings, url:url.value.trim(), ...auth};
+    }
     if (kind === 'stdio') return {...settings, ...command()};
     return {...settings, ...command(), name:name.value.trim(), description:description.value.trim(), input_schema:parse(schema.value,'the input schema')};
   };
@@ -497,7 +527,7 @@ function review(label, config, isAgent, checking = false) {
     add('Credential', config.api_key ? 'Local API key supplied' : 'None');
   } else if (!isAgent) {
     add('URL', config.url);
-    add('Credential', config.token ? 'Bearer token supplied' : 'None');
+    add('Credential', config.oauth ? 'Browser sign-in' : config.token ? 'Bearer token supplied' : 'None');
   }
   if (isAgent && !checking) {
     add('Default model', config.model || 'Agent default');
@@ -526,7 +556,9 @@ function review(label, config, isAgent, checking = false) {
     return nodes;
   }
   if (isAgent) nodes.push(el('p', 'Tasks may send data to the provider and incur charges. Check spending limits on the account before sharing this profile.', 'alert-warning'));
-  if (config.kind === 'http') nodes.push(el('p', 'Hitch will contact this server now and send the supplied token, if any. Verify the address before connecting.', 'alert-warning'));
+  if (config.kind === 'http') nodes.push(el('p', config.oauth
+    ? 'Hitch will check this server and its advertised sign-in provider. You can review the permissions before signing in.'
+    : 'Hitch will contact this server now and send the supplied token, if any. Verify the address before connecting.', 'alert-warning'));
   nodes.push(el('p', 'You choose which apps can use this connection in App access.', 'field-hint'));
   return nodes;
 }
@@ -640,15 +672,20 @@ export function connectionForm(ui, role) {
     try {
       const payload = picker.value === 'plugin' ? read() : {label:label.value.trim(), [agent ? 'profile' : 'config']:read()};
       if (!payload.label) throw new Error('Enter a connection name.');
+      const login = !agent && picker.value === 'http' && payload.config.oauth;
+      if (!login && payload.config?.oauth) throw new Error('Choose MCP over HTTP to sign in with OAuth.');
       const confirmed = await askConfirm({
         title: agent ? 'Add this agent profile?' : 'Connect this tool source?',
         bodyNodes: review(payload.label, agent ? payload.profile : payload.config, agent),
-        confirmText: agent ? 'Add profile' : 'Connect source'
+        confirmText: agent ? 'Add profile' : login ? 'Check provider' : 'Connect source'
       });
       if (!confirmed || !form.isConnected) return;
       submit.textContent = agent ? 'Saving…' : 'Checking tools…';
-      const result = await ownerCall('add_' + role, {...payload, confirm:true});
-      const count = result.tools?.length || 0;
+      const result = login
+        ? await (await import('./tool-login.js')).signInTool(ui, form, submit, payload)
+        : await ownerCall('add_' + role, {...payload, confirm:true});
+      if (!result) return;
+      const count = result.count ?? result.tools?.length ?? 0;
       if (form.isConnected) closeSetup();
       await refreshOwnerData();
       showNotice(agent ? 'Added ' + payload.label + '. Check the connection, then choose an app in App access.'

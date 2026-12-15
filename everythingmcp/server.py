@@ -731,6 +731,17 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
         except Denied as e: return JSONResponse({'error':str(e)},401)
         except (ValueError,KeyError,TypeError,ProviderError) as e: return JSONResponse({'error':str(e) if isinstance(e,(ProviderError,ValueError)) else 'Invalid request or unavailable item'},400)
         except Exception: return JSONResponse({'error':'Internal operation failed'},500)
+    async def tool_callback(request):
+        from .tool_login import manager
+        from .tool_sources import ToolError
+        try:
+            result=await run_in_threadpool(manager(runtime).finish,request.query_params)
+        except ToolError as exc:
+            result=dict(ok=False,message=str(exc))
+        ok=result['ok']
+        title='Tool connected' if ok else 'Tool sign-in failed'
+        return _status_page(title,'Connected' if ok else 'Check sign-in',title,result['message'],
+                            [('/#tools','Open Tools','btn btn-primary')],ok=ok,status=200 if ok else 400)
     async def callback(request):
         if store.demo:
             return JSONResponse({'error':'Live account connections are disabled in demo mode'},403)
@@ -782,6 +793,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
         Route('/api/owner/{op}',owner_api,methods=['POST']),
         Route('/api/{op}',api,methods=['POST']),
         Route('/oauth/callback/{provider}',callback),
+        Route('/tools/oauth/callback',tool_callback),
         Mount('/ui',app=StaticFiles(directory=STATIC/'ui')),
         *[Route(path,static_file) for path in ('/','/accounts','/preview','/console','/app.js','/style.css')]
     ]
@@ -808,7 +820,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                 key=client_key(request)
                 limiter=None
                 if path=='/register' and request.method=='POST': limiter=register_limiter
-                elif path in ('/authorize','/token','/revoke','/consent'): limiter=oauth_limiter
+                elif path in ('/authorize','/token','/revoke','/consent','/tools/oauth/callback'): limiter=oauth_limiter
                 elif path in ('/mcp','/bridge') or path.startswith('/api/'): limiter=api_limiter
                 allowed,retry=limiter.allow(key) if limiter else (True,0)
                 if not allowed:
