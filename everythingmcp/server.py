@@ -2,7 +2,7 @@ import asyncio, os,json,hmac, pathlib, argparse, getpass, re, sys
 from cryptography.fernet import Fernet, InvalidToken
 from .store import Store,Denied
 from .access import LIMITS
-from . import __version__, clients, events, registry, management, mcp_tools, oauth_apps
+from . import __version__, clients, events, registry, management, mcp_content, mcp_tools, oauth_apps
 from .tasks import Runtime, service_lease
 from contextlib import asynccontextmanager, nullcontext
 from .upstream import load_catalog
@@ -167,12 +167,17 @@ def mcp_response(request,store,grant,body,runtime=None):
                   'is ambiguous, and poll task_status or action_status for results. Show the owner the approval '
                   'link when needed. Never ask for an owner token.')
     if modern and method=='server/discover':
-        result={'supportedVersions':VERSIONS,'capabilities':{'tools':{}},'_meta':{PREFIX+'serverInfo':INFO},'instructions':instructions}
+        result={'supportedVersions':VERSIONS,'capabilities':mcp_content.capabilities(runtime, grant),'_meta':{PREFIX+'serverInfo':INFO},'instructions':instructions}
     elif not modern and method=='initialize':
         version=p.get('protocolVersion')
-        result={'protocolVersion':version if version in LEGACY else LEGACY[0],'capabilities':{'tools':{}},'serverInfo':INFO,'instructions':instructions}
+        result={'protocolVersion':version if version in LEGACY else LEGACY[0],'capabilities':mcp_content.capabilities(runtime, grant),'serverInfo':INFO,'instructions':instructions}
     elif method=='ping': result={}
     elif method=='tools/list': result={'tools':tool_defs(grant,runtime)}
+    elif method in mcp_content.METHODS:
+        try:
+            result=mcp_content.dispatch(runtime,grant,method,p)
+        except mcp_content.ContentError as exc:
+            return rpc_error(ident,exc.code,str(exc))
     elif method=='tools/call':
         try:
             definition=next((x for x in tool_defs(grant,runtime) if x['name']==p.get('name')),None)
