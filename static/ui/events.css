@@ -1,0 +1,32 @@
+.event-inbox, .event-row, .event-rows { min-width: 0; overflow-wrap: anywhere; }
+.event-inbox code, .event-inbox pre {
+  padding: .66rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: var(--subtle);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  font-size: .83rem;
+}
+.event-inbox summary { cursor: pointer; }
+.event-inbox .event-row { border-top: 1px solid var(--line); }
+.event-inbox .event-row > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: .75rem .12rem;
+  font-size: .9rem;
+}
+.event-inbox .event-row > summary > div { min-width: 0; }
+.event-inbox .event-row > summary strong, .event-inbox .event-row > summary p { unicode-bidi: plaintext; }
+.event-inbox .event-row > summary::after { content: '+'; color: var(--blue); font-size: 1.1rem; }
+.event-inbox .event-row[open] > summary::after { content: '−'; }
+.event-inbox .event-row .pill { margin-left: auto; flex: none; }
+.event-inbox .event-row > .stack { padding-bottom: .75rem; }
+.event-inbox .event-row pre { max-height: 36dvh; overflow: auto; }
+@media (max-width: 480px) {
+  .event-inbox .row-between .btn, .event-inbox .row-wrap .btn { flex: 1 0 auto; }
+  .event-inbox .row-between .row-wrap { flex-basis: 100%; }
+}

@@ -275,15 +275,17 @@ def _list(runtime):
         return {'inboxes':items}
 
 
-def _recent(store, account, before):
+def _recent(store, account, before, flagged):
     if before is not None and (type(before) is not int or not 0 < before < 2**63):
         raise ValueError('Choose an event page.')
+    if type(flagged) is not bool:
+        raise ValueError('Choose an event filter.')
     with store.db() as db:
         if not _row(db, account):
             raise ValueError('Choose an available event inbox.')
         rows = db.execute("""SELECT * FROM hitch_events WHERE account=? AND payload IS NOT NULL
-                              AND expires>unixepoch() AND seq<? ORDER BY seq DESC LIMIT 21""",
-                          (account, before or (2**63 - 1))).fetchall()
+                              AND expires>unixepoch() AND seq<? AND pending>=? ORDER BY seq DESC LIMIT 21""",
+                          (account, before or (2**63 - 1), int(flagged))).fetchall()
         entries = []
         for row in rows[:20]:
             value = _unseal(store, row)
@@ -303,7 +305,7 @@ def manage(runtime, data, admin):
         return _list(runtime)
     account = data.get('id')
     if action == 'recent':
-        return _recent(store, account, data.get('before'))
+        return _recent(store, account, data.get('before'), data.get('flagged', False))
     if action == 'read':
         value = Account(store).read(account, data.get('event'))
         return {k:v for k,v in value.items() if not k.startswith('_')}

@@ -199,6 +199,9 @@ class EventInbox(unittest.TestCase):
         self.owner('settings',id=self.account,hours=720,review=True)
         self.deliver()
         self.assertEqual(events.summary(self.store)['pending'],1)
+        flagged, = self.owner('recent',id=self.account,flagged=True)['entries']
+        self.assertEqual(flagged['title'], SAMPLE['title'])
+        self.owner('recent',id=self.account,flagged='yes',status=400)
         with self.store.db() as db:
             counts = dict(db.execute('SELECT expires-created, COUNT(*) FROM hitch_events GROUP BY 1'))
             self.assertEqual(counts,{3600:21,2592000:1})
