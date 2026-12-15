@@ -215,9 +215,23 @@ class Browser(unittest.TestCase):
                 add.click()
                 self._confirm_dialog(page,'Add endpoint')
                 expect(modal).to_contain_text('Devin CLI configured.')
+                expect(modal).to_contain_text('devin mcp login hitch')
+                expect(modal).not_to_contain_text('devin mcp add')
                 self.assertEqual(responses,[400,200])
                 self.assertEqual(json.loads(path.read_text())['mcpServers'],
                                  {'external':{'disabled':True}, 'hitch':{'url':server.base+'/mcp'}})
+                modal.get_by_role('button',name='Done').click()
+                codex = original('codex',home)
+                codex.parent.mkdir()
+                config = '[mcp_servers.everythingmcp]\nurl = "'+server.base+'/mcp"\n'
+                codex.write_text(config)
+                page.locator('#open-connect-ai').click()
+                modal.get_by_role('button',name='Codex CLI',exact=True).click()
+                modal.get_by_role('button',name='Configure Codex CLI').click()
+                self._confirm_dialog(page,'Add endpoint')
+                expect(modal).to_contain_text('codex mcp login everythingmcp')
+                expect(modal).not_to_contain_text('codex mcp add')
+                self.assertEqual(codex.read_text(),config)
                 self.assertEqual(errors,[])
                 self._assert_no_browser_storage(page)
 
@@ -611,7 +625,8 @@ class Browser(unittest.TestCase):
         page.locator('.setup-guide').get_by_role('button', name='Add agent').click()
         form = page.locator('#setup-dialog')
         picker = form.get_by_label('Agent or provider', exact=True)
-        for key, arguments in [('antigravity', 'acp'), ('devin', 'acp'), ('claude', ''), ('codex', '')]:
+        for key, arguments in [('antigravity', 'acp\n--process-per-session\n--disable-telemetry'),
+                               ('devin', 'acp\n--process-model\nin-process'), ('claude', ''), ('codex', '')]:
             picker.select_option(key)
             expect(form.get_by_label('Arguments')).to_have_value(arguments)
             expect(form.get_by_label('Executable')).to_have_value('')

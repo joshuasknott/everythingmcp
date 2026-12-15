@@ -79,7 +79,9 @@ def installed_agents(*, home=None, find=shutil.which):
         path = next((p for p in paths if p.is_absolute() and p.is_file()), None)
         if path:
             # Keep symlink names for installers that select their program by argv[0].
-            result[key] = dict(command=str(path), args=['acp'] if key in ('antigravity','devin') else [])
+            args = {'antigravity':['acp','--process-per-session','--disable-telemetry'],
+                    'devin':['acp','--process-model','in-process']}.get(key, [])
+            result[key] = dict(command=str(path), args=args)
         elif key in ('codex','claude') and node and Path(node).is_absolute() and Path(node).is_file():
             folder = Path(node).parent
             roots = [folder/'node_modules', folder.parent/'lib/node_modules']
@@ -115,7 +117,7 @@ def _edit(client, original, endpoint):
         entry["type"] = "http"
     # Reuse the old server key, which can also key the client's OAuth cache.
     # Keep app-specific headers, tool allowlists and disabled flags untouched.
-    found = False
+    found = []
     for name in ('hitch', 'everythingmcp'):
         if name not in servers:
             continue
@@ -123,16 +125,24 @@ def _edit(client, original, endpoint):
         if (not isinstance(saved, dict) or 'command' in saved or
                 any(saved.get(k) != v for k, v in entry.items())):
             raise ValueError("A Hitch or EverythingMCP entry already exists. Review the client settings first.")
-        found = True
+        found.append((name, saved))
+    # Avoid duplicating a custom-named entry or copying its private settings
+    # into the browser. Only known fixed server names can enter CLI snippets.
+    if not found:
+        found = [(None, saved) for saved in servers.values()
+                 if isinstance(saved, dict) and endpoint in (saved.get('url'), saved.get('serverUrl'))]
     if found:
-        return None
+        name, saved = found[0]
+        return None, dict(result='already configured', server=name,
+                          disabled=saved.get('disabled') is True or saved.get('enabled') is False)
     servers["hitch"] = entry
     if is_toml:
         candidate = original + '\n[mcp_servers.hitch]\nurl = ' + json.dumps(endpoint) + '\n'
         if tomllib.loads(candidate) != data:
             raise ValueError("Cannot safely merge the existing client settings")
-        return candidate
-    return json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    else:
+        candidate = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    return candidate, dict(result='configured', server='hitch', disabled=False)
 
 
 def configure(client, endpoint, *, home=None):
@@ -154,9 +164,9 @@ def configure(client, endpoint, *, home=None):
         if path.exists() and (not stat.S_ISREG(path.stat().st_mode) or path.stat().st_size > 4_000_000):
             raise ValueError("Unexpected client configuration. Use manual setup.")
         original = path.read_bytes() if path.exists() else None
-        updated = _edit(client, (original or b'').decode("utf-8-sig"), endpoint)
+        updated, result = _edit(client, (original or b'').decode("utf-8-sig"), endpoint)
         if updated is None:
-            return {"result":"already configured"}
+            return result
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
             stage = Path(tmp.name)
@@ -170,4 +180,4 @@ def configure(client, endpoint, *, home=None):
                 os.replace(stage, path)
         finally:
             stage.unlink(missing_ok=True)
-        return {"result":"configured"}
+        return result

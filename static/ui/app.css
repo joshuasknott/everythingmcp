@@ -420,6 +420,13 @@ dialog {
   box-shadow: 0 24px 74px #16234633; overflow: hidden;
 }
 #connect-ai-dialog, #connect-dialog { width: min(51rem, calc(100% - 1.5rem)); }
+.app-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.app-picker .btn { white-space: normal; min-height: 2.4rem; }
+#connect-ai-body .btn-primary { scroll-margin-block: 1rem; }
+@media (max-width: 645px) {
+  .app-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-picker .btn { padding-inline: .38rem; }
+}
 dialog.dialog-sm { width: min(34rem, calc(100% - 1.5rem)); }
 dialog::backdrop { background: #111a3270; backdrop-filter: blur(2px); }
 .dialog-inner { display: flex; flex-direction: column; max-height: min(92vh, 60rem); max-height: min(92dvh, 60rem); }

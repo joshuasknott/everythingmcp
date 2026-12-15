@@ -13,6 +13,7 @@ from cryptography.fernet import Fernet
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from everythingmcp import agents, clients
+from everythingmcp.agents.acp import _Channel
 from everythingmcp.agents.process import local_env
 from everythingmcp.desktop import LocalServer
 
@@ -60,7 +61,26 @@ def main():
         print(cli('--version').strip(), flush=True)
         profile = dict(kind='acp', command=str(binary), args=['acp','--process-model','in-process'],
                        cwd=str(work), home=str(agent_home), env=settings)
-        checked = agents.probe_profile(profile)
+        receive = _Channel._next
+        def trace(channel):
+            message = receive(channel)
+            result = message.get('result',{})
+            if 'method' in message:
+                print('ACP event', message['method'],flush=True)
+            else:
+                print('ACP envelope',sorted(message),'id type',type(message.get('id')).__name__,
+                      'error',message.get('error',{}).get('code'),
+                      'fields',list(result) if isinstance(result,dict) else type(result).__name__,flush=True)
+                if isinstance(result,dict):
+                    print('ACP metadata', result.get('protocolVersion'),
+                          'auth',[(m.get('type'),m.get('id')) for m in result.get('authMethods') or []],
+                          'session',type(result.get('sessionId')).__name__,
+                          'options',[(o.get('id'),o.get('type'),o.get('category'),o.get('currentValue'),
+                                      len(o.get('options') or [])) for o in result.get('configOptions') or []],
+                          'model keys',list(result.get('models') or {}),flush=True)
+            return message
+        with patch.object(_Channel,'_next',trace):
+            checked = agents.probe_profile(profile)
         print('ACP check:', checked['message'], 'Methods:', checked['auth_methods'],
               'Models advertised:', len(checked['models']), flush=True)
         if not checked['ok'] and 'Sign in' not in checked['message']:
@@ -68,6 +88,11 @@ def main():
                         params=dict(protocolVersion=1,clientCapabilities={}))
             output = cli(*profile['args'], stdin=json.dumps(init)+'\n', required=False)
             print('ACP startup response lines:',len(output.splitlines()),flush=True)
+            for line in output.splitlines()[:2]:
+                try:
+                    print('Startup envelope',list(json.loads(line)),flush=True)
+                except ValueError:
+                    print('Non-JSON startup output',len(line),flush=True)
         with LocalServer(root/'data.sqlite', key=Fernet.generate_key(), demo=True, port=0) as broker:
             endpoint = broker.url + '/mcp'
             with patch.dict(os.environ, env, clear=True):

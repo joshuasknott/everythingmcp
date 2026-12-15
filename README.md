@@ -53,7 +53,7 @@ For a repeatable version with a **real Codex client, a scripted local model, sep
 
 ## Connect another app
 
-Use `http://127.0.0.1:8765/mcp` in an app that supports Streamable HTTP. **Connect app** can add the local URL to supported client configurations after confirmation. It preserves conflicting settings for manual review. Authorize each client separately. OAuth starts selected agent and tool connections on **Ask every time**. Choose the permitted agent–tool combinations explicitly in **App access**.
+Use `http://127.0.0.1:8765/mcp` in an app that supports Streamable HTTP. **Connect app** can add the local URL to Codex CLI, Claude Code, Cursor, Antigravity or Devin CLI after confirmation. It preserves existing entries, including disabled connections, and leaves conflicts for manual review. Authorize each client separately. OAuth starts selected agent and tool connections on **Ask every time**. Choose the permitted agent–tool combinations explicitly in **App access**.
 
 For a local client that accepts a bearer credential, create a **New local grant** and store its one-time token in that client’s private credential settings. Never put it in shared project files. A second client with only the browser tool sees no accounts, agents or first-client task history. Revoke it without changing the first client.
 
@@ -63,7 +63,7 @@ For a local client that accepts a bearer credential, create a **New local grant*
 | [Agents and models](docs/agents.md) | Register Codex, Claude Code, Antigravity, Devin CLI or another ACP v1 program. Direct OpenAI Responses and Claude Messages profiles support text requests. Choose an allowed model, a per-app default or several independent tasks. |
 | [Tools and plugins](docs/tools.md) | Review a Streamable HTTP or stdio MCP server, a fixed local command or a JSON plugin manifest. Share individual tools with selected apps and compatible agents. |
 
-Hitch delegates through tools. The host app still controls its own model selector, conversation and approval prompts. A handoff starts a fresh task with the selected prior results. Agent logins, supported models and native tools depend on the installed provider. A program running on your computer can have permissions beyond Hitch. Use only trusted software and separate profiles.
+Hitch delegates through tools. The host app still controls its own model selector, conversation and approval prompts. A handoff starts a fresh task with the selected prior results. Agent logins, supported models and native tools depend on the installed provider. A program running on your computer can have permissions beyond Hitch. Use only trusted software and separate profiles. See [Codex asking Antigravity to reproduce a checkout failure](docs/antigravity.md) for a browser example with independent approvals.
 
 ## Live provider setup
 

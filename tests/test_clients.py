@@ -50,7 +50,8 @@ class LocalClients(unittest.TestCase):
         config=(f'[mcp_servers.everythingmcp]\nurl = "{self.url}"\nenabled = false\n'
                 'bearer_token_env_var = "PREVIOUS_CLIENT_GRANT"\nenabled_tools = ["read"]\n')
         path.write_bytes(config.encode())
-        self.assertEqual(clients.configure('codex', self.url, home=self.root)['result'], 'already configured')
+        self.assertEqual(clients.configure('codex', self.url, home=self.root),
+                         dict(result='already configured',server='everythingmcp',disabled=True))
         self.assertEqual(path.read_bytes(), config.encode())
         with self.assertRaises(ValueError):
             clients.configure('codex','http://127.0.0.1:1234/mcp',home=self.root)
@@ -65,7 +66,15 @@ class LocalClients(unittest.TestCase):
         paths = dict(node=str(node), agy=str(antigravity), **{'agy.exe':str(antigravity)})
         self.assertEqual(clients.installed_agents(home=self.root, find=paths.get), {
             'codex':dict(command=str(node), args=[str(script)]),
-            'antigravity':dict(command=str(antigravity), args=['acp'])})
+            'antigravity':dict(command=str(antigravity), args=['acp','--process-per-session','--disable-telemetry'])})
+
+    def test_custom_client_alias_stays_private_and_is_not_duplicated(self):
+        path=clients._path('claude', self.root)
+        config={'mcpServers':{'private-name':{'type':'http','url':self.url,'headers':{'X-Test':'secret'}}}}
+        path.write_text(json.dumps(config))
+        existing=clients.configure('claude',self.url,home=self.root)
+        self.assertEqual(existing,dict(result='already configured',server=None,disabled=False))
+        self.assertEqual(json.loads(path.read_text()),config)
 
     def test_only_fixed_paths_and_local_url(self):
         for client in clients.CLIENTS:

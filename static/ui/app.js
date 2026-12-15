@@ -1283,7 +1283,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       epBox
     );
 
-    const picker = el('div', undefined, 'row-wrap');
+    const picker = el('div', undefined, 'app-picker');
     const snippetSlot = el('div', undefined, 'stack');
     let clients = [];
 
@@ -1293,7 +1293,29 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
         btn.className = 'btn btn-sm ' + (btn.dataset.client === state.activeAiTab ? 'btn-primary' : 'btn-secondary');
       }
       snippetSlot.replaceChildren();
-      const s = snippets[state.activeAiTab] || snippets.claude;
+      const s = {...(snippets[state.activeAiTab] || snippets.claude)};
+      const client = clients.find(c => c.id === state.activeAiTab);
+      const receipt = client?.receipt;
+      if (receipt) {
+        const server = ['hitch', 'everythingmcp'].includes(receipt.server) ? receipt.server : '';
+        const status = el('p', client.name + ' ' + receipt.result + '.',
+          receipt.disabled ? 'alert-warning' : 'alert-success');
+        status.setAttribute('role', 'status');
+        snippetSlot.append(status);
+        s.code = '';
+        if (receipt.disabled) {
+          s.note = 'This server is disabled. Hitch left the setting unchanged. Review it in your app before signing in.';
+        } else if (!server) {
+          s.note = 'This endpoint already has a custom name. Choose that server in the app’s MCP settings. Its name and permissions are unchanged.';
+        } else if (client.id === 'codex' || client.id === 'devin') {
+          s.code = client.id + ' mcp login ' + server + (client.id === 'codex' ? ' --oauth-client-registration dcr' : '');
+          s.note = 'Use this command if sign-in is required. Review the app and permissions in the browser, then refresh the MCP connection.';
+        } else if (client.id === 'claude') {
+          s.note = 'Open /mcp in Claude Code and select ' + server + '. Sign in if requested.';
+        } else {
+          s.note = 'Open ' + client.name + ' and select ' + server + ' in MCP settings. Sign in if requested.';
+        }
+      }
       const box = el('div', undefined, 'snippet-box');
       const head = el('div', undefined, 'snippet-head');
       const title = el('span', undefined, 'snippet-title');
@@ -1305,12 +1327,22 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       const pre = el('pre');
       pre.textContent = s.code;
       copyBtn.addEventListener('click', () => copyText(s.code, cap, pre));
-      head.append(title, copyBtn);
-      box.append(head, pre, el('p', s.note, 'field-hint'));
+      head.append(title);
+      box.append(head);
+      if (s.code) {
+        head.append(copyBtn);
+        box.append(pre);
+      }
+      box.append(el('p', s.note, 'field-hint'));
       snippetSlot.append(box);
-      const client = clients.find(c => c.id === state.activeAiTab);
-      if (client?.detected) {
+      if (receipt) {
+        const done = el('button', 'Done', 'btn btn-primary');
+        done.type = 'button';
+        done.addEventListener('click', () => connectAiDialog.close());
+        snippetSlot.append(done);
+      } else if (client?.detected) {
         const status = el('p', 'Detected locally. Adds only the Hitch URL to ' + client.file + '.', 'field-hint');
+        status.setAttribute('role', 'status');
         const configure = el('button', 'Configure ' + client.name, 'btn btn-primary');
         configure.type = 'button';
         configure.addEventListener('click', async () => {
@@ -1322,10 +1354,15 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
           if (!confirmed) return;
           const reset = setBusy(configure, true, 'Adding…');
           try {
-            const response = await ownerCall('configure_client', {client: client.id, confirm: true});
-            status.textContent = client.name + ' ' + response.result + '. Reopen the client and sign in to approve access.';
+            client.receipt = await ownerCall('configure_client', {client: client.id, confirm: true});
+            if (connectAiDialog.open && snippetSlot.isConnected && client.id === state.activeAiTab) {
+              drawClient();
+              snippetSlot.lastElementChild.focus();
+            }
           } catch (error) {
+            status.className = 'alert-error';
             status.textContent = error.message;
+            configure.scrollIntoView({block:'nearest'});
           } finally { reset(); }
         });
         snippetSlot.append(status, configure);

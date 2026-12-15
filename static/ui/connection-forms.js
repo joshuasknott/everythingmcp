@@ -5,9 +5,10 @@ const agentTypes = {
     signIn: 'For API access, add CODEX_API_KEY under Working folder and environment and use the method api-key.'},
   claude: {title: 'Claude Code', kind: 'acp', program: 'claude-agent-acp', icon: 'claude',
     signIn: 'For API access, add ANTHROPIC_API_KEY under Working folder and environment.'},
-  antigravity: {title: 'Antigravity', kind: 'acp', program: 'agy', arg: 'acp', icon: 'antigravity',
-    signIn: 'For API access, add GEMINI_API_KEY under Working folder and environment and use the method gemini-api-key.'},
-  devin: {title: 'Devin', kind: 'acp', program: 'devin', arg: 'acp', icon: 'devin'},
+  antigravity: {title: 'Antigravity', kind: 'acp', program: 'agy', arg: 'acp\n--process-per-session\n--disable-telemetry', icon: 'antigravity',
+    signIn: 'For Gemini API access, set "modelProvider": "gemini" in .gemini/antigravity-cli/settings.json under your profile home. Add GEMINI_API_KEY to the environment and use gemini-api-key.'},
+  devin: {title: 'Devin', kind: 'acp', program: 'devin', arg: 'acp\n--process-model\nin-process', icon: 'devin',
+    signIn: 'Use devin auth login in the dedicated profile first. Verify the account before sharing. Use a current Devin CLI for the in-process option.'},
   acp: {title: 'Other ACP agent', kind: 'acp'},
   openai: {title: 'OpenAI Responses', kind: 'openai'},
   anthropic: {title: 'Claude Messages', kind: 'anthropic', icon: 'claude'}
