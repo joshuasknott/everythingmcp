@@ -82,6 +82,13 @@ class PortableSetup(unittest.TestCase):
         registry.install(store, 'source', 'Tools', tool, dict(kind='http', tools=[]))
         store.create_grant('private-app-name', [], [], access={'agents': {self.target: 'allow'}})
 
+    def test_do_not_export_openapi_webhook_definitions_or_destinations(self):
+        for kind in ('openapi', 'webhook'):
+            item = dict(kind=kind, url='https://example.org/private-route', token='fixture-only')
+            registry.install(self.first.store, 'source', kind, item, dict(kind=kind, tools=[]))
+        available = transfer(self.first, 'inventory')['available']
+        self.assertEqual([row['id'] for row in available], [self.target])
+
     def test_no_credentials_or_authority_by_default_renewal_requires_new_secret(self):
         self.fixtures()
         with patch('socket.create_connection') as connect, patch('subprocess.Popen') as launch:

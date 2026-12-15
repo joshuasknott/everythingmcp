@@ -115,7 +115,7 @@ def _account(store, row):
 def _connection(store, db, row):
     raw = registry.profile(store, db, row['id'])
     kind = raw['kind']
-    if kind in ('demo', 'openapi'):
+    if kind in ('demo', 'openapi', 'webhook'):
         return None
     agent = row['role'] == 'agent'
     allowed = _agent_fields(kind) if agent else _source_fields(kind)
