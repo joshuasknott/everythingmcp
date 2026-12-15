@@ -1,0 +1,38 @@
+# Connect an account, collection or library
+
+Open **Accounts → Add account** in the local live service. Find a connector by name or category, enter a label and select **Review account**. Verify the exact destination before sharing a credential. Choose **Verify and connect**. The new account stays private until you choose it for an app under **App access**. Closing the window leaves the connection available to authorized clients.
+
+Each account gets a new ID, its own encrypted settings and its own permissions. Use distinct labels such as **Work invoices** and **University library**. To replace an expired manual credential, disconnect the account, add it again and grant access explicitly. Existing grants cannot follow a replacement. These connectors are local-only. They do not expand existing team or remotely hosted installations.
+
+In your app, ask “Find reports about shipping delays in Work invoices and University library. Read the first matching record in each, quote the relevant lines and show the source.” Check the account label, identity, native item ID and source link where available. File paths, database addresses and credentials stay out of account lists. Search-only access excludes snippets and source links. A search can return an empty page with a continuation cursor when a connector filters locally. Continue that account with its cursor and the original query. Cursors expire after an hour and stay bound to the app grant, account and query.
+
+Grant search access carefully. Search terms go to the selected providers. An unscoped search includes every account shared for search with the app, including public indexes. Use a separate app grant for sensitive work or select explicit account IDs. Limit the provider credential at the source as well. A key labeled read-only in Hitch can still have broader permissions elsewhere.
+
+## Local files
+
+Choose a dedicated folder of up to 10,000 entries. Every current and future eligible file directly inside the folder becomes available under that account. Move out anything you do not want to share first. Only UTF-8 `.txt`, `.md`, `.rst`, `.csv` and `.tsv` files up to 512 KiB qualify. Search examines file names and the first 100,000 text characters. A truncated read has `partial: true`. Hidden entries, links, nested folders, binary files and network shares on Windows are excluded. Use the exact file name as the native item ID. If you replace the folder itself, connect it again.
+
+## Databases
+
+Each connection exposes one owner-selected projection. Apps can supply only search text, a page cursor or an exact item ID. The database login must have the minimum read permissions required for that scope. Search filters bounded pages of projected values inside Hitch. It never runs query text as SQL, a MongoDB expression or a Redis command. Use a dedicated dataset. Future records in the selected scope are included.
+
+| Connector | Setup and scope |
+| --- | --- |
+| SQLite | Select a trusted, closed snapshot in rollback journal mode, up to 32 MiB. Use an ordinary table with one primary key and two text columns. Hitch works from an in-memory copy with a [restricted SQLite authorizer](https://www.sqlite.org/security.html). Close active writers before use. WAL, views, linked files, generated columns and the Hitch database are excluded. |
+| PostgreSQL | Choose a schema, one base table, a single integer, UUID or text primary key and two text columns. Use a dedicated SCRAM-SHA-256 role. Hitch requests a [read-only transaction](https://www.postgresql.org/docs/current/sql-set-transaction.html) and a five-second statement limit. |
+| MySQL | Use a MySQL 8 InnoDB table with an integer or text primary key and two text columns. Give the reader SELECT access to these columns. Hitch requests a [read-only transaction](https://dev.mysql.com/doc/refman/8.4/en/commit.html). |
+| MongoDB | Choose one direct server, authentication database, collection and two ordinary top-level text fields. Use a read-only SCRAM-SHA-256 login. Results identify the key type with `oid:`, `int:` or `str:`. Use the complete ID when reading. |
+| Redis | Use Redis 6 or later on a single server. Select a database and a dedicated prefix such as `articles:`. Keys and values must be UTF-8 strings. Use an ACL with PING, SELECT, SCAN, TYPE and GETRANGE. [SCAN](https://redis.io/docs/latest/commands/scan/) can repeat or miss keys while the dataset changes. Keep sensitive keys on a separate instance. |
+
+Remote database connections use verified TLS by default. The only unencrypted option is a direct local service on `127.0.0.1`. URLs, multiple hosts, driver options and client-supplied queries are unsupported. Limit names to letters, digits and underscores, beginning with a letter or underscore. Reads return the first 100,000 characters of the chosen text or up to 100,001 bytes for Redis. The [isolated database workflow](../.github/workflows/database-accounts.yml) builds an installed package and runs it against four real services using generated, limited users on a disposable Linux runner.
+
+## Research
+
+| Connector | What to expect |
+| --- | --- |
+| [arXiv](https://info.arxiv.org/help/api/user-manual.html) | Search phrases across indexed fields. An empty query lists recent submissions from the last 14 days. Results include the versioned identifier, abstract and abstract-page link. Hitch serializes requests and [waits three seconds between them](https://info.arxiv.org/help/api/tou.html). |
+| [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) | Search bibliographic metadata. Read citation details by DOI, including the abstract when supplied. |
+| [OpenAlex](https://help.openalex.org/api/authentication/) | Search public works and read bibliographic details and available abstracts. Anonymous use has a limited quota. Supplying a key can incur charges on its account. Verification makes a lookup. |
+| [Zotero](https://www.zotero.org/support/dev/web_api/v3/basics) | Supply a dedicated read-only key and one numeric user or group library ID. Search titles and creators. Read citation fields and text notes. Attachment files are excluded. |
+
+The public indexes give source metadata and links. Publisher downloads and sign-ins stay with the source. To repeat the three public checks without saved accounts, run `python -m scripts.check_research_accounts` from the project root in an installed environment. The script asks each index for “general relativity” and verifies the first exact result.

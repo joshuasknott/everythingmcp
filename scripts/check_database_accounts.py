@@ -23,6 +23,10 @@ def container(image, port, env, *command):
     # the exact Docker Official Image and each port is random and local.
     name = 'hitch-fixture-' + secrets.token_hex(10)
     args = ['docker','run','--detach','--name',name,'--publish',f'{HOST}::{port}']
+    if image.startswith('redis@'):
+        # The entrypoint uses a private umask. Create the fixture config
+        # as the same unprivileged user that reads it at server startup.
+        args += ['--user', 'redis']
     for key in env:
         args += ['--env',key]
     try:
