@@ -1,3 +1,4 @@
+import { chooseApplication } from './oauth-apps.js';
 import { sourceAccountForm } from './source-accounts.js';
 import { renderTasks } from './activity.js';
 import { sharingEditor, sharingSummary, hasAccess, confirmAccess, editAccess, draftSummary } from './sharing.js';
@@ -1022,8 +1023,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       detailMount.append(statusBanner);
 
       if (p.guide) detailMount.append(el('p', p.guide, 'field-hint'));
+      let envBox;
       if (!p.manual_only && !p.configured) {
-        const envBox = el('div', undefined, 'snippet-box');
+        envBox = el('div', undefined, 'snippet-box');
         const envHead = el('div', undefined, 'snippet-head');
         envHead.append(el('span', 'Required environment variables', 'snippet-title'));
         const envPre = el('pre');
@@ -1100,6 +1102,23 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       const oauthBtn = el('button', 'Continue with ' + meta.name, 'btn btn-primary');
       oauthBtn.type = 'submit';
       oauthBtn.disabled = !p.configured;
+      let application;
+      if (!p.manual_only && Array.isArray(readiness.oauth_apps)) {
+        const chooser = chooseApplication(p, readiness, {ownerCall, askConfirm, onChange(id, ready) {
+          application = id || undefined;
+          oauthBtn.disabled = !ready;
+          statusBanner.className = ready ? 'alert-success' : 'alert-info';
+          statusBanner.textContent = ready ? p.name + ' sign-in is ready.'
+            : 'Add a sign-in application below, or set the two environment variables before starting Hitch.';
+          if (envBox) envBox.hidden = ready;
+          const badge = pickerGrid.querySelector('[aria-pressed="true"] .pill');
+          if (badge && !(p.id === 'github' && readiness.github_cli)) {
+            badge.textContent = ready ? 'OAuth Ready' : 'Set up sign-in';
+            badge.className = 'pill ' + (ready ? 'pill-ok' : 'pill-warn');
+          }
+        }});
+        detailMount.insertBefore(chooser, envBox || cbBox);
+      }
       oauthForm.append(labelField, writeLabel, oauthBtn);
       if (p.manual_only) {
         writeLabel.hidden = true;
@@ -1116,7 +1135,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
         }
         const done = setBusy(oauthBtn, true, 'Starting OAuth…');
         try {
-          const res = await ownerCall('oauth_start', { provider: p.id, label, write: !writeCheck.disabled && writeCheck.checked });
+          const res = await ownerCall('oauth_start', { provider: p.id, label, app: application, write: !writeCheck.disabled && writeCheck.checked });
           if (connectDialog.open && oauthForm.isConnected) location.assign(res.url);
         } catch (err) {
           if (oauthForm.isConnected) setConnectDialogError(err.message || 'Could not start provider OAuth.');
@@ -1227,7 +1246,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       btn.dataset.provider = p.id;
       const top = el('span', undefined, 'readiness-option-top');
       top.append(makeIcon(meta.icon), el('span', p.name || meta.name));
-      const badge = el('span', p.auth_label || (p.manual_only ? 'Provider token' : p.configured ? 'OAuth Ready' : 'Env Setup Needed'), 'pill ' + (p.manual_only ? 'pill-navy' : p.configured ? 'pill-ok' : 'pill-warn'));
+      const badge = el('span', p.auth_label || (p.manual_only ? 'Provider token' : p.configured || readiness.oauth_apps?.some(a => a.family === p.prefix) ? 'OAuth Ready' : 'Set up sign-in'), 'pill ' + (p.manual_only ? 'pill-navy' : p.configured ? 'pill-ok' : 'pill-warn'));
       if (p.id === 'github' && readiness.github_cli) {
         badge.textContent = 'CLI detected';
         badge.className = 'pill pill-ok';
@@ -1373,7 +1392,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       snippetSlot.replaceChildren();
       const s = {...(snippets[state.activeAiTab] || snippets.claude)};
       const client = clients.find(c => c.id === state.activeAiTab);
-      if (client?.detected) {
+      if (client?.detected || client?.automatic) {
         snippetSlot.append(clientSetup(client, s, {
           endpoint:endpointUrl, ownerCall, askConfirm,
           close:() => connectAiDialog.close(),
@@ -1387,7 +1406,7 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       const box = el('div', undefined, 'snippet-box');
       const head = el('div', undefined, 'snippet-head');
       const title = el('span', undefined, 'snippet-title');
-      title.append(makeIcon(s.icon), el('span', client?.detected && !client.receipt ? 'Manual setup' : s.name));
+      title.append(makeIcon(s.icon), el('span', (client?.detected || client?.automatic) && !client.receipt ? 'Manual setup' : s.name));
       const copyBtn = el('button', undefined, 'btn btn-secondary btn-sm');
       copyBtn.type = 'button';
       const cap = el('span', 'Copy');

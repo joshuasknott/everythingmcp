@@ -447,10 +447,10 @@ class Browser(unittest.TestCase):
             page.locator("#connect-account").click()
             expect(connect_dialog).to_have_attribute("open", "")
             page.locator(".readiness-grid").wait_for()
-            for provider in ("Gmail", "Outlook", "GitHub", "Google Calendar", "Google Drive"):
-                opt = connect_dialog.locator(".readiness-option", has_text=provider)
-                expect(opt).to_contain_text("Env Setup Needed")
-            connect_dialog.locator(".readiness-option", has_text="Outlook").click()
+            for provider in ("gmail", "outlook", "github", "gcalendar", "gdrive"):
+                opt = connect_dialog.locator(f'.readiness-option[data-provider="{provider}"]')
+                expect(opt).to_contain_text("Set up sign-in")
+            connect_dialog.locator('.readiness-option[data-provider="outlook"]').click()
             expect(connect_dialog).to_contain_text("EMCP_MICROSOFT_CLIENT_ID")
             expect(connect_dialog).to_contain_text(live_srv.base + "/oauth/callback/outlook")
             expect(connect_dialog.get_by_role("button", name="Continue with Outlook")).to_be_disabled()
@@ -1216,7 +1216,7 @@ class Browser(unittest.TestCase):
                     expect(checkbox).to_be_disabled()
                     checkbox.evaluate("el => el.checked = true")
                 dialog.get_by_label('Account label').fill('Test Gmail')
-                dialog.locator('details summary').click()
+                dialog.locator('details summary', has_text='Connect manually').click()
                 dialog.get_by_label('Gmail access token').fill('synthetic-provider-token')
                 with mock.patch.object(store.adapter('gmail'), 'identity', return_value='qa@example.test'):
                     with page.expect_request('**/api/owner/connect') as request:

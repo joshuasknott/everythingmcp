@@ -2,11 +2,11 @@
 import hmac
 import json
 
-from . import agents, clients, registry, samples, tool_login, tool_oauth, tool_sources
+from . import agents, clients, oauth_apps, registry, samples, tool_login, tool_oauth, tool_sources
 
 
 OPERATIONS = {
-    *tool_login.OPERATIONS,
+    *tool_login.OPERATIONS, *oauth_apps.OPERATIONS,
     'add_agent', 'probe_agent', 'remove_agent', 'add_source', 'probe_source', 'remove_source',
     'set_access', 'demo_setup', 'task_decision', 'discover_agent',
     'agent_budget', 'set_agent_budget', 'connect_source_account',
@@ -103,6 +103,8 @@ def manage(runtime, operation, data, admin):
     if store.demo:
         raise ValueError('External connections are disabled in demo mode')
     _credentials(data, admin)
+    if operation in oauth_apps.OPERATIONS:
+        return oauth_apps.manage(store, operation, data)
     if operation == 'connect_source_account':
         from . import sources
         return sources.connect(store, data, admin)

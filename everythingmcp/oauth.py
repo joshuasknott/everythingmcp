@@ -62,13 +62,17 @@ def readiness(origin):
             'write_scope':write_scope,
         })
     return items
-def config(provider):
+def config(provider,*,store=None,app=None):
     prefix,auth,token,scopes,write=CONFIG[provider]
-    cid=os.environ.get('EMCP_'+prefix+'_CLIENT_ID'); secret=os.environ.get('EMCP_'+prefix+'_CLIENT_SECRET')
+    if app is not None:
+        from . import oauth_apps
+        cid,secret=oauth_apps.lookup(store,app,prefix)
+    else:
+        cid=os.environ.get('EMCP_'+prefix+'_CLIENT_ID'); secret=os.environ.get('EMCP_'+prefix+'_CLIENT_SECRET')
     if not cid or not secret: raise ProviderError('Provider OAuth application is not configured')
     return cid,secret,auth,token,scopes,write
-def exchange(provider,params):
-    cid,secret,_,endpoint,_,_=config(provider)
+def exchange(provider,params,**options):
+    cid,secret,_,endpoint,_,_=config(provider,**options)
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self,*args,**kwargs): return None
     try:
@@ -99,7 +103,7 @@ def scopes(provider,d,requested):
     if read not in actual: raise ProviderError('Read consent not granted')
     return ['search','read']+(['reply'] if write in actual and write in {x.lower() if provider=='outlook' else x for x in requested} else [])
 def credential(d,old=None):
-    return {'access_token':d['access_token'],'refresh_token':d.get('refresh_token') or (old or {}).get('refresh_token'),'expires':int(time.time())+int(d.get('expires_in',31536000))}
+    return {**({'oauth_app':old['oauth_app']} if old and old.get('oauth_app') else {}),'access_token':d['access_token'],'refresh_token':d.get('refresh_token') or (old or {}).get('refresh_token'),'expires':int(time.time())+int(d.get('expires_in',31536000))}
 
 def check_gmail_read_scopes(response):
     # Google can replace the email alias with its canonical scope in token replies.
@@ -113,18 +117,18 @@ def check_gmail_read_scopes(response):
 
 class OAuth:
     def __init__(self,store,origin): self.store=store; self.origin=origin; self.states={}; self.lock=threading.Lock()
-    def start(self,provider,label,write):
-        return self._start(provider,label,write,None)
+    def start(self,provider,label,write,app=None):
+        return self._start(provider,label,write,None,app)
     def reconnect(self,account_id):
         target=self.store.gmail_target(account_id)
-        return self._start('gmail',target['label'],False,target)
-    def _start(self,provider,label,write,target):
+        return self._start('gmail',target['label'],False,target,target.get('oauth_app'))
+    def _start(self,provider,label,write,target,app):
         if not self.store.enabled(provider): raise ProviderError('Connector disabled by team policy')
         if self.store.demo: raise ProviderError('Live account connections are disabled in demo mode')
         if write and not self.store.live_writes: raise ProviderError('Live writes are disabled in read-only mode')
         if provider not in CONFIG: raise ProviderError('Unknown provider')
         if not isinstance(label,str) or not label.strip() or len(label)>100: raise ValueError('Invalid account label')
-        cid,_,auth,_,base,extra=config(provider)
+        cid,_,auth,_,base,extra=config(provider,store=self.store,app=app)
         requested=base+([extra] if write and extra else [])
         verifier=secrets.token_urlsafe(48); state=secrets.token_urlsafe(32)
         challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
@@ -132,7 +136,7 @@ class OAuth:
         with self.lock:
             self.states={k:v for k,v in self.states.items() if v[0]>time.time()}
             if len(self.states)>=100: raise ProviderError('Too many pending connections')
-            self.states[state]=(time.time()+600,provider,label,write,verifier,requested,callback,target)
+            self.states[state]=(time.time()+600,provider,label,write,verifier,requested,callback,target,app)
         args={'client_id':cid,'redirect_uri':callback,'response_type':'code','state':state,'code_challenge':challenge,'code_challenge_method':'S256','scope':' '.join(requested)}
         if provider in ('gmail','gdrive','gcalendar'): args.update(access_type='offline',prompt='consent select_account')
         if target: args.update(include_granted_scopes='false')
@@ -150,15 +154,18 @@ class OAuth:
         if self.store.demo: raise ProviderError('Live account connections are disabled in demo mode')
         with self.lock: entry=self.states.pop(state,None)
         if not entry or entry[0]<time.time() or entry[1]!=provider or not code: raise ProviderError('Connection expired or invalid')
-        _,_,label,write,verifier,requested,callback,target=entry
+        _,_,label,write,verifier,requested,callback,target,app=entry
         if write and not self.store.live_writes: raise ProviderError('Live writes are disabled in read-only mode')
-        d=exchange(provider,{'grant_type':'authorization_code','code':code,'redirect_uri':callback,'code_verifier':verifier})
+        options={'store':self.store,'app':app} if app is not None else {}
+        d=exchange(provider,{'grant_type':'authorization_code','code':code,'redirect_uri':callback,'code_verifier':verifier},**options)
+        login=credential(d)
+        if app is not None: login['oauth_app']=app
         caps=scopes(provider,d,requested+(['comment'] if write else []))
         if target:
             check_gmail_read_scopes(d)
             if not isinstance(d.get('refresh_token'),str) or not d['refresh_token'].strip():
                 raise ProviderError('Google did not return a new offline sign-in. Reconnect and grant offline access.')
-            account=self.store.renew_gmail(target,credential(d))
+            account=self.store.renew_gmail(target,login)
         else:
-            account=self.store.connect(provider,label,d['access_token'],write,credential(d),caps)
+            account=self.store.connect(provider,label,d['access_token'],write,login,caps)
         return (account,bool(target)) if with_result else account

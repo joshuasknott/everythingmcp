@@ -2,7 +2,7 @@ import asyncio, os,json,hmac, pathlib, argparse, getpass, re, sys
 from cryptography.fernet import Fernet, InvalidToken
 from .store import Store,Denied
 from .access import LIMITS
-from . import __version__, clients, registry, management, mcp_tools
+from . import __version__, clients, registry, management, mcp_tools, oauth_apps
 from .tasks import Runtime, service_lease
 from contextlib import asynccontextmanager, nullcontext
 from .upstream import load_catalog
@@ -643,6 +643,7 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
                 data={
                     'demo':store.demo,
                     'live_writes':store.live_writes,
+                    'oauth_apps':oauth_apps.listing(store) if store.local_extensions else None,
                     'github_cli':bool(runtime.enabled and not store.demo and executable()),
                     'origin':base_origin,
                     'mcp_endpoint':f'{base_origin}/mcp',
@@ -679,7 +680,9 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
             elif op=='grants': data=store.grants()
             elif op=='oauth_start':
                 _require_fields(a,'provider','label')
-                data={'url':provider_oauth.start(a['provider'],a['label'],bool(a.get('write',False)))}
+                if a.get('app') is not None and (not store.local_extensions or request.headers.get('origin')!=origin):
+                    raise ValueError('Choose your sign-in from this local installation.')
+                data={'url':provider_oauth.start(a['provider'],a['label'],bool(a.get('write',False)),a.get('app'))}
             elif op=='oauth_reconnect':
                 if (not runtime.enabled or request.headers.get('origin')!=origin
                         or set(a)!={'id','confirm'} or a.get('confirm') is not True):
@@ -878,6 +881,9 @@ def create_app(store,admin,origin,allowed_origins=(),cimd_fetcher=None):
     return app
 
 def main():
+    if sys.argv[1:2]==['stdio']:
+        from .stdio_client import main as stdio_main
+        return stdio_main(sys.argv[2:])
     p=argparse.ArgumentParser(description='Run Hitch, your local adapter for accounts, AI agents and tools.')
     p.add_argument('--version', action='version', version='Hitch '+__version__)
     p.add_argument('--db',default=None,help='SQLite database path (defaults: everythingmcp.sqlite, or everythingmcp-demo.sqlite in --demo)')

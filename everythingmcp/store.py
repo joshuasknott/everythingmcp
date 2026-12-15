@@ -7,7 +7,7 @@ from .access import validate_policy, new_grant, decode_grant, allowed_item, sear
 class Denied(Exception): pass
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def uid(): return secrets.token_urlsafe(18)
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 class Store:
     def __init__(self,path,key,demo=False,live_writes=False,*,catalog=None,team_policy=None):
@@ -45,6 +45,8 @@ class Store:
                 c.executescript((pathlib.Path(__file__).parent/'migrations'/'007_defaults.sql').read_text(encoding='utf-8'))
             if version<8:
                 c.executescript((pathlib.Path(__file__).parent/'migrations'/'008_budget.sql').read_text(encoding='utf-8'))
+            if version<9:
+                c.executescript((pathlib.Path(__file__).parent/'migrations'/'009_oauth_apps.sql').read_text(encoding='utf-8'))
             if team_policy is not None:
                 c.execute('BEGIN IMMEDIATE')
                 for row in c.execute("SELECT * FROM active_grants").fetchall():
@@ -156,9 +158,10 @@ class Store:
             raise ProviderError('Open the live local installation to reconnect Gmail.')
         with self.db() as db:
             row=db.execute("SELECT * FROM accounts WHERE id=? AND provider='gmail' AND mode='live'",(account_id,)).fetchone()
-        if not self._gmail_login(row):
+        login=self._gmail_login(row)
+        if not login:
             raise ProviderError('Choose a read-only Gmail account originally connected through Google sign-in.')
-        return dict(id=account_id,label=row['label'],identity=row['identity'],
+        return dict(id=account_id,label=row['label'],identity=row['identity'],oauth_app=login.get('oauth_app'),
                     fingerprint=hashlib.sha256(row['secret']).digest())
     def renew_gmail(self,target,login):
         from .google_mcp import google_identity
@@ -177,6 +180,8 @@ class Store:
             if (not old or row['identity']!=email or row['label']!=target['label']
                     or hashlib.sha256(row['secret']).digest()!=target['fingerprint']):
                 raise ProviderError('The Gmail connection changed or was removed. Return to Accounts and check it again.')
+            if login.get('oauth_app')!=old.get('oauth_app'):
+                raise ProviderError('Reconnect using the original application.')
             if old.get('google_sub',subject)!=subject:
                 raise ProviderError('Google returned a different account. Use the original Google sign-in.')
             encrypted=self.crypto.encrypt(json.dumps({**login,'google_sub':subject,'gmail_reconnected':True}).encode())
@@ -195,6 +200,10 @@ class Store:
         try:
             with self.db() as c:
                 c.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?)',(id,provider,label.strip(),identity,'live',json.dumps(capabilities),self.crypto.encrypt(json.dumps(secret).encode())))
+                if secret.get('oauth_app'):
+                    if not self.local_extensions or not c.execute('SELECT 1 FROM hitch_oauth_apps WHERE id=?',(secret['oauth_app'],)).fetchone():
+                        raise ProviderError('Sign-in settings changed. Start the connection again.')
+                    c.execute('INSERT INTO hitch_oauth_links VALUES(?,?)',(id, secret['oauth_app']))
                 c.execute("INSERT INTO audit(grant_id,account_id,event,outcome) VALUES('owner',?,'connect','ok')",(id,))
         except sqlite3.IntegrityError:
             raise ValueError('This provider account is already connected') from None
@@ -309,7 +318,8 @@ class Store:
                 return Repository(d['gh_repository'],a['identity'])
             if d.get('expires',time.time()+120)<time.time()+60:
                 if not d.get('refresh_token'): raise ProviderError('Reconnect required')
-                reply=exchange(a['provider'],{'grant_type':'refresh_token','refresh_token':d['refresh_token']})
+                options={'store':self, 'app':d['oauth_app']} if d.get('oauth_app') else {}
+                reply=exchange(a['provider'],{'grant_type':'refresh_token','refresh_token':d['refresh_token']},**options)
                 new=credential(reply,d)
                 if a['provider']=='gmail' and set(json.loads(current['capabilities']))=={'search','read'}:
                     from .google_mcp import google_identity
@@ -322,7 +332,10 @@ class Store:
                 else:
                     identity=self.adapter(a['provider']).identity(new['access_token'])
                 if identity!=a['identity']: raise ProviderError('Refreshed account identity mismatch')
-                with self.db() as c: c.execute('UPDATE accounts SET secret=? WHERE id=?',(self.crypto.encrypt(json.dumps(new).encode()),a['id']))
+                with self.db() as c:
+                    if not c.execute('UPDATE accounts SET secret=? WHERE id=? AND secret=?',
+                            (self.crypto.encrypt(json.dumps(new).encode()),a['id'],current['secret'])).rowcount:
+                        raise ProviderError('Account changed during refresh. Try again.')
                 d=new
             return d['access_token']
     def _decorate(self,a,x,*,can_read=True):
