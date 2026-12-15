@@ -88,3 +88,43 @@ jobs:
           path: dist/download/
           if-no-files-found: error
           retention-days: 30
+
+  upgrade-installed-hitch:
+    name: Upgrade Hitch 2.1.1 with the checked Windows artifact
+    needs: desktop
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'joshuasknott/everythingmcp'
+    runs-on: windows-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r desktop/requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-Windows
+          path: desktop/dist
+      - name: Verify the build revision and installer checksum before installation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-Item 'desktop/dist/*.msi'
+          $record = Get-Content -LiteralPath 'desktop/dist/SHA256SUMS' | Where-Object { $_.EndsWith('  ' + $installer.Name) }
+          if ((Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash -ne $record.Split(' ')[0]) {throw 'Installer digest mismatch'}
+          if (!(Select-String -LiteralPath 'desktop/dist/BUILD.txt' -Pattern "/commit/$env:GITHUB_SHA" -SimpleMatch -Quiet)) {throw 'Artifact revision mismatch'}
+      - uses: actions/checkout@v4
+        with:
+          ref: 70a2e76d0625ff811cd123a6272a23cf65a651e1
+          path: hitch-2-1-build
+          persist-credentials: false
+      - name: Install 2.1.1 and upgrade the original account and grant to the checked build
+        shell: pwsh
+        working-directory: hitch-2-1-build/desktop
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'previous-hitch-build.txt'
+          python setup.py bdist_msi *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content -Tail 20 $log; throw 'Hitch 2.1.1 MSI did not build' }
+          python ../../scripts/check_windows_upgrade.py .. --from-hitch

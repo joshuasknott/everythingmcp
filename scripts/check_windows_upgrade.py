@@ -21,6 +21,7 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'http://127.0.0.1:8765'
 CHECKPOINT = 'd3951d3b0857d23a85da60852bcf80900e2241dc'
+PREVIOUS = '70a2e76d0625ff811cd123a6272a23cf65a651e1'
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
 from checkout_lab import sdk
 from everythingmcp.desktop import credential_store, data_dir, vault_key
@@ -119,17 +120,21 @@ print(json.dumps(dict(account=account, token=grant['token'])))
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('legacy', type=Path, help='Detached checkpoint directory in the CI workspace')
+    parser.add_argument('--from-hitch', action='store_true', help='Test Hitch 2.1.1 to current instead of EverythingMCP')
     args = parser.parse_args()
     guard()
     from win32com.client import Dispatch
     from win32com.shell import shell, shellcon
     prior = args.legacy.resolve(strict=True)
-    assert prior.parent == ROOT and prior.name == 'pre-hitch-build'
-    assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=prior, text=True).strip() == CHECKPOINT
-    old, = (prior / 'desktop/dist').glob('EverythingMCP-*.msi')
+    old_name = 'Hitch' if args.from_hitch else 'EverythingMCP'
+    old_schema = 8 if args.from_hitch else 3
+    old_commit = PREVIOUS if args.from_hitch else CHECKPOINT
+    assert prior.parent == ROOT and prior.name == ('hitch-2-1-build' if args.from_hitch else 'pre-hitch-build')
+    assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=prior, text=True).strip() == old_commit
+    old, = (prior / 'desktop/dist').glob(old_name+'-*.msi')
     new, = (ROOT / 'desktop/dist').glob('Hitch-*.msi')
     previous, current = msi_info(old), msi_info(new)
-    assert previous['ProductName'] == 'EverythingMCP' and current['ProductName'] == 'Hitch'
+    assert previous['ProductName'] == old_name and current['ProductName'] == 'Hitch'
     assert previous['UpgradeCode'] == current['UpgradeCode']
     assert previous['ProductCode'] != current['ProductCode']
     assert previous['MSIINSTALLPERUSER'] == current['MSIINSTALLPERUSER'] == '1'
@@ -145,15 +150,15 @@ def main():
     change_install(old, '/i')
     assert installed(previous)
     original = target / 'EverythingMCP.exe'
-    assert original.is_file() and (menu / 'EverythingMCP.lnk').is_file()
+    assert original.is_file() and (menu / (old_name+'.lnk')).is_file()
     print('Installed original per-user MSI', previous['ProductVersion'], flush=True)
     env = dict(os.environ)
     env.pop('PYTHONPATH', None)
     auth = json.loads(subprocess.check_output([sys.executable, '-c', SEED], cwd=prior, env=env, text=True))
     key = vault_key(db, create=False)
-    exercise(original, auth, 'EverythingMCP')
+    exercise(target / (old_name+'.exe'), auth, old_name)
     with sqlite3.connect(db) as connection:
-        assert connection.execute('PRAGMA user_version').fetchone()[0] == 3
+        assert connection.execute('PRAGMA user_version').fetchone()[0] == old_schema
     connection.close()
     change_install(new, '/i')
     assert installed(current) and not installed(previous)
@@ -172,6 +177,16 @@ def main():
     connection.close()
     from cryptography.fernet import Fernet
     assert json.loads(Fernet(key).decrypt(encrypted))['access_token'] == 'fixture-work-secret'
+    snapshots = list((db.parent/'backups').glob(f'upgrade-v{old_schema}-to-v{SCHEMA_VERSION}-*.emcp-backup'))
+    assert len(snapshots) == 1
+    from everythingmcp.backup import restore_snapshot
+    restored = restore_snapshot(snapshots[0], key, db.parent/'isolated-recovered.sqlite')
+    with sqlite3.connect(restored) as copy:
+        assert copy.execute('PRAGMA user_version').fetchone()[0] == old_schema
+        assert copy.execute('SELECT COUNT(*) FROM accounts').fetchone()[0] == 2
+        assert not copy.execute('SELECT 1 FROM grants WHERE revoked=0').fetchone()
+    copy.close()
+    print('Verified pre-migration snapshot and grant retirement during recovery.', flush=True)
     change_install(new, '/x')
     assert not installed(current) and not installed(previous)
     assert not shortcut.exists() and not original.exists() and not resolved.exists()

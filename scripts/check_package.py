@@ -104,7 +104,7 @@ async def restored_accounts(app, token, reports):
         print('The original account grant survived restart and returned the selected SQLite fields.',flush=True)
 
 
-async def start_agent(app, home):
+async def start_agent(app, home, *, http=False):
     tool,=app.owner('add_source', label='Local test', confirm=True,
         config=dict(kind='stdio',command=sys.executable, args=['-I',str(FIXTURES/'agent_tool.py')],
                     env={'TEST_RUN_ID':'bridge-test'}))['tools']
@@ -112,7 +112,7 @@ async def start_agent(app, home):
     log=home/'agent-events.txt'
     agent=app.owner('add_agent',label='Disposable agent',confirm=True,profile=dict(kind='acp',
         command=sys.executable,model='fixture-fast',timeout=90,
-        args=['-I',str(FIXTURES/'agent_acp.py'),'--log',str(log),'--wait','2','--tool','first',
+        args=['-I',str(FIXTURES/'agent_acp.py'),*(['--mcp-http'] if http else []),'--log',str(log),'--wait','2','--tool','first',
               '--arguments','{"site":"https://checkout.example.test"}']))['id']
     grant=app.owner('grant',name='Only one agent', accounts=[], permissions=[],
                     access=dict(agents={agent:'allow'}, tools={target:'allow'},agent_tools={agent:[target]}))
@@ -130,13 +130,13 @@ async def start_agent(app, home):
     return grant, work, pending, target, log
 
 
-async def check(command, home, *, accounts_only=False):
+async def check(command, home, *, accounts_only=False, http=False):
     app=Installation(command,home)
     with app.run():
         assert not app.owner('snapshot')['accounts']
         token, reports = await account_checks(app)
         if not accounts_only:
-            grant, work, pending, target, log = await start_agent(app, home)
+            grant, work, pending, target, log = await start_agent(app, home, http=http)
     if not accounts_only:
         print('Stopped packaged Hitch during the ACP request.',flush=True)
     with app.run():
@@ -156,7 +156,10 @@ async def check(command, home, *, accounts_only=False):
             child,=outcome['tool_calls']
             assert child['state']=='completed' and child['target']==target
             assert log.read_text(encoding='utf-8').count('session/prompt')==2
-            print('Recovered without replay. Approved retry used the installed bridge and returned the fixture finding.')
+            if http:
+                assert 'mcp_http' in log.read_text(encoding='utf-8')
+            print('Recovered without replay. Approved retry used', 'native MCP HTTP' if http else 'the installed stdio bridge',
+                  'and returned the fixture finding.')
 
 
 if __name__=='__main__':
@@ -164,9 +167,12 @@ if __name__=='__main__':
         raise RuntimeError('Use a Python interpreter with assertions enabled')
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cli',type=Path,help='Path to HitchCLI or an installed hitch executable')
-    parser.add_argument('--accounts-only',action='store_true',help='Only exercise local accounts and grant isolation')
+    selection=parser.add_mutually_exclusive_group()
+    selection.add_argument('--accounts-only',action='store_true',help='Only exercise local accounts and grant isolation')
+    selection.add_argument('--http-only',action='store_true',help='Test accounts and ACP with the native HTTP transport')
     args=parser.parse_args()
-    with TemporaryDirectory() as tmp:
-        asyncio.run(check(str(args.cli.resolve(strict=True)),Path(tmp),accounts_only=args.accounts_only))
-        if args.accounts_only:
-            print('Passed packaged folder, SQLite and independent grant checks. Skipped the agent bridge.')
+    for mode in (['accounts'] if args.accounts_only else ['http'] if args.http_only else ['stdio','http']):
+        with TemporaryDirectory() as tmp:
+            asyncio.run(check(str(args.cli.resolve(strict=True)),Path(tmp),accounts_only=mode=='accounts',http=mode=='http'))
+            if args.accounts_only:
+                print('Passed packaged folder, SQLite and independent grant checks. Skipped the agent bridge.')
