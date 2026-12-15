@@ -365,7 +365,10 @@ class Browser(unittest.TestCase):
             self._unlock_owner(page)
             page.locator('#connect-account').click()
             dialog = page.locator('#connect-dialog')
-            dialog.locator('.readiness-option', has_text='GitHub').click()
+            option = dialog.locator('.readiness-option', has_text='GitHub')
+            expect(option).to_contain_text('CLI detected')
+            option.click()
+            expect(dialog.get_by_role('button', name='Continue with GitHub')).not_to_be_visible()
             entry = dialog.get_by_label('GitHub repository')
             expect(entry).to_be_visible()
             entry.fill('company/shop')
@@ -437,7 +440,7 @@ class Browser(unittest.TestCase):
         # Live read-only beta unconfigured OAuth readiness guidance in + Connect modal
         page.set_viewport_size({"width": 1440, "height": 900})
         clean_env = {k: "" for k in OAUTH_ENV_VARS}
-        with mock.patch.dict(os.environ, clean_env):
+        with mock.patch.dict(os.environ, clean_env), mock.patch('everythingmcp.github_cli.executable', return_value=None):
             page.goto(live_srv.base + "/", wait_until="networkidle")
             self._unlock_owner(page)
             page.locator("#directory .empty-card").wait_for()

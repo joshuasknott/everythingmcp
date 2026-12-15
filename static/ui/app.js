@@ -1130,9 +1130,9 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
         name.maxLength = 201;
         name.autocomplete = 'off';
         repo.append(el('span', 'GitHub repository'), name);
-        const connect = el('button', 'Connect with GitHub CLI', 'btn btn-secondary');
+        const connect = el('button', 'Connect with GitHub CLI', 'btn btn-primary');
         connect.type = 'submit';
-        cli.append(el('strong', 'Use your signed-in GitHub CLI'),
+        cli.append(el('strong', 'Use your GitHub CLI login'),
           el('p', 'Read issues and pull requests in one repository. Hitch checks the active identity on each request. Comments stay off.', 'field-hint'),
           repo, connect);
         cli.addEventListener('submit', async event => {
@@ -1152,7 +1152,15 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
             done();
           }
         });
-        detailMount.append(cli);
+        // The label is shared across all methods. Keep OAuth setup out of
+        // the path of a local reader who already has GitHub CLI installed.
+        const alternatives = el('details', undefined, 'accordion-details');
+        const oauthOptions = el('div', undefined, 'stack');
+        alternatives.append(el('summary', 'Connect using GitHub OAuth instead'), oauthOptions);
+        oauthOptions.append(...Array.from(detailMount.children));
+        detailMount.append(labelField, cli);
+        if (!writeDisabled) detailMount.append(writeLabel);
+        detailMount.append(alternatives);
       }
 
       const manualDetails = el('details', undefined, 'accordion-details');
@@ -1215,6 +1223,10 @@ import { byId, el, makeIcon, glyph, formatDate, setBusy, asList, asObject, sourc
       const top = el('span', undefined, 'readiness-option-top');
       top.append(makeIcon(meta.icon), el('span', meta.name));
       const badge = el('span', p.manual_only ? 'Provider token' : p.configured ? 'OAuth Ready' : 'Env Setup Needed', 'pill ' + (p.manual_only ? 'pill-navy' : p.configured ? 'pill-ok' : 'pill-warn'));
+      if (p.id === 'github' && readiness.github_cli) {
+        badge.textContent = 'CLI detected';
+        badge.className = 'pill pill-ok';
+      }
       btn.append(top, badge);
       btn.addEventListener('click', () => {
         state.selectedReadinessProvider = p.id;
