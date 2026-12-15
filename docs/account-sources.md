@@ -29,6 +29,16 @@ Use the direct HTTPS collection URL, username and app password from your provide
 
 Choose a dedicated folder of up to 10,000 entries. Every current and future eligible file directly inside the folder becomes available under that account. Move out anything you do not want to share first. Only UTF-8 `.txt`, `.md`, `.rst`, `.csv` and `.tsv` files up to 512 KiB qualify. Search examines file names and the first 100,000 text characters. A truncated read has `partial: true`. Hidden entries, links, nested folders, binary files and network shares on Windows are excluded. Use the exact file name as the native item ID. If you replace the folder itself, connect it again.
 
+## Cloud files
+
+Search by file name in Dropbox and Box or by object key in S3. Reads extract UTF-8 text and common text formats, including Markdown, CSV and JSON, plus Word, Excel and PowerPoint Open XML files up to 4 MB. Other formats and larger items return metadata and a link. Hitch does not issue public sharing links. Treat your source credentials as secrets and reconnect when they expire.
+
+| Connector | Scope and setup |
+| --- | --- |
+| [Dropbox](https://developers.dropbox.com/dbx-file-access-guide) | Grant account_info.read, files.metadata.read and files.content.read on a dedicated token. Set a folder path such as `/Reports`. Use `/` for direct root files. Only direct files are included. Reads recheck the parent folder and downloaded revision. |
+| [Box](https://developer.box.com/reference/get-folders-id-items) | Enter the folder ID from the URL and a read-only access token. Only direct files qualify. Hitch verifies the parent folder and requests the indicated version. A signed Box download URL stays inside Hitch and receives no OAuth header. |
+| [Amazon S3](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) | Enter the AWS region, standard bucket name without dots, expected owner account ID and one nonempty key prefix ending in `/`. Include a session token for temporary credentials. Restrict ListBucket and GetObject permissions to this prefix, including nested keys. Hitch signs requests using only these credentials and checks the object ETag before downloading. Provider fees can apply. |
+
 ## Databases
 
 Each connection exposes one owner-selected projection. Apps can supply only search text, a page cursor or an exact item ID. The database login must have the minimum read permissions required for that scope. Search filters bounded pages of projected values inside Hitch. It never runs query text as SQL, a MongoDB expression or a Redis command. Use a dedicated dataset. Future records in the selected scope are included.

@@ -5,9 +5,10 @@ from .dav import CalDAV, CardDAV
 from .local import LocalFiles, SQLite
 from .mail import IMAP, IMAPReply
 from .research import ArXiv, Crossref, OpenAlex, Zotero
+from .storage import Box, Dropbox, S3
 
 _SOURCES = (IMAP(), IMAPReply(), CalDAV(), CardDAV(),
-            LocalFiles(), SQLite(), Postgres(), MySQL(), MongoDB(), Redis(),
+            LocalFiles(), Dropbox(), Box(), S3(), SQLite(), Postgres(), MySQL(), MongoDB(), Redis(),
             ArXiv(), Crossref(), OpenAlex(), Zotero())
 ADAPTERS = {source.id: Account(source) for source in _SOURCES}
 

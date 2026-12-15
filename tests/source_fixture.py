@@ -26,8 +26,8 @@ class AccountsFixture(unittest.TestCase):
         status, data, headers = self.pending.pop(0)
         return httpx.Response(status, stream=httpx.ByteStream(data), headers=headers)
 
-    def connect(self, key, **values):
-        adapter = sources.ADAPTERS[key]
+    def connect(self, provider, **values):
+        adapter = sources.ADAPTERS[provider]
         identity, credential = adapter.authorize(values, 'fixture-owner-secret', None)
         self.assertTrue(identity)
         return adapter, credential
