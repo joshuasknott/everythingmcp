@@ -1,4 +1,5 @@
 import { el, makeIcon, formField, setBusy, glyph, sourceLink } from './dom.js';
+import { apiFields, apiReview } from './provider-fields.js';
 
 const agentTypes = {
   codex: {title: 'Codex', kind: 'acp', program: 'codex-acp', icon: 'codex',
@@ -157,11 +158,11 @@ function executable(form, preset, detected, initial = {}) {
 
 // Discovery belongs to the open form only. Launch settings can change while
 // the agent is answering. Never apply a response to a later draft or preset.
-function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras, auth, timeout, localModel, offline}) {
-  const check = el('button', localModel ? 'Check models' : 'Check agent', 'btn btn-secondary btn-sm');
+function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras, auth, timeout, localModel, offline, provider}) {
+  const check = el('button', localModel || provider ? 'Check models' : 'Check agent', 'btn btn-secondary btn-sm');
   check.type = 'button';
   const bar = el('div', undefined, 'row-wrap');
-  bar.append(check, el('span', localModel ? 'Optional. List models without sending a prompt.'
+  bar.append(check, el('span', localModel || provider ? 'Optional. Check the catalogue without sending a prompt.'
     : offline ? 'Optional. Open an offline session to check models.' : 'Optional. Find models and sign-in methods.', 'field-hint'));
   const box = el('div', undefined, 'stack agent-discovery');
   const status = el('p');
@@ -182,7 +183,7 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
     warning.hidden = true;
     refresh = () => {};
     status.className = 'field-hint';
-    status.textContent = localModel ? 'Server settings changed. Check again for current models.'
+    status.textContent = localModel || provider ? 'Server settings changed. Check again for current models.'
       : 'Launch settings changed. Check again for current options.';
   }
   launch.addEventListener('input', invalidate);
@@ -214,7 +215,7 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
     status.textContent = result.message || 'Unable to check this agent.';
     const methods = [...new Set(result.auth_methods || [])];
     const models = result.ok ? [...new Set(result.models || [])] : [];
-    if (!localModel && methods.length) {
+    if (!localModel && !provider && methods.length) {
       const row = el('div', undefined, 'row-wrap');
       row.append(el('strong', 'Sign-in methods', 'field-hint'));
       for (const id of methods) {
@@ -233,6 +234,7 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
       choices.append(row);
     }
     if (!result.ok) return;
+    if (provider && !models.length) return;
     if (!models.length) {
       choices.append(el('p', localModel ? 'No selectable models. Load a model with a simple ID, then check again.'
         : 'This agent did not list selectable models. Leave both model fields blank to use its default.', 'field-hint'));
@@ -282,8 +284,9 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
     try {
       const profile = read();
       const confirmed = await askConfirm({
-        title:localModel ? 'Check models on this local server?' : 'Start this agent to check its options?',
-        bodyNodes:review('', profile, true, true), confirmText:'Run check'
+        title:provider ? 'Check the model catalogue?' :
+          localModel ? 'Check models on this local server?' : 'Start this agent to check its options?',
+        bodyNodes:review('', profile, true, true, provider), confirmText:'Run check'
       });
       if (!confirmed || !check.isConnected || draft !== revision) return;
       done = setBusy(check, true, 'Checking…');
@@ -292,7 +295,7 @@ function discovery({ownerCall, askConfirm}, launch, read, submit, {model, extras
       warning.hidden = true;
       refresh = () => {};
       status.className = 'field-hint';
-      status.textContent = localModel ? 'Checking the local server…' : 'Opening an ACP session…';
+      status.textContent = provider ? 'Checking the catalogue…' : localModel ? 'Checking the local server…' : 'Opening an ACP session…';
       const result = await ownerCall('discover_agent', {profile, confirm:true});
       if (check.isConnected && draft === revision) render(result);
     } catch (error) {
@@ -313,10 +316,11 @@ function agentSettings(form, preset, ui, submit, detected, initial = {}) {
   const viaAcp = preset.kind === 'acp' || offline;
   const localModel = preset.kind === 'local_chat';
   const providers = ui.state.hitch.providers || [];
+  const provider = !viaAcp && !localModel && providers.find(p => p.kind === preset.kind);
   const guide = localModel ? 'Use a trusted llama.cpp-compatible server on this computer. Local servers can forward prompts to other services.'
     : providers.find(p => p.kind === preset.kind)?.guide;
   const intro = el('div', undefined, 'connection-intro');
-  intro.append(preset.icon ? makeIcon('/ui/assets/' + preset.icon + '.svg') : glyph(localModel ? 'laptop' : 'agents'),
+  intro.append(preset.icon ? makeIcon('/ui/assets/' + preset.icon + '.svg') : glyph(localModel || provider?.port ? 'laptop' : 'agents'),
     el('p', guide || (viaAcp ? 'Use an installed ACP agent.' : 'Use an API key for this profile.'), 'field-hint'));
   if (preset.docs) {
     const link = sourceLink(preset.docs);
@@ -363,9 +367,11 @@ function agentSettings(form, preset, ui, submit, detected, initial = {}) {
     launch.append(login.box);
     launchSettings = () => ({kind:'acp', ...command(), home:home.value.trim(),
       auth_method:auth.value.trim(), timeout:timeout.valueAsNumber});
+  } else if (provider) {
+    launchSettings = apiFields(launch, provider, key, timeout);
   }
   if (launchSettings) {
-    picker = discovery(ui, launch, launchSettings, submit, {model, extras, auth, timeout, localModel, offline});
+    picker = discovery(ui, launch, launchSettings, submit, {model, extras, auth, timeout, localModel, offline, provider});
     form.append(launch, picker.box);
   } else {
     form.append(formField('API key', key, 'Use a dedicated key with spending limits on the provider account.'));
@@ -374,6 +380,8 @@ function agentSettings(form, preset, ui, submit, detected, initial = {}) {
     formField('Default model', model, viaAcp
       ? 'Leave both model fields blank to use the agent default. Choose exact IDs supported by the agent.'
       : localModel ? 'Choose an advertised ID or enter it here. For a model path, start llama.cpp with a simple --alias.'
+      : preset.kind === 'azure_openai' ? 'Enter the exact Azure deployment name.'
+      : provider?.port ? 'Use an ID listed by this local server.'
       : 'Enter a model ID available to this API key.'),
     formField('Other allowed models', extras, 'Optional. Apps with access to this profile may choose any of these models.')
   );
@@ -389,6 +397,7 @@ function agentSettings(form, preset, ui, submit, detected, initial = {}) {
     settings.models = Array.from(new Set([settings.model, ...extraModels].filter(Boolean)));
     if (settings.models.length > 100) throw new Error('Choose up to 100 models, including the default.');
     if (viaAcp) return {...settings, ...launchSettings()};
+    if (provider) return {...settings, ...launchSettings(), max_output_tokens:cap.valueAsNumber};
     if (localModel) {
       if (!settings.model || settings.models.some(id => !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,255}$/.test(id))) {
         throw new Error('Use a simple model ID starting with a letter or number. Set --alias in llama.cpp if the server reports a file path.');
@@ -512,7 +521,7 @@ function pluginSettings(form) {
 
 // The confirmation renders the destination and launch command from the exact
 // submitted values. API keys, server tokens and environment values stay hidden.
-function review(label, config, isAgent, checking = false) {
+function review(label, config, isAgent, checking = false, provider) {
   const local = ['acp', 'stdio', 'local'].includes(config.kind);
   const localModel = isAgent && config.kind === 'local_chat';
   const details = el('dl', undefined, 'proposal-meta');
@@ -520,7 +529,7 @@ function review(label, config, isAgent, checking = false) {
     if (value != null && value !== '') details.append(el('dt', title), el('dd', String(value)));
   }
   add('Connection', label);
-  add('Type', config.kind === 'acp' ? 'ACP agent' : isAgent ? agentTypes[config.kind].title : toolTypes[config.kind].title);
+  add('Type', config.kind === 'acp' ? 'ACP agent' : isAgent ? provider?.name || agentTypes[config.kind].title : toolTypes[config.kind].title);
   if (config.kind === 'docker_acp') {
     add('Docker CLI', config.command);
     add('Image', config.image);
@@ -551,6 +560,9 @@ function review(label, config, isAgent, checking = false) {
   }
   add('Timeout', (checking ? Math.min(config.timeout, 30) : config.timeout ?? 60) + ' seconds');
   const nodes = [details];
+  if (provider && !localModel && !['acp', 'docker_acp'].includes(config.kind)) {
+    return [...nodes, ...apiReview(provider, config, checking, add)];
+  }
   if (config.kind === 'docker_acp') {
     nodes.push(el('p', 'Use a trusted Docker engine and image. The agent runs as a non-root user with a read-only image and a temporary home. No network, host folders, credentials or shared tools.', 'alert-warning'));
     nodes.push(el('p', checking ? 'This opens one container to check models without a prompt. Hitch removes it afterwards.'
@@ -600,12 +612,29 @@ function initialFields(values) {
 export function connectionForm(ui, role, preset = '', prefill = {}) {
   const {state, ownerCall, askConfirm, refreshOwnerData, showNotice, closeSetup} = ui;
   const agent = role === 'agent';
-  const types = agent ? agentTypes : toolTypes;
+  const types = agent ? {...agentTypes} : toolTypes;
+  if (agent) {
+    for (const provider of state.hitch.providers || []) {
+      types[provider.kind] ??= {title:provider.name, kind:provider.kind};
+    }
+  }
   const form = el('form', undefined, 'stack settings-form');
   const picker = el('select');
+  const groups = new Map();
   for (const [name, entry] of Object.entries(types)) {
     const title = agent && entry.program ? entry.title + ' via ACP' : entry.title;
-    picker.add(new Option(title, name));
+    if (!agent) picker.add(new Option(title, name));
+    else {
+      const group = ['acp', 'docker_acp', 'a2a'].includes(entry.kind) ? 'Agents'
+        : ['local_chat', 'ollama', 'lm_studio', 'vllm'].includes(entry.kind) ? 'Local models' : 'Model APIs';
+      if (!groups.has(group)) {
+        const element = el('optgroup');
+        element.label = group;
+        groups.set(group, element);
+        picker.append(element);
+      }
+      groups.get(group).append(new Option(title, name));
+    }
   }
   if (Object.hasOwn(types, preset)) picker.value = preset;
   const label = textInput({required:true, placeholder:agent ? 'e.g. Work reviewer' : 'e.g. Test browser', maxLength:80});
@@ -715,7 +744,8 @@ export function connectionForm(ui, role, preset = '', prefill = {}) {
       if (!login && payload.config?.oauth) throw new Error('Choose MCP over HTTP to sign in with OAuth.');
       const confirmed = await askConfirm({
         title: agent ? 'Add this agent profile?' : 'Connect this tool source?',
-        bodyNodes: review(payload.label, agent ? payload.profile : payload.config, agent),
+        bodyNodes: review(payload.label, agent ? payload.profile : payload.config, agent, false,
+          agent && state.hitch.providers?.find(p => p.kind === payload.profile.kind)),
         confirmText: agent ? 'Add profile' : login ? 'Check provider' : 'Connect source'
       });
       if (!confirmed || !form.isConnected) return;
