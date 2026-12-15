@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import secrets
 import sqlite3
 import tempfile
 from cryptography.fernet import Fernet, InvalidToken
@@ -20,15 +21,7 @@ def automatic_backup(db_path, key_bytes, folder, *, day=None):
     cipher = Fernet(key_bytes)
     if destination.is_file() and cipher.extract_timestamp(destination.read_bytes()):
         return destination
-    with tempfile.TemporaryDirectory(dir=folder) as work:
-        path = Path(work) / 'copy.sqlite'
-        _sqlite_copy(db_path, path)
-        _verify_db_and_key(path, key_bytes)
-        staged = Path(work) / 'copy.emcp-backup'
-        staged.write_bytes(cipher.encrypt(path.read_bytes()))
-        if cipher.decrypt(staged.read_bytes()) != path.read_bytes():
-            raise ValueError('Backup verification failed')
-        os.replace(staged, destination)
+    _write_snapshot(db_path, key_bytes, destination)
     for old in sorted(folder.glob('daily-????-??-??.emcp-backup'), reverse=True)[7:]:
         if old != destination and not old.is_symlink():
             # Only expire files authenticated by this installation.
@@ -38,6 +31,34 @@ def automatic_backup(db_path, key_bytes, folder, *, day=None):
                 continue
             old.unlink()
     return destination
+
+
+def _write_snapshot(db_path, key_bytes, destination, *, expected_version=None):
+    cipher = Fernet(key_bytes)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as work:
+        path = Path(work) / 'copy.sqlite'
+        _sqlite_copy(db_path, path)
+        version = _verify_db_and_key(path, key_bytes)
+        if expected_version is not None and version != expected_version:
+            raise ValueError('The database changed during the backup. Reopen Hitch.')
+        with closing(sqlite3.connect(path)) as db:
+            if db.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
+                raise ValueError('Hitch could not verify the database copy.')
+        staged = Path(work) / 'copy.emcp-backup'
+        staged.write_bytes(cipher.encrypt(path.read_bytes()))
+        if cipher.decrypt(staged.read_bytes()) != path.read_bytes():
+            raise ValueError('Backup verification failed')
+        os.replace(staged, destination)
+
+
+def upgrade_backup(db_path, key_bytes, folder, before, after):
+    """Always preserve the last pre-migration state outside the daily rotation."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    path = folder / f'upgrade-v{before}-to-v{after}-{stamp}-{secrets.token_hex(5)}.emcp-backup'
+    _write_snapshot(db_path, key_bytes, path, expected_version=before)
+    return path
 
 
 def restore_snapshot(snapshot, key_bytes, target):
@@ -52,6 +73,14 @@ def restore_snapshot(snapshot, key_bytes, target):
         with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute("UPDATE grants SET revoked=1")
             conn.execute("DELETE FROM pending")
+            # A sender might have been removed since the snapshot. Recover its
+            # retained events, then require the owner to issue a new signing key.
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hitch_events'").fetchone():
+                cipher = Fernet(key_bytes)
+                for account, blob in conn.execute("SELECT id,secret FROM accounts WHERE provider='webhook_inbox'").fetchall():
+                    config = json.loads(cipher.decrypt(blob))
+                    config['signing_key'] = None
+                    conn.execute('UPDATE accounts SET secret=? WHERE id=?', (cipher.encrypt(json.dumps(config).encode()), account))
             for table in ("mcp_tokens","mcp_codes","mcp_consent"):
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
                     conn.execute('DELETE FROM ' + table)

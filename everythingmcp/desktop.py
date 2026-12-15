@@ -16,7 +16,7 @@ from cryptography.fernet import Fernet
 import httpx
 import uvicorn
 
-from .backup import automatic_backup, restore_snapshot, _verify_db_and_key
+from .backup import automatic_backup, restore_snapshot, upgrade_backup, _verify_db_and_key
 from .oauth import CONFIG
 from .server import STATIC, INFO, HitchServer, create_app
 from .updates import stage_update
@@ -149,7 +149,7 @@ def recover(root, db):
     target = root/('recovered-'+secrets.token_hex(5)+'.sqlite')
     restore_snapshot(snapshot,key,target)
     messagebox.showinfo('Recovered a separate database',
-        f'{target}\n\nAll recovered grants and pending actions were invalidated. '
+        f'{target}\n\nAll recovered grants, pending actions and event signing keys were invalidated. '
         'To use this copy, quit Hitch, keep your current desktop.sqlite in a safe location, '
         'then rename the recovered file to desktop.sqlite and reopen the app.')
     webbrowser.open(root.as_uri())
@@ -179,7 +179,7 @@ class LocalServer:
             if Path(db).exists():
                 version=_verify_db_and_key(db,self.key)
                 if version<SCHEMA_VERSION and not demo:
-                    automatic_backup(db,self.key,Path(db).parent/'backups')
+                    upgrade_backup(db,self.key,Path(db).parent/'backups',version,SCHEMA_VERSION)
             self.store = Store(str(db), self.key, demo=demo, catalog=catalog, live_writes=live_writes and not demo)
             if demo and self.store.has_mode('live'):
                 raise RuntimeError('Use a separate database for the demo')
