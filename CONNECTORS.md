@@ -1,10 +1,12 @@
-# Connector marketplace
+# Accounts in Hitch
 
-Open **Accounts → Connect** in live mode. Filter by task, connected account or name. The catalog contains built-in adapters and operator-approved MCP servers. Adding a connection verifies an identity and stores a credential. To use the connection, an AI client still needs its own grant.
+In live mode, open **Accounts → Add account**. Choose the connector, enter a label and sign in or supply a restricted token. Check the displayed identity. Repeat for each additional account. An app can use an account only after you select that connection and the allowed operations in its grant. Connecting a new identity never expands an existing grant.
+
+For example, select Work Gmail and two Outlook accounts in a support grant. Leave Personal unchecked. Ask your app to list accounts and give the exact account IDs to `search` when narrowing a request. Keep the account ID and item ID together for each `read` and `propose_action`. A partial failure has its own status and leaves the other results intact.
 
 ## What each connector can do
 
-The table describes implemented capabilities. See the [test results](TEST-RESULTS.md) for the scope of live checks. The original five use the setup in [the main guide](README.md#live-provider-setup).
+These are implemented capabilities. See [test results](TEST-RESULTS.md) for the scope of live checks and [provider setup](README.md#live-provider-setup) for environment variables and callbacks.
 
 | Source | Account connection | Read scope and limitations |
 | --- | --- | --- |
@@ -21,18 +23,26 @@ The table describes implemented capabilities. See the [test results](TEST-RESULT
 | [GitLab.com](https://docs.gitlab.com/api/issues/) | Token with read_api | Project issues. Optional project IDs. |
 | [Stripe](https://docs.stripe.com/api/invoices/list) | Restricted key with account and invoice read permissions | Invoice number, status and amount filtering per page. Start in test mode. |
 
-For Microsoft, register the additional callback paths /oauth/callback/onedrive and /oauth/callback/teams under the same origin. Manual tokens never refresh automatically. The broker checks a token's identity but cannot reduce provider permissions intrinsic to a token. Use the narrowest available provider permissions.
+## OAuth and provider tokens
+
+- **Google.** Configure your own [web OAuth client](https://developers.google.com/identity/protocols/oauth2/web-server) for Workspace MCP. Hitch requests `openid email` for identity and the service’s read scope (`gmail.readonly`, `drive.readonly` or `calendar.events.readonly`). The three MCP hosts are `gmailmcp.googleapis.com`, `drivemcp.googleapis.com` and `calendarmcp.googleapis.com`. The default path is `/mcp/v1`. Setting `EMCP_GOOGLE_MCP_MODE=self` uses `/mcp/v1self`. Check availability and consent restrictions with your Google project. Gmail reply consent adds `gmail.send`.
+- **Microsoft.** Register the exact Web callbacks for Outlook, OneDrive or Teams. Check which [account types](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) the app accepts. Hitch uses delegated `offline_access` and `User.Read` plus `Mail.Read`, `Files.Read` or `Chat.Read`. Outlook reply consent adds `Mail.Send`. Outlook and OneDrive use the common endpoint. Teams uses the organizations endpoint.
+- **GitHub.** Hitch requests `read:user` for identity and supports public issue reads. Optional comment consent adds the broader `public_repo` scope. Check the [scope definitions](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) before consenting. For private work issues, use a fine-grained token restricted to those repositories with issue read access. Use repository filters in the Hitch grant as well. Hitch does not request the broad `repo` OAuth scope.
+
+Account replies and comments require a write-enabled session, provider access, the right grant and a fresh owner decision on the exact draft. Review the proposed sender and destination. Manual tokens never refresh automatically. Hitch verifies identity but cannot reduce the permissions intrinsic to a token.
 
 **Search-only clients** receive titles, sender, source, date, kind and item IDs. Snippets require read capability. Search operators and item counts can still reveal whether something matches. Filters act on returned records, so an empty page may have a next cursor. A missing container ID excludes that result from a restricted grant.
 
-## Add a third-party MCP server
+## Map another MCP server as an account
+
+For browser automation, general-purpose MCP servers or local programs, follow [Share a tool](docs/tools.md). The mapping below is for services that implement the same identity, search and read contract as an account.
 
 1. Review its endpoint, tools, data handling and authorization. Use a separate read-only token. Treat all remote content as untrusted. A tool name by itself cannot guarantee a server avoids side effects.
 2. Copy [the sample](deploy/connectors.example.json) to a private location. Configure the three reviewed tool names. The JSON must contain no secrets. HTTPS is required except for IP loopback HTTP. Query strings and fragments are refused.
 3. Start the broker with `--connectors PATH` or place `connectors.json` in the desktop app's data folder and restart.
-4. Choose **Custom MCP** in the marketplace. Review the endpoint and connect that server with its own token. Changing the server or mapping requires a fresh connection. Disconnect obsolete entries to delete their credentials.
+4. Choose the configured MCP source in **Add account**. Review the endpoint and connect that server with its own token. Changing the server or mapping requires a fresh connection. Disconnect obsolete entries to delete their credentials.
 
-The transport is Streamable HTTP. Responses may use structured JSON or a JSON text block. Only the mapped operations are called. The broker never forwards arbitrary client tool names, loads executable plugins, or supports third-party write tools through this mapping.
+The transport is Streamable HTTP. Responses may use structured JSON or a JSON text block. The account adapter calls only the following mapped operations.
 
 | Operation | Arguments | Expected JSON |
 | --- | --- | --- |
@@ -43,6 +53,8 @@ The transport is Streamable HTTP. Responses may use structured JSON or a JSON te
 Omit unused cursors. Each page may contain up to 100 results. Sources with different contracts need an adapter. No public submissions or remote code installation are enabled.
 
 ## Run live acceptance checks
+
+Run `python scripts/check_public.py --codex` to test a public GitHub issue read and Microsoft Learn tool call from an isolated Codex profile. The public repository fixture uses a synthetic account identity. This check makes network requests and needs no provider credentials.
 
 With a signed-in GitHub CLI, run `python scripts/check_live.py --github-cli`. The broker checks identity and uses a temporary grant limited to the public python/cpython repository to search and read an issue. The script uses `gh api` for GET requests and checks that the revoked grant is rejected before disconnecting the temporary account. Credentials stay with the CLI. This mode does not test the broker's native bearer-token transport or OAuth sign-in.
 

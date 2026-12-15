@@ -37,6 +37,7 @@ include = [
     "/requirements.txt",
     "/scripts/check_live.py",
     "/docs",
+    "/examples",
 ]
 
 [tool.hatch.build.targets.wheel]

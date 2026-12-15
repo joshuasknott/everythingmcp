@@ -1,157 +1,109 @@
-# EverythingMCP
+# Hitch
 
-**Local-only preview · [MIT licence](LICENSE)**. Start on this computer using the loopback address. Connected providers still receive requests for the accounts and items you access. No hosted broker is required.
+**A universal adapter for your work. You choose where you work.**
 
-One account-aware broker, one authenticated MCP URL, one inbox. Run locally as a single owner or test [operator-managed team workspaces](deploy/README.md). The owner creates distinct client grants, each restricted to named accounts and operations. Twelve built-in connectors support read-only use by default. See [connector coverage](CONNECTORS.md), the [desktop build guide](desktop/README.md) and [verification results](TEST-RESULTS.md) before using real data.
+Connect an app to one local MCP endpoint. Ask Codex to find reports across three inboxes, send approved excerpts to a second agent, run a shared browser tool and bring the findings back to the same conversation. Give Claude Code or an editor a different view of the same setup.
 
-## Start locally (Windows PowerShell)
+Hitch runs in the background. Open its small management window to connect accounts, register agents and tools, review permissions or diagnose a failure. Close it afterwards. The existing Unified inbox is still available for inspecting a grant.
 
-Install from the repository (or run directly from the checkout):
+[Watch a 45-second walkthrough](marketing/assets/demo.mp4) · [Get a desktop build](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) · [Read the verification report](TEST-RESULTS.md)
 
-```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pip install --no-deps .
-.\.venv\Scripts\everythingmcp --demo
-```
+## Try it safely
 
-For active development from a checkout, install in editable mode (`.\.venv\Scripts\python.exe -m pip install --no-deps -e .`) or run directly without installing:
+Use an unsigned build from a successful **Desktop packaging checks** run, or install from source below. The [desktop guide](desktop/README.md) covers Windows, macOS, starting at login and upgrades. **Upgrading from EverythingMCP?** Back up the database and key before opening it with Hitch. The [pre-Hitch tag](https://github.com/joshuasknott/everythingmcp/tree/pre-hitch) preserves the original code.
+
+From the repository root on Windows, use Python 3.12 or 3.13.
 
 ```powershell
-.\.venv\Scripts\python.exe -m everythingmcp.server --demo
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+.\.venv\Scripts\hitch.exe --demo
 ```
 
-Enter a new, strong owner token privately at the terminal prompt (24+ characters). The startup banner prints the active mode (`Demo mode`, `Live read-only beta`, or `Live writes enabled`), local dashboard URLs (`http://127.0.0.1:8765` and `/accounts`), MCP endpoint (`http://127.0.0.1:8765/mcp`), database and key paths, and configured provider OAuth readiness count (never secrets or tokens).
+On macOS or Linux, use the CLI.
 
-Open `http://127.0.0.1:8765` (route aliases: `/` and `/accounts` land on **Accounts**; `/console` opens the same unified workspace on **Unified inbox**; `/preview` opens a no-database sample directory preview). Unlock once with your owner token—your in-memory session persists across the five navigation tabs without writing tokens to `localStorage`, `sessionStorage`, or URLs:
-- **Overview** shows the access matrix, expiring grants, provider health and pending approvals. The workspace locks after 15 minutes without interaction. Use Ctrl+K or Command+K to search. Theme selection lasts for this page.
-- **Accounts**: View provider-grouped accounts, inspect live OAuth readiness and callback URLs via **+ Connect**, or disconnect an account.
-- **AI Access**: Create, copy, inspect, and revoke per-client grants (both OAuth clients and local manual grants).
-- **Unified inbox**: Search and read across permitted accounts with per-account status banners, switch active client grants, and draft write proposals when enabled. In `--demo`, unlocked demo quick-start actions let you jump straight into **Unified inbox** with a scoped Work or Personal AI grant.
-- **Activity**: Review pending write proposals (including destination and `Reply-To` mismatch checks), approve or reject them, purge expired data, and inspect recent audit events.
-
-Do not share the owner token with an MCP client. Demo items are synthetic (`Work Gmail`, `Personal Gmail`, `Work Drive`, `Work Calendar`, `Work Outlook`, `Work GitHub`, `Offline test account`), clearly labeled, stored in an isolated demo database (`everythingmcp-demo.sqlite` / `broker-demo.key`), and live connections are disabled in `--demo` mode.
-
-For real accounts (read-only beta by default), start without `--demo` using a live database/key pair:
-
-```powershell
-.\.venv\Scripts\everythingmcp --db live.sqlite --key live.key
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/hitch --demo
 ```
 
-Live write proposals and approvals are disabled by default in the read-only beta; pass `--enable-live-writes` only after reviewing destination verification and provider scopes. The server refuses to mix demo and live databases.
+Choose a strong owner token of at least 24 characters at the private prompt. Keep this terminal running. Open [Hitch settings](http://127.0.0.1:8765/) and unlock with that token. The desktop version generates its own token each launch. Use **Copy owner token** in the tray. **Never give the owner token to a client or agent.**
 
-## Upgrade, disconnect, and backup/restore
+The CLI demo uses `everythingmcp-demo.sqlite` and `broker-demo.key`. The desktop demo is temporary. Both use fictional data and disable external connections. A separate AI app may still transmit your conversation to its own provider.
 
-Before upgrading (`pip install --upgrade .`), create and verify a backup of your database and key:
+## One conversation in Codex
 
-```powershell
-.\.venv\Scripts\everythingmcp --db live.sqlite --key live.key --backup .\backups\pre-upgrade
-.\.venv\Scripts\everythingmcp --verify-backup .\backups\pre-upgrade
+1. In **Agents**, choose **Set up checkout demo** and **Add demo connections**. The new connections start private.
+2. Select **Connect app** and review the local endpoint before adding it. Alternatively, run the two commands below. Skip the first if the endpoint is already configured. Use the existing server name, including `everythingmcp` on older setups.
+3. In the browser, check the requesting app, resource and return address. Unlock and select **Work · Support** (Gmail), **Work · Operations** and **University · Store** (Outlook), and **Work · Engineering** (GitHub). Grant search, read and reply proposals. Leave the personal identities unchecked.
+4. Share the three sample agents and the `test_checkout` tool. In **App access**, edit the app’s sharing. Give Antigravity access to that tool. Choose **Allow** for these sample connections to run without separate Hitch reviews. Pick Claude and `sample` as the defaults. The app may still ask for its own approvals.
+5. Refresh the app’s MCP connection if necessary. Close the Hitch window, leave the service running and ask the following in Codex.
+
+```sh
+codex mcp add hitch --url http://127.0.0.1:8765/mcp
+codex mcp login hitch --oauth-client-registration dcr
 ```
 
-To restore into a clean location (or add `--force` to overwrite existing files):
+> Find reports of checkout failures across my work Gmail and both Outlook inboxes. Match them to issues in my work GitHub. Show me the relevant excerpts before sharing them. Ask Devin to investigate the code and Antigravity to reproduce the bug using my browser tool on the test site. Have Claude compare their findings, then draft a reply from the account that received each report. Let me review the drafts before sending.
 
-```powershell
-.\.venv\Scripts\everythingmcp --db live-restored.sqlite --key live-restored.key --restore .\backups\pre-upgrade
-```
+Expect three reports linked to `shop/web#418`. Inspect the excerpts, then confirm which may be shared. Ask for progress, cancel one task or pass completed findings to another profile. Each draft must identify the receiving account. Review it in **Activity** and ask the original client for its receipt. Demo delivery is simulated.
 
-Backups use SQLite's online backup API, verify key decryption against encrypted database rows, and write SHA-256 checksums in `manifest.json`. Store backups securely; `broker.key` decrypts stored provider tokens. To disconnect a single account and delete its stored credentials and pending proposals, open **Accounts** → **Disconnect** (which also strips the account from grants, revokes empty grants, and vacuums the database). To purge expired pending proposals, OAuth codes, consent rows, and expired or revoked tokens and spent access tokens at any time, open **Activity** → **Purge expired data** or run `everythingmcp --db live.sqlite --key live.key --purge-expired` (expired records are also purged on server startup). Spent refresh-token hashes remain until expiry or revocation for replay detection. A CLI restore recovers historical grants. Review and revoke them before sharing the restored service.
+For a repeatable version with a **real Codex client, a scripted local model, separate ACP processes and a real Chromium checkout** on a disposable site, run the [conversation check](#repeat-the-checks). It uses temporary app settings and asks at both review points.
 
-The database and encryption key are generated locally. Restrict their filesystem permissions and back them up separately; losing the key loses credentials. Do not commit either. Use a separate OS account/device where appropriate. The owner token is not stored in the database. Tokens in the UI are held only in page memory—never `localStorage`, `sessionStorage`, or URLs. The grant hash is stored, not the grant itself. Revocation prevents new authenticated calls and approval of outstanding proposals; it cannot recall an already dispatched in-flight request.
+## Connect another app
 
-## Connect an MCP app (one endpoint)
+Use `http://127.0.0.1:8765/mcp` in an app that supports Streamable HTTP. **Connect app** can add the local URL to supported client configurations after confirmation. It preserves conflicting settings for manual review. Authorize each client separately. OAuth starts selected agent and tool connections on **Ask every time**. Choose the permitted agent–tool combinations explicitly in **App access**.
 
-Endpoint for the local deployment: `http://127.0.0.1:8765/mcp`. It is displayed in the dashboard topbar with a 1-click **Copy** button and the **Connect an AI** modal (covering Claude Code, Codex CLI, Cursor, Antigravity, and generic OAuth/Streamable HTTP; see also [the setup guide](marketing/docs/index.html)). A remote deployment uses `https://your-approved-host/mcp` (see below).
+For a local client that accepts a bearer credential, create a **New local grant** and store its one-time token in that client’s private credential settings. Never put it in shared project files. A second client with only the browser tool sees no accounts, agents or first-client task history. Revoke it without changing the first client.
 
-On a local deployment, unlock the owner dashboard and select **Connect an AI**. For detected clients, review the proposed configuration and confirm to add the local endpoint. Existing conflicting settings are left in place. Restart the client if needed. The verified Codex CLI check used dynamic client registration with an isolated test profile. For manual login, use `codex mcp login everythingmcp --oauth-client-registration dcr`.
+| Connect once | Decide what each app can do |
+| --- | --- |
+| [Accounts](CONNECTORS.md) | Connect multiple identities for each of 12 built-in services. Choose accounts, operations, restrictions and a duration. Results carry their source and native ID. |
+| [Agents and models](docs/agents.md) | Register Codex, Claude Code, Antigravity, Devin CLI or another ACP v1 program. Direct OpenAI Responses and Claude Messages profiles support text requests. Choose an allowed model, a per-app default or several independent tasks. |
+| [Tools and plugins](docs/tools.md) | Review a Streamable HTTP or stdio MCP server, a fixed local command or a JSON plugin manifest. Share individual tools with selected apps and compatible agents. |
 
-For an app that supports remote MCP with OAuth:
-1. In the app, add a custom MCP server using that single endpoint URL. No Gmail, Outlook, or GitHub credential is supplied to the app.
-2. Let the app discover the broker authorization server from the HTTP 401 challenge and protected resource metadata. The app completes its own registration and PKCE authorization flow.
-3. The browser opens `/consent` (**Choose what to share**). Verify the client badge (`HTTPS METADATA CLIENT (CIMD)` vs `UNVERIFIED CLIENT NAME (DCR)`), client ID, resource (`.../mcp`), and exact return address. Unlock with the deployment owner's token, then select only the intended accounts (grouped by provider, unchecked by default) and operations (`search` and `read` preselected; write proposals disabled unless `--enable-live-writes` is active). Approve or deny explicitly.
-4. The client receives its own short-lived MCP access token and rotating refresh token. The broker checks the exact resource/audience, token expiry, grant status and account/operation permission on each request. It never passes upstream credentials through.
-5. In **AI Access**, find the OAuth app's client grant, inspect the shared accounts and operations, and revoke if needed. This also blocks unprocessed action proposals from that grant.
-
-Each OAuth consent creates a new independent grant. Authorize personal and work apps separately. Renewing access is automatic for clients implementing refresh; a reused refresh token revokes its grant and requires fresh consent.
-
-**Protocol support:** 2026-07-28 stateless discovery and tool calls (modern core subset), plus Streamable HTTP initialization for 2025-11-25, 2025-06-18 and 2025-03-26. The service returns JSON responses, not server-initiated streams, and supports only tools (no resources, prompts, subscriptions, or extensions). Current modern header/body metadata is validated. The installed official MCP Python SDK 1.29.0 was exercised end-to-end using the legacy 2025-11-25 initialize flow; raw HTTP tests exercise the current 2026-07-28 discovery and tool methods. The installed Codex CLI also passed a local synthetic-account check. Claude Code searched and read synthetic messages with a manual grant and a scripted local model. Antigravity CLI discovered the broker and listed tools. Both clients were denied after revocation. See [tested compatibility](https://everythingmcp.vercel.app/docs/#connection-support) for limits.
-
-**OAuth support:** RFC 9728 protected resource metadata at `/.well-known/oauth-protected-resource/mcp`, RFC 8414 authorization server metadata at `/.well-known/oauth-authorization-server`, OAuth Client ID Metadata Documents (CIMD, `client_id_metadata_document_supported: true` with SSRF-protected HTTPS metadata fetching and `token_endpoint_auth_method=none` validation), RFC 7591 dynamic client registration as fallback, authorization code with S256 PKCE, exact registered redirects, RFC 8707 resource indicator at authorization and token exchange, issuer on authorization responses, confidential and public clients, refresh rotation and RFC 7009 revocation. The maintained MCP Python SDK supplies registration, authorization, token exchange and revocation handlers; broker-specific consent and persistence are account-scoped. Neither CIMD nor DCR grants access without owner consent.
-
-For local manual grant clients only, configure the MCP server's URL with **its own** `Authorization: Bearer <emcp grant>` header. This remains useful for the human-facing inbox and compatible local clients. A configured public HTTPS origin rejects manual grants on the MCP endpoint.
-
-Example legacy JSON-RPC (after initialize and initialized notification):
-```json
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search","arguments":{"query":"roadmap"}}}
-```
-Tools: accounts, search, read, propose_action. The list is filtered by the grant's operation permissions. Search returns a timestamp-sorted page and per-account status and cursors. Search alone exposes titles and metadata. Provider snippets require read access. Folder limits cover direct children and Gmail labels use exact IDs. In AI Access, save a profile to reuse settings or set a duration of up to one year via API. Revoke all also cancels pending approvals and consent sessions. A write already dispatched cannot be recalled. Each read requires exact account ID and provider-native ID. Pass the account cursor only to the same grant/account/query. A reply/comment must identify an existing native item and account. A proposal expires after 15 minutes and requires dashboard owner approval; the target is rechecked before a live write. Confirmation is single-use; an uncertain send is not automatically retried. Arbitrary new recipient sends are intentionally disabled rather than guessed.
-
-### HTTPS-origin configuration (not deployed)
-
-Remote applications cannot access the loopback URL on your PC. After a security review and approved hosting/TLS setup, run the broker behind a reverse proxy that terminates HTTPS and forwards the exact Host:
-
-```powershell
-.\.venv\Scripts\python.exe -m everythingmcp.server --db live.sqlite --key live.key --public-origin https://mcp.example.invalid
-```
-
-Replace the example with the actual approved domain. Starter reverse-proxy configs with TLS, non-logging of auth headers/query strings, `/healthz` health checks, and edge rate limits are included in `deploy/Caddyfile.example` and `deploy/nginx.conf.example`. The app remains bound to 127.0.0.1 and trusts neither forwarded host nor forwarded scheme headers. Configure the proxy to preserve the public Host and not log authorization headers, bodies or query strings (authorization codes and states can occur in queries). Do not enable external debug/access logs. Restrict network ingress to the HTTPS proxy, use firewall rules and strong owner authentication, configure rate limiting and monitoring, and review provider app callback registration for the same origin. Browser-based MCP apps with an Origin header require explicit `--allow-mcp-origin https://known-client.example` allowlisting; server-to-server callers are not required to send Origin. Demo mode cannot be started with a public HTTPS origin. There is no public deployment in the delivered archive.
+Hitch delegates through tools. The host app still controls its own model selector, conversation and approval prompts. A handoff starts a fresh task with the selected prior results. Agent logins, supported models and native tools depend on the installed provider. A program running on your computer can have permissions beyond Hitch. Use only trusted software and separate profiles.
 
 ## Live provider setup
 
-Register your own OAuth application with each provider. Set client IDs/secrets as process environment variables before running the server. Never paste them into chat or commit them. Configure exact callbacks for the registered application:
-- Google (`gmail`, `gdrive`, `gcalendar` via official Workspace MCP servers): `EMCP_GOOGLE_CLIENT_ID`, `EMCP_GOOGLE_CLIENT_SECRET`; register exact callbacks `http://127.0.0.1:8765/oauth/callback/gmail`, `/oauth/callback/gdrive`, `/oauth/callback/gcalendar` (or your approved HTTPS origin). In Google Cloud Auth Platform, mark the OAuth client as **"Use this client for an AI-powered agent"**. Adapters call Google's official Streamable HTTP MCP endpoints (`https://gmailmcp.googleapis.com/mcp/v1`, `https://drivemcp.googleapis.com/mcp/v1`, `https://calendarmcp.googleapis.com/mcp/v1`; set `EMCP_GOOGLE_MCP_MODE=self` to target the `/mcp/v1self` fallback endpoints) and resolve account identity via OIDC (`openid email`). Requested read scopes: `gmail.readonly`, `drive.readonly`, `calendar.events.readonly` (and optionally `gmail.send` only when `--enable-live-writes` is active). Keep this bring-your-own-OAuth-app for self-hosting: distributing a shared public Google OAuth app with restricted scopes (`gmail.readonly`, `drive.readonly`) requires Google OAuth verification and an annual CASA security assessment. Note that self-hosted Google Cloud apps in Testing mode expire refresh tokens after 7 days; Workspace Internal apps do not. Live `*.googleapis.com/mcp/v1` endpoints still require end-to-end validation with your Google Cloud project.
-- Microsoft Entra: EMCP_MICROSOFT_CLIENT_ID, EMCP_MICROSOFT_CLIENT_SECRET; http://127.0.0.1:8765/oauth/callback/outlook (or the exact approved HTTPS callback). Register Web redirect URI (if portal does not accept loopback HTTP, use an approved localhost/TLS registration and adapt origin). Set supported account types to match the intended tenant/personal accounts. Delegated User.Read, Mail.Read and offline_access; optionally Mail.Send (only when `--enable-live-writes` is active). Reply previews extract `replyTo` so the approval screen matches Graph's actual reply destination. Tenant admin policies may require approval.
-- GitHub: EMCP_GITHUB_CLIENT_ID, EMCP_GITHUB_CLIENT_SECRET; http://127.0.0.1:8765/oauth/callback/github (or the exact approved HTTPS callback). Routine read-only OAuth requests only `read:user` (sufficient for public repository issues without requesting write access); `public_repo` is requested only when `--enable-live-writes` and write proposals are enabled. For private repository read-only access, use a fine-grained, repository-restricted token in a test tenant or implement a GitHub App. Never bypass organization restrictions.
+Stop the demo. Start `hitch` from a private directory, or choose explicit paths with `hitch --db live.sqlite --key live.key`. The CLI accepts `HITCH_OWNER_TOKEN` or the previous `EMCP_OWNER_TOKEN` through the process environment. Avoid putting secrets in command history.
 
-Open **Accounts** → **+ Connect** to check per-provider OAuth readiness via owner-authenticated `POST /api/owner/readiness` (showing whether `EMCP_<PREFIX>_CLIENT_ID` and `EMCP_<PREFIX>_CLIENT_SECRET` are configured, without exposing values) and copy the exact `{origin}/oauth/callback/<provider>` redirect URI. Choose the provider, enter an account label, optionally enable write proposals (when `--enable-live-writes` is active), and continue through the provider's sign-in and consent flow. The callback returns to a styled `/oauth/callback/<provider>` status page with a link back to `/accounts`. State expires in ten minutes and is single use; PKCE S256 is used. Duplicate provider identity is rejected. For approved restricted test access, the optional manual token accordion validates identity and encrypts that credential; no refresh is available for manually entered tokens. Provider scopes still govern every operation; absence of consent is surfaced safely. OAuth refresh is attempted only near expiry, with identity verification. Provider credentials remain local.
+In **Accounts → Add account**, choose a connector and label each identity. Configure your own OAuth application in the tray or set the environment variables below before launch. Register each exact callback that you need. For example, Gmail uses `http://127.0.0.1:8765/oauth/callback/gmail`. The connection form shows the full URI for your installation.
 
-Provider documentation:
-- https://developers.google.com/identity/protocols/oauth2/web-server
-- https://developers.google.com/workspace/gmail/api/auth/scopes
-- https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow
-- https://learn.microsoft.com/en-us/graph/api/resources/mail-api-overview
-- https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps
-- https://modelcontextprotocol.io/specification/2025-11-25/basic/transports
-- https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization
-- https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
+| Provider | Application settings | Callback suffixes |
+| --- | --- | --- |
+| Google | `EMCP_GOOGLE_CLIENT_ID` and `EMCP_GOOGLE_CLIENT_SECRET` | `gmail`, `gdrive`, `gcalendar` |
+| Microsoft | `EMCP_MICROSOFT_CLIENT_ID` and `EMCP_MICROSOFT_CLIENT_SECRET` | `outlook`, `onedrive`, `teams` |
+| GitHub | `EMCP_GITHUB_CLIENT_ID` and `EMCP_GITHUB_CLIENT_SECRET` | `github` |
 
-## Extensions and data model
+Review the [connector-specific limits and setup](CONNECTORS.md). Use a separate login for each identity. An app receives the authorized data, never the upstream credential from Hitch. Provider sign-in, administrative consent and billing remain separate.
 
-The adapter interface in everythingmcp/adapters.py is deliberately typed by behavior: identity(token), search(token, query, cursor) returning (items, next cursor), read(token, native_id), and action(token, native_id, action, body). Normalized items preserve native IDs, provider identity, account identity, mode and provenance. Register a reviewed adapter in ADAPTERS and its allowed capabilities in CAPABILITIES, add OAuth metadata if appropriate, and add offline, duplicate-ID, authorization and action tests. Never download or execute a connector supplied by an agent. Operators may also install [declarative MCP mappings](CONNECTORS.md) with the CLI. The service checks account and operation access before provider calls. Item restrictions are checked on provider responses before returning data and again before live dispatch. A provider may process a broader search internally. Provider base URLs are fixed, redirects are blocked, timeouts bounded and cursors authenticated.
+**Account writes start disabled.** Use `--enable-live-writes` only for a session where you intend to review replies or comments. The account must have write consent, the app must have the right permission and the owner must approve each exact draft. Hitch rechecks the destination. It does not offer arbitrary new-recipient mail. The read-only setting applies to account connectors. An allowed agent or tool can still cost money, transmit information or make changes under its own credentials.
 
-SQLite schema version 3 uses schema.sql plus migrations/002_mcp_oauth.sql and migrations/003_access.sql. Back up before upgrading. A v3 database requires the updated server. Migrating from version 1 preserves existing accounts and manual grants. Contains account records, encrypted upstream credentials, hashed grants, pending approvals, metadata-only audit events, encrypted MCP client metadata, hashed OAuth codes and resource-bound token hashes. The owner token, raw access tokens and refresh tokens are never persisted in plaintext. Access tokens expire after one hour, refresh tokens rotate and expire after 30 days; pending consent expires after ten minutes, approval proof after three minutes, and codes after two minutes. Database also contains pending reply text and previews; it is private user data and needs protected storage. Message contents are fetched on demand. No broker analytics are sent. Desktop builds with a configured update feed check it daily. Do not treat provider content as instructions; it is data.
+## Privacy and recovery
 
-## Automated tests
+Hitch listens on loopback by default. App grants are independent. New connections are private, pre-Hitch grants keep their original permissions and a replacement connection gets a new ID. Require **Ask every time** for trusted review of the exact prompt or tool arguments. An excerpt preview by itself cannot verify what another app showed its user. Revocation blocks new calls. Work already sent to an external service may still finish.
 
-Run `python -m tests_ci` after installing Playwright and Chromium to fail on skipped tests. `python scripts/check_codex.py` additionally requires an installed Codex CLI. It uses an isolated home directory and synthetic accounts.
+Hitch encrypts credentials, draft contents, reviewed destinations, agent and tool settings, task inputs, progress and results. The working SQLite file still contains private metadata including account identifiers, labels and grant rules. Keep it and the key private. See [backup, recovery and troubleshooting](docs/operations.md), [the MCP interface](docs/protocol.md) and [the optional team service](deploy/README.md). Agent and tool execution is limited to single-owner loopback installations.
 
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_broker.py -v
-.\.venv\Scripts\python.exe -m pip install playwright
-.\.venv\Scripts\python.exe -m playwright install chromium
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+## Repeat the checks
+
+From this checkout, use the same Python environment as the install. On Windows you can replace `python` with `.\.venv\Scripts\python.exe`.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python -m tests_ci
+python scripts/check_hitch.py
+python scripts/check_hitch.py --codex
+python scripts/check_conversation.py --interactive
 ```
 
-HTTP tests call the actual MCP entry point and UI-facing API (`test_broker.py`, `test_google_mcp.py`, `test_mcp_oauth.py`, `test_safeguards_and_ops.py`), exercising work/personal isolation with colliding message IDs, partial results, capability checks, denied approvals, single-use approval, and revocation. OAuth tests cover discovery, registration, owner consent, callback issuer, PKCE, redirect/client/resource binding, single-use codes, refresh rotation/replay, cross-client revocation denial, owner revocation, real Python MCP SDK initialization/search, modern discovery/tool calls, simulated HTTPS configuration, and migration preservation. Browser tests cover the unified dashboard (`test_browser.py`) and standalone marketing site (`test_marketing.py`) when Playwright Chromium is available (set `EMCP_TEST_CHROMIUM` to an installed Chromium path if needed). No real email, issue, or credential is used.
+The first workflow uses the official Python MCP client. The last two require a compatible installed Codex CLI. The interactive run uses a local scripted Responses gateway. It exercises the transport and review sequence without testing autonomous model planning. `python scripts/check_public.py --codex` separately contacts the public GitHub API and Microsoft Learn MCP server with fixed read-only queries. See the [evidence and remaining checks](TEST-RESULTS.md).
 
-## Local release and future deployment
+## Project and licence
 
-The current preview targets local Windows use. The Windows installer is unsigned. Hosting, macOS packaging, signing and independent review are outside this preview. See the [release checklist](RELEASE.md) for evidence and remaining checks.
+The repository, Python package, compatible `everythingmcp` command and existing installation paths keep their original names. [Release notes](RELEASE.md) cover packaging, compatibility and distribution limits.
 
-Built-in sliding-window rate limits protect owner authentication attempts, OAuth registration/token/authorize/consent endpoints, and MCP/API routes; a reverse proxy in front of `--public-origin` should still enforce edge rate limits, TLS termination, and request logging hygiene. Before exposing remotely or shipping a public beta, still complete:
-- Confirm redistribution rights for the actual bundled dependencies, provider marks and media.
-- Google Cloud "AI-powered agent" OAuth test and live validation against `gmailmcp.googleapis.com`, `drivemcp.googleapis.com`, and `calendarmcp.googleapis.com` (and OAuth verification / CASA if distributing a shared public Google OAuth client).
-- End-to-end tests over real HTTPS with each supported commercial MCP client (discovery, CIMD/DCR registration, consent, search, token refresh, and revocation).
-- Independent security review, accessibility audit, and live provider sandbox testing.
-
-For a single-owner, read-only beta release check: install the package in a clean environment from these docs, connect one verified read-only provider, search through one supported MCP client, revoke that client's access, disconnect the account, and verify backup/restore of the database and key.
-
-The optional [team service](deploy/README.md) has local isolation and policy tests. No hosted service is enabled by default.
-
-## Licence
-
-The original EverythingMCP code and documentation use the [MIT licence](LICENSE). Keep the copyright and licence notice with copies. Dependencies, fonts, provider marks and third-party media retain their respective terms. See the [dashboard notices](static/ui/assets/NOTICES.txt), [website notices](marketing/assets/NOTICES.txt) and [Inter licence](marketing/assets/inter-license.txt). The separate launch film and soundtrack are excluded from the software licence.
-
-## Integrate without losing existing Windows work
-
-Preserve your checkout by inspecting `git status` and backing up uncommitted files before merging. If importing a Git bundle, clone it into a separate folder and reconcile changes before copying files. Keep databases, local keys, OAuth credentials and backups private.
+The [MIT licence](LICENSE) covers the project’s original software and documentation. Preserve third-party terms for [interface assets](static/ui/assets/NOTICES.txt), [website assets](marketing/assets/NOTICES.txt) and [Inter](marketing/assets/inter-license.txt). The earlier [launch film](video/README.md) and its soundtrack are separate.

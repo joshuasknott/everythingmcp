@@ -1,0 +1,8 @@
+{
+  "label": "Microsoft Learn",
+  "config": {
+    "kind": "http",
+    "url": "https://learn.microsoft.com/api/mcp",
+    "timeout": 45
+  }
+}

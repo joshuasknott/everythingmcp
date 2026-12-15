@@ -1,42 +1,73 @@
-# Desktop builds
+# Hitch on the desktop
 
-The app runs a single read-only broker on 127.0.0.1 port 8765. It creates a fresh owner token each launch. Select **Copy owner token** in the tray, then paste it into the dashboard. Clipboard clearing runs after 45 seconds if the value is unchanged. Clipboard history and synchronisation can retain it. Disable those features when necessary.
+Install the Windows MSI for your user or open the macOS disk image and move Hitch to Applications. Development builds in [Desktop packaging checks](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) are unsigned. Check the source commit and SHA-256. Follow your OS trust policy. You can also [run from source](../README.md#try-it-safely).
 
-Choose **Configure OAuth apps** to save client credentials to the system credential store, then restart. Explicit environment variables take precedence. **Start at login** is opt-in for packaged builds. Disable it before uninstalling. **Show data and backups** opens the local data directory.
+## Keep Hitch in the background
+
+1. Launch **Hitch**. Use **Copy owner token (45 seconds)** in the Windows tray or macOS menu bar. Paste it into [Hitch settings](http://127.0.0.1:8765/). Each launch creates a different owner token. Clipboard history and sync can retain copies.
+2. Add your accounts, agent profiles and tool sources. **Configure OAuth apps** keeps provider application settings in the OS credential store. Restart after a change. Environment variables take precedence.
+3. Choose **Connect app**. Check the app and select only the connections it needs. **App access** shows what each grant can do. A second app can use the same connections with its own grant.
+4. Close the settings window. Hitch keeps listening on `127.0.0.1:8765`. **Start at login** is optional. It starts the installed app quietly with account writes disabled. Use **Review approvals** for requests that need you. The original app can poll for a receipt. **Quit Hitch** stops the service.
+
+For a temporary checkout demonstration, quit the normal instance first and run the following in PowerShell. The demo opens a separate database in a temporary directory. Its connections disappear when you quit.
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\EverythingMCP\Hitch.exe" --demo
+```
+
+On macOS, use `/Applications/Hitch.app/Contents/MacOS/Hitch --demo`. Follow [One conversation in Codex](../README.md#one-conversation-in-codex). If you have installed to a different location, adjust the path accordingly.
+
+**Live account writes are opt-in for one launch.** To review live replies or issue comments, quit the normal instance, launch the installed executable with `--enable-live-writes` and verify the status in the header. Only proposals with the required provider and app permissions are eligible. An owner must approve each exact draft. Agent and tool permissions are independent and can allow actions outside these account controls.
+
+## Existing installations
+
+Keep a private backup of the original database and key, then quit EverythingMCP before installing. Hitch retains the MSI upgrade identity, Windows installation folder, macOS bundle ID, credential names and data locations. The old Windows executable name remains as a login shortcut target. Keep the existing client URL. Old account grants gain no delegate or tool permissions. Check startup and your connections after an upgrade. Disable **Start at login** before uninstalling.
 
 | Platform | Data directory | Store |
 | --- | --- | --- |
-| Windows | %LOCALAPPDATA%\EverythingMCP | Windows Credential Manager |
-| macOS | ~/Library/Application Support/EverythingMCP | Keychain |
+| Windows | `%LOCALAPPDATA%\EverythingMCP` | Windows Credential Manager |
+| macOS | `~/Library/Application Support/EverythingMCP` | Keychain |
 
-The desktop app uses a separate database from CLI installs. The key encrypts provider credentials and the entire daily backup. The working SQLite file still contains private metadata and pending content. The desktop does not import an existing CLI database.
+`HitchCLI` in the bundle is the [command-line broker](../docs/operations.md) and uses its own database and key. `HitchBridge` runs as a child for agent tool calls. Neither needs a second login to the desktop broker. Do not run two brokers against the same database or port.
 
-## Backup and recovery
+## Recovery
 
-The app checks hourly for a new UTC day and keeps the latest seven daily snapshots. **Recover a backup copy** creates a separate database in the data directory, invalidating grants, approval requests, OAuth access and refresh tokens, outstanding codes and pending consent. To switch over, quit the broker, preserve the current desktop.sqlite and any associated sidecar files elsewhere, then give the recovered file the name desktop.sqlite and reopen the app. Review provider connections before issuing new grants. The original database remains unchanged by recovery.
+The desktop checks hourly for a new UTC day and keeps seven encrypted daily snapshots. It also checks for a daily snapshot before a schema upgrade. The working SQLite file still contains private metadata. Protect the data directory, backups and credential store. A lost key makes the backup unusable.
 
-Recovery needs the original credential store key. An encrypted file alone cannot restore a lost machine. Use protected system backups that include your keychain. A CLI backup is different and includes the key beside its database. Restoring that CLI backup also restores the saved grants. Keep it private and revoke old access before reconnecting clients.
+**Show data and backups** opens the data directory. **Recover a backup copy** writes a separate database with grants, approvals, OAuth sessions, outstanding codes and pending consent invalidated. To use it, quit Hitch, move the current `desktop.sqlite` and any matching sidecar files to safe storage, rename the recovered copy to `desktop.sqlite` and reopen. Review the connections before issuing new grants. The [CLI backup procedure](../docs/operations.md#cli-backup-and-restoration) has different handling for grants.
 
-## Build from source
+## Build and verify
 
-From this directory, use an isolated Python 3.13 environment. Install with `python -m pip install -r requirements.txt`. Run `python launch.py --self-test` to check the local service and backup recovery against sample data. The smoke test constructs the platform keyring backend without reading credentials.
+Use a clean checkout and a Python 3.13 virtual environment. From `desktop/`, run `python -m pip install -r requirements.txt` and `python launch.py --self-test`. The self-test uses disposable sample data. A source checkout also supports `python launch.py --demo`.
 
-- On Windows run `python setup.py bdist_msi`. The per-user installer goes to dist. Invoke the packaged EverythingMCP.exe with --self-test and check its process exit code.
-- On macOS run `python setup.py bdist_dmg`. Test `build/EverythingMCP.app/Contents/MacOS/EverythingMCP --self-test` and verify the DMG with hdiutil. This build needs a Mac.
-- [Packaging CI](../.github/workflows/desktop.yml) builds and checks both variants. It publishes no releases. Manual dispatch retains unsigned internal test artifacts for five days.
+On Windows, run the following from this directory.
 
-For a local Windows build, run the following from this directory. This invokes Windows Installer in administrative extraction mode and compares every payload file against the frozen build. It leaves the installed application, login settings and user profile untouched. The optional native check uses a disposable credential, tests a shortcut in a temporary folder and exercises a hidden tray menu. Omit --native for the database and asset checks alone.
-
-~~~powershell
-$app = Get-Item 'build/exe.*/EverythingMCP.exe'
+```powershell
+python setup.py bdist_msi
+$app = Get-Item 'build/exe.*/Hitch.exe'
 $installer = Get-Item 'dist/*.msi'
 python ../scripts/verify_msi.py $installer.FullName $app.DirectoryName --native
-~~~
+Get-FileHash $installer.FullName -Algorithm SHA256
+```
 
-## Release operations
+The check uses Windows Installer administrative extraction, compares the payload with the frozen files, starts the packaged service, tests an agent calling a tool through the shipped bridge, interrupts a run and checks recovery. The optional native check creates and removes a uniquely named test credential, verifies a temporary shortcut and exercises a hidden tray loop. It leaves the real login folder and installed app alone.
 
-Use a clean build directory. On Windows, [sign-windows.ps1](sign-windows.ps1) accepts the current user's code-signing certificate thumbprint, an HTTPS timestamp URL and the path to [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool). It signs the executable and then the MSI. On macOS, set EMCP_MAC_SIGN_IDENTITY and EMCP_NOTARY_PROFILE for [sign-mac.sh](sign-mac.sh). This script submits the DMG for [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). Run it only for an authorized release. No identity or certificate is included.
+On a Mac, run the following from this directory.
 
-Update checks are disabled unless both EMCP_UPDATE_BASE (an HTTPS directory ending in /) and EMCP_UPDATE_PUBLIC_KEY (base64 of the 32-byte Ed25519 public key) are provided at build time. Keep the signing key offline. Name the platform-signed release EverythingMCP-VERSION.msi or EverythingMCP-VERSION.dmg and run `python ../scripts/release_manifest.py PACKAGE VERSION --encrypted-pem PATH` on the signing machine. Review and publish the package and matching win32.json or darwin.json separately. Refresh manifests before their 30-day expiry.
+```sh
+python setup.py bdist_dmg
+build/Hitch.app/Contents/MacOS/Hitch --self-test
+python ../scripts/check_package.py build/Hitch.app/Contents/MacOS/HitchCLI
+hdiutil verify build/*.dmg
+shasum -a 256 build/*.dmg
+```
 
-Configured builds check daily and automatically stage newer versions. They verify the [Ed25519 signature](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed25519/), expiry, platform, version, size and SHA-256. Open the downloaded installer from the tray and verify its OS publisher to install. No package is executed silently. Public feeds and signed upgrades still require an end-to-end test.
+The [desktop workflow](../.github/workflows/desktop.yml) builds and tests both variants. Manually dispatched runs retain development artifacts temporarily. They do not create a public release.
+
+## Signing and updates
+
+For an authorized release use [sign-windows.ps1](sign-windows.ps1) with a certificate thumbprint, HTTPS timestamp URL and SignTool. It signs the four executable entry points and the MSI. On a Mac use [sign-mac.sh](sign-mac.sh) with `EMCP_MAC_SIGN_IDENTITY` and `EMCP_NOTARY_PROFILE`. That script submits the DMG for notarization. No release identity or certificate is included.
+
+Updates are off unless the build has both `EMCP_UPDATE_BASE` (an HTTPS directory ending in `/`) and `EMCP_UPDATE_PUBLIC_KEY` (base64 of the 32-byte Ed25519 public key). Keep the signing key offline. Name the platform-signed release `Hitch-VERSION.msi` or `Hitch-VERSION.dmg`. Run `python ../scripts/release_manifest.py PACKAGE VERSION --encrypted-pem PATH` on the signing machine. Review the package and matching `win32.json` or `darwin.json` separately. Refresh manifests before their 30-day expiry.
+
+Configured builds check daily. Before staging an update, Hitch verifies the signature, expiry, platform, version, size and SHA-256. Install it manually after checking the OS publisher. Public feeds and signed upgrades require a separate end-to-end test.

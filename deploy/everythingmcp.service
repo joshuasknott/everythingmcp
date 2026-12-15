@@ -1,5 +1,5 @@
 [Unit]
-Description=EverythingMCP team workspaces
+Description=Hitch team workspaces
 After=network-online.target
 
 [Service]

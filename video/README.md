@@ -1,4 +1,6 @@
-# EverythingMCP launch film
+# Earlier EverythingMCP launch film
+
+This is the archived film from before Hitch. See the [current Hitch walkthrough](../marketing/assets/demo.mp4) and [setup guide](../README.md) for the current product.
 
 A 36-second Remotion film about one prompt across work and consulting accounts, followed by the grant that keeps Personal Gmail private. The identities, deadlines and pull request are illustrative. The account and permission model follows the local broker.
 

@@ -1,6 +1,18 @@
-# Operator-managed hosting preview
+# Hosting Hitch for accounts
 
-One instance can run on a private server or a cloud VM behind a TLS proxy. The default desktop and CLI modes stay local. This repository provides an operator-run service, with no live hosted subscription, provisioning or billing.
+The desktop and default CLI listener are local. An operator can run an account service behind a TLS proxy. Hosted and team installations disable local client setup, agent execution and tool sources. Do not expose the local desktop port through a tunnel.
+
+## One owner
+
+After reviewing access and configuring TLS, run a single process on the proxy host. For example, replace the origin below with the approved HTTPS origin, without a trailing slash or path.
+
+```sh
+hitch --db live.sqlite --key live.key --public-origin https://mcp.example.invalid
+```
+
+Keep the port private. Forward the exact public Host to `127.0.0.1:8765`. Hitch ignores forwarded host and scheme headers. Keep request bodies, query strings, authorization codes and credentials out of access logs. Apply rate limits, restrict management access and register provider callbacks under this same HTTPS origin. Demo mode cannot use a public origin.
+
+Remote clients use the OAuth flow at the approved `/mcp` endpoint. Manual bearer grants cannot authenticate to that hosted endpoint. If a browser-based client sends a different Origin, explicitly allow just that client with `--allow-mcp-origin https://known-client.example`. The owner interface remains same-origin. Test the [authorization and recovery flow](../docs/protocol.md) in an isolated environment first.
 
 ## Team accounts
 
