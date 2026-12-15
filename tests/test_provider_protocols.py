@@ -12,6 +12,7 @@ import httpx
 
 from everythingmcp import agents, budgets, management, mcp_tools
 from everythingmcp.agents.endpoints import PROVIDERS, endpoint
+from everythingmcp.agents.network import PublicTransport
 from everythingmcp.store import Store
 from everythingmcp.tasks import Runtime
 
@@ -223,6 +224,20 @@ class ProviderFixture(unittest.TestCase):
         self.assertFalse(self.calls)
         self.dns.reset_mock()
         self.run_request()
+        self.dns.assert_awaited_once()
+        self.assertEqual([q.url.host for q in self.calls], ['1.1.1.1', '1.1.1.1'])
+
+    def test_pinned_transport_keeps_original_auth_request_reusable(self):
+        async def exercise():
+            url = 'https://proxy.example/authenticated'
+            async with httpx.AsyncClient(transport=PublicTransport(url), trust_env=False) as client:
+                request = client.build_request('GET', url)
+                extensions = dict(request.extensions)
+                for _ in range(2):
+                    response = await client.send(request)
+                    self.assertEqual(str(response.url), url)
+                    self.assertEqual(request.extensions, extensions)
+        asyncio.run(exercise())
         self.dns.assert_awaited_once()
         self.assertEqual([q.url.host for q in self.calls], ['1.1.1.1', '1.1.1.1'])
 

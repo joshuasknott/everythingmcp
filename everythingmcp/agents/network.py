@@ -1,5 +1,6 @@
 """One provider origin per client. Pin HTTPS connections after public DNS checks."""
 import asyncio
+import copy
 import ipaddress
 import json
 import socket
@@ -39,9 +40,12 @@ class PublicTransport(httpx.AsyncHTTPTransport):
                 raise AgentError('The provider must resolve only to public IP addresses')
             # Prefer IPv4 on dual-stack systems without reliable IPv6 routing.
             self.pinned = next((ip for ip in ips if ':' not in ip), ips[0])
-        request.url = request.url.copy_with(host=self.pinned)
-        request.extensions['sni_hostname'] = self.origin.host
-        return await super().handle_async_request(request)
+        # Keep the logical origin for HTTPX response metadata and auth flows.
+        # Only the transport sees the pinned IP, never an auth retry.
+        outgoing = copy.copy(request)
+        outgoing.url = request.url.copy_with(host=self.pinned)
+        outgoing.extensions = dict(request.extensions, sni_hostname=self.origin.host)
+        return await super().handle_async_request(outgoing)
 
 
 def client_for(profile, base, *, headers=None):
