@@ -1,12 +1,12 @@
-# Hitch
+# ![Hitch — One local MCP connection](.github/readme-cover.svg)
 
-**A universal adapter for your work. You choose where you work.**
+**Connect the tools you already use to one local MCP endpoint.**
 
-Connect an app to one local MCP endpoint. Ask Codex to find reports across three inboxes, send approved excerpts to a second agent, run a shared browser tool and bring the findings back to the same conversation. Give Claude Code or an editor a different view of the same setup.
+Ask Codex to find reports across three inboxes, send approved excerpts to a second agent and bring the findings back to the conversation. Give Claude Code or an editor a different view of those same connections.
 
-Hitch runs in the background. Open its small management window to connect accounts, register agents and tools, review permissions or diagnose a failure. Close it afterwards. The existing Unified inbox is still available for inspecting a grant.
+Hitch runs in the background. Open its management window to connect accounts, register tools, review permissions or diagnose a failure. Use the Unified inbox to inspect a grant.
 
-[Try Hitch](https://withhitch.vercel.app/) · [Setup guide](https://withhitch.vercel.app/docs/) · [Find a connection](docs/connection-library.md) · [Watch the 45-second walkthrough](marketing/assets/demo.mp4) · [Get a desktop build](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) · [Verification report](TEST-RESULTS.md)
+[Try Hitch](https://withhitch.vercel.app/) · [Setup guide](https://withhitch.vercel.app/docs/) · [Connections](docs/connection-library.md) · [45-second walkthrough](marketing/assets/demo.mp4) · [Desktop builds](https://github.com/joshuasknott/everythingmcp/actions/workflows/desktop.yml) · [Verification report](TEST-RESULTS.md)
 
 ## Try it safely
 
