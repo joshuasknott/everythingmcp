@@ -179,15 +179,20 @@ def _edit(client, original, endpoint):
                 any(saved.get(k) != v for k, v in entry.items())):
             raise ValueError('A Hitch or EverythingMCP entry already exists. Review the client settings first.')
         found.append((name, saved))
-    if not found:
-        found = [(None, saved) for saved in servers.values() if isinstance(saved, dict)
-                 and (endpoint in (saved.get('url'), saved.get('serverUrl'), saved.get('httpUrl'))
-                      or _saved_profile(client, endpoint, saved))]
+    for name, saved in servers.items():
+        if name in ('hitch', 'everythingmcp') or not isinstance(saved, dict):
+            continue
+        if (endpoint in (saved.get('url'), saved.get('serverUrl'), saved.get('httpUrl'))
+                or _saved_profile(client, endpoint, saved)):
+            found.append((None, saved))
+    if len(found) > 1:
+        # Different entries can have different grants. Never pick one for login.
+        return None, dict(result='already configured', duplicate=True, server=None, disabled=False)
     if found:
         name, saved = found[0]
         result = dict(result='already configured', server=name,
                       disabled=saved.get('disabled') is True or saved.get('enabled') is False)
-        if name and len(found) == 1 and _saved_profile(client, endpoint, saved):
+        if name and _saved_profile(client, endpoint, saved):
             result['stdio'] = True
         return None, result
     result = dict(result='configured', server='hitch', disabled=False)
@@ -280,9 +285,7 @@ def check(client, endpoint, *, home=None):
     safe = {'url','enabled','disabled','enabled_tools','disabled_tools',
             'startup_timeout_sec','tool_timeout_sec','default_tools_approval_mode','tools'}
     if (set(servers[name]) - safe or 'mcp_oauth_callback_url' in data or
-            'mcp_oauth_callback_port' in data or data.get('profile') or
-            any(isinstance(entry, dict) and entry.get('url') == endpoint
-                for key, entry in servers.items() if key != name)):
+            'mcp_oauth_callback_port' in data or data.get('profile')):
         return dict(result, manual=True)
     binary = Programs(home).native('codex')
     if binary and os.access(binary, os.X_OK):
