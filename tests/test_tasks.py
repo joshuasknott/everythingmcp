@@ -59,6 +59,21 @@ class Tasks(unittest.TestCase):
         self.assertEqual(result['isError'],denied, text[:160])
         return text if denied else json.loads(text)
 
+    def test_cross_account_delegation_preserves_same_native_id(self):
+        sources = [dict(account_id=account, native_id='report-7', excerpt=excerpt)
+                   for account, excerpt in [('checkout-gmail', 'My saved card'),
+                                            ('checkout-outlook', 'A new card worked')]]
+        preview = self.rpc('preview_share', sources=sources)
+        self.assertFalse(preview['shared'])
+        self.assertEqual([s['excerpt'] for s in preview['sources']], [s['excerpt'] for s in sources])
+        run = self.rpc('start_agent', prompt='Compare reports', share_id=preview['share_id'],
+                       tools=[self.tool])
+        done = self.rpc('task_status', id=run['id'], wait_seconds=5)
+        self.assertEqual(done['state'], 'completed')
+        self.assertEqual([(s['account_id'], s['native_id']) for s in done['sources']],
+                         [(s['account_id'], s['native_id']) for s in sources])
+        self.assertEqual([call['state'] for call in done['tool_calls']], ['completed'])
+
     def test_handoff_and_explicit_review(self):
         self.assertEqual(self.rpc('tools/list',client=self.legacy), {'accounts','search'})
         self.assertNotIn('start_agent',self.rpc('tools/list',client=self.small))
