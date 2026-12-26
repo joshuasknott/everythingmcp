@@ -91,6 +91,7 @@ export function clientPicker(picker) {
 // facts. No login state is inferred from a process, filename or app label.
 export function clientHint(client) {
   if (client.signedIn) return 'Sign-in complete';
+  if (client.receipt?.duplicate) return 'Multiple entries';
   if (client.receipt?.disabled) return 'Endpoint disabled';
   if (client.receipt) return 'Endpoint saved';
   if (client.checked) return 'Needs endpoint';
@@ -102,7 +103,9 @@ function afterSetup(client, snippet) {
   const {receipt} = client;
   const server = ['hitch', 'everythingmcp'].includes(receipt.server) ? receipt.server : '';
   snippet.code = '';
-  if (receipt.disabled) {
+  if (receipt.duplicate) {
+    snippet.note = 'Review the entries for this endpoint in your app’s MCP settings. They may have different permissions. Keep the one you intend to use, then select Check setup.';
+  } else if (receipt.disabled) {
     snippet.note = 'This server is disabled. Hitch left the setting unchanged. Review it in your app before signing in.';
   } else if (!server) {
     snippet.note = 'This endpoint already has a custom name. Choose that server in the app’s MCP settings. Its name and permissions are unchanged.';
@@ -208,8 +211,9 @@ export function clientSetup(client, snippet, {endpoint, ownerCall, askConfirm, r
     return group;
   }
   if (receipt) {
-    status.className = receipt.disabled ? 'alert-warning' : 'alert-success';
-    status.textContent = client.signedIn ? (id === 'codex' ? 'Codex' : name) + ' sign-in completed.' : name + ' ' + receipt.result + '.';
+    status.className = receipt.duplicate || receipt.disabled ? 'alert-warning' : 'alert-success';
+    status.textContent = receipt.duplicate ? name + ' has multiple entries for this endpoint.'
+      : client.signedIn ? (id === 'codex' ? 'Codex' : name) + ' sign-in completed.' : name + ' ' + receipt.result + '.';
     if (receipt.login && !client.signedIn) button('Sign in with Codex', () => run('login'), true);
     if (receipt.stdio && !client.signedIn) button('Sign in for ' + name, () => run('stdio'), true);
     button('Done', close, (!receipt.login && !receipt.stdio) || client.signedIn);
