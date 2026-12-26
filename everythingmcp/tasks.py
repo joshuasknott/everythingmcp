@@ -387,6 +387,18 @@ class Runtime:
                         raise Denied('Agent turn ended')
                     from .tool_oauth import prepare
                     config = prepare(self.store, source, config)
+                    # Credential refresh may block long enough for a grant or
+                    # parent task to disappear before the access monitor runs.
+                    with self.store.db() as db:
+                        db.execute('BEGIN')
+                        current = find_task(db, task_id, grant['id'])
+                        requests.permitted(db, grant)
+                        if current['state'] != 'running':
+                            raise Denied('Task stopped')
+                        if current['parent']:
+                            self._parent(db, grant, current['parent'], target)
+                    if cancel.is_set() or self.closed.is_set():
+                        raise Denied('Cancelled')
                     result = tool_sources.invoke(config, tools[target], data['arguments'], emit=emit, cancel=cancel, turn=turn)
             elif self.store.demo:
                 result = self._demo(grant, task_id, data, config, cancel)

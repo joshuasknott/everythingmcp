@@ -134,6 +134,24 @@ class ApiBroker(unittest.TestCase):
         self.assertNotIn(self.token,str(self.manage('snapshot')))
         self.assertNotIn(self.token.encode(),self.path.read_bytes())
 
+    def test_revoke_during_tool_preparation_prevents_dispatch(self):
+        self.install()
+        prepared = threading.Event()
+        workers = []
+
+        def revoke(store, source, config):
+            workers.append(threading.current_thread())
+            store.revoke(self.client['id'])
+            prepared.set()
+            return config
+
+        with patch('everythingmcp.tool_oauth.prepare', side_effect=revoke):
+            self.rpc('invoke_tool', tool_id=self.read, arguments={'id':'12'})
+            self.assertTrue(prepared.wait(5))
+            workers[0].join(5)
+            self.assertFalse(workers[0].is_alive())
+        self.assertFalse(self.api.calls)
+
     def test_separate_read_write_approval_progress_and_identity(self):
         self.install()
         with self.assertRaisesRegex(ValueError,'require review'):
@@ -160,6 +178,10 @@ class ApiBroker(unittest.TestCase):
         result=self.rpc('task_status',id=first['id'],wait_seconds=5)
         self.assertEqual(result['state'],'completed',result)
         self.assertEqual(result['result']['data']['source'],'confirmed')
+        self.assertEqual(self.rpc('invoke_tool',**draft)['id'],first['id'])
+        # Replaying the same request must also be safe across a broker restart.
+        self.disconnect()
+        self.connect()
         self.assertEqual(self.rpc('invoke_tool',**draft)['id'],first['id'])
         self.assertEqual(len(self.api.calls),2)
         self.assertEqual(self.api.calls[1][:2],('PATCH','/project/issues/12'))

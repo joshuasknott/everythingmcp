@@ -89,6 +89,19 @@ class Onboarding(unittest.TestCase):
             with self.assertRaises(ValueError):
                 clients.check(client, target, home=self.home)
 
+    def test_duplicate_endpoints_require_review_without_exposing_aliases(self):
+        self.config.parent.mkdir()
+        for names in [('hitch', 'everythingmcp'), ('hitch', 'private'), ('private', 'other')]:
+            original = ''.join(f'[mcp_servers.{name}]\nurl="{URL}"\n' for name in names)
+            self.config.write_text(original)
+            for operation in (clients.check, clients.configure):
+                result = operation('codex', URL, home=self.home)
+                self.assertEqual(result, dict(result='already configured', duplicate=True,
+                                              disabled=False, server=None))
+                self.assertEqual(self.config.read_text(), original)
+        self.config.write_text(f'[mcp_servers.everythingmcp]\nurl="{URL}"\n')
+        self.assertEqual(clients.check('codex', URL, home=self.home)['server'], 'everythingmcp')
+
     def test_check_refuses_automatic_login_for_custom_settings(self):
         self.config.parent.mkdir()
         for extra in ['http_headers={Authorization="private"}', 'enabled=false', 'oauth={client_id="id"}',
